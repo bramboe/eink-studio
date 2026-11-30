@@ -41,6 +41,17 @@ class PicPakApi:
             "POST", "/api/devices/simulator/show", json={"design_id": design_id}
         )
 
+    async def async_simulator_frame(self) -> bytes:
+        """Return the 30,000-byte framebuffer the software simulator currently shows."""
+        try:
+            async with self._session.get(
+                f"{self.base_url}/api/devices/simulator/frame", timeout=aiohttp.ClientTimeout(total=10)
+            ) as response:
+                response.raise_for_status()
+                return await response.read()
+        except (aiohttp.ClientError, TimeoutError) as err:
+            raise HomeAssistantError(f"PicPak Builder frame request failed: {err}") from err
+
     async def async_notify(self, title: str, message: str) -> dict:
         """Render and display a notification through PicPak Builder."""
         return await self._request(

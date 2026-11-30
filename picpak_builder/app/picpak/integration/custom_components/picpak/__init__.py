@@ -14,7 +14,7 @@ import voluptuous as vol
 from homeassistant.helpers import config_validation as cv
 
 from .coordinator import PicPakCoordinator
-from .ble import async_echo_test, async_read_characteristic, async_write_characteristic
+from .ble import async_echo_test, async_protocol_test, async_read_characteristic, async_write_characteristic
 
 DOMAIN = "picpak"
 PLATFORMS = (Platform.SENSOR,)
@@ -166,6 +166,37 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                     vol.All(cv.string, vol.Length(min=4, max=36)),
                 vol.Optional("size", default=16): vol.All(vol.Coerce(int), vol.Range(min=1, max=200)),
                 vol.Optional("timeout", default=5): vol.All(vol.Coerce(float), vol.Range(min=1, max=30)),
+            }),
+            supports_response=SupportsResponse.ONLY,
+        )
+
+    if not hass.services.has_service(DOMAIN, "ble_protocol_test"):
+
+        async def async_ble_protocol_test(call: ServiceCall) -> ServiceResponse:
+            """Run a V0.5.0 protocol round trip with the simulator's current frame."""
+            entries = hass.config_entries.async_entries(DOMAIN)
+            coordinator = hass.data[DOMAIN].get(entries[0].entry_id) if entries else None
+            if coordinator is None:
+                raise HomeAssistantError("PicPak Builder is not configured")
+            frame = await coordinator.api.async_simulator_frame()
+            if len(frame) != 30000:
+                raise HomeAssistantError(f"Simulator frame has {len(frame)} bytes, expected 30000")
+            result = await async_protocol_test(
+                hass, call.data["address"], frame,
+                image_id=call.data.get("image_id", 1),
+                keep_image=call.data.get("keep_image", False),
+            )
+            _LOGGER.info("PicPak BLE protocol test on %s: ok=%s", call.data["address"], result["ok"])
+            return result
+
+        hass.services.async_register(
+            DOMAIN,
+            "ble_protocol_test",
+            async_ble_protocol_test,
+            schema=vol.Schema({
+                vol.Required("address"): vol.All(cv.string, vol.Length(min=1, max=64)),
+                vol.Optional("image_id", default=1): vol.All(vol.Coerce(int), vol.Range(min=1, max=700)),
+                vol.Optional("keep_image", default=False): cv.boolean,
             }),
             supports_response=SupportsResponse.ONLY,
         )

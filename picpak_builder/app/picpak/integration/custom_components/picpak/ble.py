@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import uuid
 
 from bleak import BleakClient, BleakError
@@ -145,3 +146,151 @@ async def async_echo_test(
     if not result["ok"]:
         result["error"] = "echo payload does not match the written bytes"
     return result
+
+
+async def async_protocol_test(
+    hass: HomeAssistant,
+    address: str,
+    frame: bytes,
+    *,
+    image_id: int = 1,
+    ota_bytes: int = 1000,
+    keep_image: bool = False,
+) -> dict:
+    """Run a full V0.5.0 protocol round trip against a protocol simulator.
+
+    One connection: capability, device version, upload + MD5 commit, GET-ALL,
+    read-back and byte compare, DISPLAY + display state, a simulated OTA run,
+    and DELETE. Each step is reported; the run stops at the first failure.
+    """
+    from . import protocol as p  # local import keeps ble.py importable alone
+
+    ble_device = bluetooth.async_ble_device_from_address(hass, address, connectable=True)
+    if ble_device is None:
+        reason = bluetooth.async_address_reachability_diagnostics(
+            hass, address, bluetooth.BluetoothReachabilityIntent.CONNECTION
+        )
+        raise HomeAssistantError(f"PicPak BLE device is unreachable: {reason}")
+
+    loop = asyncio.get_running_loop()
+    queues = {c: asyncio.Queue() for c in (p.CHR_CONTROL, p.CHR_IMAGE, p.CHR_OTA)}
+    uuids = {c: normalize_uuid(c) for c in queues}
+    steps: list[dict] = []
+    report = {"ok": False, "steps": steps}
+
+    def _handler(chr_name):
+        def _cb(_sender, data: bytearray) -> None:
+            queues[chr_name].put_nowait(bytes(data))
+        return _cb
+
+    async def _next(chr_name: str, timeout: float = 5.0) -> bytes:
+        return await asyncio.wait_for(queues[chr_name].get(), timeout)
+
+    def _drain() -> None:
+        for q in queues.values():
+            while not q.empty():
+                q.get_nowait()
+
+    async def _step(name: str, coro):
+        started = loop.time()
+        try:
+            detail = await coro
+        except (ValueError, asyncio.TimeoutError, BleakError, OSError) as err:
+            steps.append({"step": name, "ok": False, "error": str(err) or type(err).__name__})
+            raise _StepFailed from err
+        steps.append({"step": name, "ok": True, "ms": round((loop.time() - started) * 1000),
+                      **(detail or {})})
+
+    try:
+        async with BleakClient(ble_device, timeout=12) as client:
+            for chr_name, char_uuid in uuids.items():
+                await client.start_notify(char_uuid, _handler(chr_name))
+            write = client.write_gatt_char
+
+            async def capability():
+                await write(uuids[p.CHR_CONTROL], p.capability_packet(), response=True)
+                return p.parse_capability(await _next(p.CHR_IMAGE))
+
+            async def device_version():
+                await write(uuids[p.CHR_CONTROL], p.device_version_packet(), response=True)
+                return p.parse_device_version(await _next(p.CHR_IMAGE))
+
+            async def upload():
+                packets = p.image_packets(image_id, frame)
+                for packet in packets:
+                    await write(uuids[p.CHR_IMAGE], packet, response=True)
+                await write(uuids[p.CHR_IMAGE], p.md5_packet(image_id, frame), response=True)
+                got_id, status = p.parse_status(await _next(p.CHR_IMAGE), 0x04)
+                if got_id != image_id or status != 0:
+                    raise ValueError(f"MD5 commit status {status} for image {got_id}")
+                return {"packets": len(packets), "bytes": len(frame)}
+
+            async def get_all():
+                await write(uuids[p.CHR_IMAGE], p.get_all_packet(), response=True)
+                ids = p.parse_bitmap(await _next(p.CHR_IMAGE))
+                if image_id not in ids:
+                    raise ValueError(f"image {image_id} missing from {ids}")
+                return {"image_ids": ids}
+
+            async def read_back():
+                await write(uuids[p.CHR_IMAGE], p.read_request(image_id), response=True)
+                parts, expected_index = [], 0
+                while True:
+                    chunk = p.parse_image_chunk(await _next(p.CHR_IMAGE))
+                    if chunk.index != expected_index % 256:
+                        raise ValueError(f"read-back packet {chunk.index}, expected {expected_index}")
+                    parts.append(chunk.data)
+                    expected_index += 1
+                    if chunk.last:
+                        break
+                data = b"".join(parts)
+                if data != frame:
+                    raise ValueError(f"read-back differs ({len(data)} bytes)")
+                return {"packets": expected_index, "identical": True}
+
+            async def display():
+                await write(uuids[p.CHR_IMAGE], p.display_packet(image_id), response=True)
+                await write(uuids[p.CHR_IMAGE], p.get_display_state_packet(), response=True)
+                state = p.parse_display_state(await _next(p.CHR_IMAGE))
+                if state["image_id"] != image_id:
+                    raise ValueError(f"display state {state}")
+                return state
+
+            async def ota():
+                payload = os.urandom(ota_bytes)
+                await write(uuids[p.CHR_OTA], p.ota_start_packet(len(payload), "V0.0.0-sim-test"), response=True)
+                packets = p.ota_data_packets(payload)
+                for index, packet in enumerate(packets):
+                    await write(uuids[p.CHR_OTA], packet, response=True)
+                    ack_index, status = p.parse_ota_ack(await _next(p.CHR_OTA))
+                    if ack_index != index or status != 0:
+                        raise ValueError(f"OTA ACK {ack_index} status {status} for packet {index}")
+                return {"packets": len(packets), "bytes": len(payload), "installed": False}
+
+            async def delete():
+                await write(uuids[p.CHR_CONTROL], p.delete_packet(image_id), response=True)
+                got_id, status = p.parse_status(await _next(p.CHR_CONTROL), 0x32)
+                if got_id != image_id or status != 0:
+                    raise ValueError(f"DELETE status {status} for image {got_id}")
+                return None
+
+            plan = [("capability", capability), ("device_version", device_version),
+                    ("upload", upload), ("get_all", get_all), ("read_back", read_back),
+                    ("display", display), ("ota_simulated", ota)]
+            if not keep_image:
+                plan.append(("delete", delete))
+            try:
+                for name, fn in plan:
+                    _drain()
+                    await _step(name, fn())
+            except _StepFailed:
+                return report
+    except (BleakError, asyncio.TimeoutError, OSError) as err:
+        raise HomeAssistantError(f"BLE protocol test failed: {err}") from err
+
+    report["ok"] = True
+    return report
+
+
+class _StepFailed(Exception):
+    """Internal: a protocol test step failed and was recorded."""

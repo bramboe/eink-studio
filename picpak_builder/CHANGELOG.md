@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.20
+
+- C6 firmware now simulates the PicPak V0.5.0 stock BLE protocol (`AA … FF` frames): capability, device version, name/config, image upload with MD5 commit, read-back, GET-ALL, DISPLAY, display state, delete, and OTA framing with per-packet ACKs. Images are kept in four RAM slots; the OTA path only counts and hashes data and never writes flash or reboots. Responses the reference does not document use simulator-defined layouts, marked [sim].
+- Added `protocol.py` with V0.5.0 frame builders/parsers and unit tests.
+- Added the `picpak.ble_protocol_test` diagnostic action: uploads the software simulator's current 30,000-byte frame over BLE, verifies it by reading it back, displays it, runs a simulated OTA exchange, deletes it, and returns a per-step report.
+
 ## 0.0.19
 
 - C6 simulator firmware sends an explicit echo notification after every write: `EC seq char len payload xor`, only when the client has enabled notifications. A read never returns this header, so a received echo proves the notify path.

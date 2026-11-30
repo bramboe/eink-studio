@@ -14,6 +14,8 @@
 #include "services/gap/ble_svc_gap.h"
 #include "services/gatt/ble_svc_gatt.h"
 
+#include "picpak_proto.h"
+
 #define MAX_VALUE_LEN 256
 
 /* Echo frame sent as a notification after every write:
@@ -40,6 +42,28 @@ static uint8_t own_addr_type;
 static uint8_t echo_seq;
 /* CCCD state per characteristic: notify enabled by the current client. */
 static bool notify_enabled[3];
+static bool indicate_enabled[3];
+static uint16_t current_conn = BLE_HS_CONN_HANDLE_NONE;
+
+int picpak_send(int chr, const uint8_t *data, uint16_t len)
+{
+    if (current_conn == BLE_HS_CONN_HANDLE_NONE || chr < 0 || chr > 2) {
+        return BLE_HS_ENOTCONN;
+    }
+    if (!notify_enabled[chr] && !indicate_enabled[chr]) {
+        ESP_LOGI(TAG, "response on FF%02X dropped: client has not subscribed", 0x01 + chr);
+        return 0;
+    }
+    struct os_mbuf *om = ble_hs_mbuf_from_flat(data, len);
+    if (om == NULL) {
+        return BLE_HS_ENOMEM;
+    }
+    /* Prefer notify (no confirm round-trip); the stock device indicates. */
+    if (notify_enabled[chr]) {
+        return ble_gatts_notify_custom(current_conn, value_handles[chr], om);
+    }
+    return ble_gatts_indicate_custom(current_conn, value_handles[chr], om);
+}
 
 static int characteristic_access(uint16_t conn_handle, uint16_t attr_handle,
                                 struct ble_gatt_access_ctxt *ctxt, void *arg);
@@ -151,9 +175,11 @@ static int characteristic_access(uint16_t conn_handle, uint16_t attr_handle,
         ESP_LOGI(TAG, "write FF%02X: %u bytes", 0x01 + index, incoming_len);
         ESP_LOG_BUFFER_HEXDUMP(TAG, values[index], incoming_len, ESP_LOG_DEBUG);
 
-        /* Echo the write to the writing client as an explicit notification frame.
-         * This validates GATT notify traffic, not PicPak image handling or OTA. */
-        send_echo(conn_handle, index, values[index], incoming_len);
+        /* PicPak frames (0xAA ... 0xFF) go to the V0.5.0 protocol simulator;
+         * anything else is echoed for the GATT transport test. */
+        if (!picpak_handle_write(index, values[index], incoming_len)) {
+            send_echo(conn_handle, index, values[index], incoming_len);
+        }
         return 0;
     }
 
@@ -196,6 +222,7 @@ static int gap_event(struct ble_gap_event *event, void *arg)
     case BLE_GAP_EVENT_CONNECT:
         if (event->connect.status == 0) {
             ESP_LOGI(TAG, "BLE client connected");
+            current_conn = event->connect.conn_handle;
         } else {
             ESP_LOGW(TAG, "BLE connection failed: %d", event->connect.status);
             start_advertising();
@@ -204,6 +231,9 @@ static int gap_event(struct ble_gap_event *event, void *arg)
     case BLE_GAP_EVENT_DISCONNECT:
         ESP_LOGI(TAG, "BLE client disconnected: %d", event->disconnect.reason);
         memset(notify_enabled, 0, sizeof(notify_enabled));
+        memset(indicate_enabled, 0, sizeof(indicate_enabled));
+        current_conn = BLE_HS_CONN_HANDLE_NONE;
+        picpak_on_disconnect();
         start_advertising();
         return 0;
     case BLE_GAP_EVENT_SUBSCRIBE:
@@ -214,6 +244,7 @@ static int gap_event(struct ble_gap_event *event, void *arg)
             int idx = value_index(event->subscribe.attr_handle);
             if (idx >= 0) {
                 notify_enabled[idx] = event->subscribe.cur_notify;
+                indicate_enabled[idx] = event->subscribe.cur_indicate;
             }
         }
         return 0;
@@ -248,6 +279,7 @@ void app_main(void)
     }
     ESP_ERROR_CHECK(err);
 
+    picpak_init();
     ESP_ERROR_CHECK(nimble_port_init());
     ble_svc_gap_init();
     ble_svc_gatt_init();
