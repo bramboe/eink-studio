@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.21
+
+- Requests without arguments (capability, GET-ALL, display state) now carry one `00` byte; the stock parser rejects frames shorter than 4 bytes, and the simulator enforces this.
+
 ## 0.0.20
 
 - C6 firmware now simulates the PicPak V0.5.0 stock BLE protocol (`AA … FF` frames): capability, device version, name/config, image upload with MD5 commit, read-back, GET-ALL, DISPLAY, display state, delete, and OTA framing with per-packet ACKs. Images are kept in four RAM slots; the OTA path only counts and hashes data and never writes flash or reboots. Responses the reference does not document use simulator-defined layouts, marked [sim].

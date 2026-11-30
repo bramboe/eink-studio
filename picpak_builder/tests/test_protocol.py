@@ -59,7 +59,11 @@ class ControlFrames(unittest.TestCase):
         self.assertEqual(proto.display_packet(5), bytes([0xAA, 0x36, 5, 0, 0xFF]))
         self.assertEqual(proto.delete_packet(700), bytes([0xAA, 0x32, 0xBC, 0x02, 0xFF]))
         self.assertEqual(proto.device_version_packet(), bytes([0xAA, 0x08, 0x02, 0xFF]))
-        self.assertEqual(proto.capability_packet(), bytes([0xAA, 0x09, 0xFF]))
+        self.assertEqual(proto.capability_packet(), bytes([0xAA, 0x09, 0x00, 0xFF]))
+        # The stock parser rejects frames shorter than 4 bytes.
+        for frame in (proto.capability_packet(), proto.get_all_packet(), proto.get_display_state_packet(),
+                      proto.device_version_packet(), proto.read_request(1)):
+            self.assertGreaterEqual(len(frame), 4)
 
     def test_capability_values_from_reference(self):
         frame = bytes([0xAA, 0x09, 3, 0xF4, 0x01, 0xBC, 0x02, 0x02, 0x02, 0, 0, 0, 0, 0xFF])

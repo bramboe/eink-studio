@@ -64,12 +64,14 @@ def display_packet(image_id: int) -> bytes:
     return _frame(0x36, _u16(image_id))
 
 
+# The parser requires len >= 4, so requests without arguments carry one 00 byte.
+
 def get_all_packet() -> bytes:
-    return _frame(0x34)
+    return _frame(0x34, b"\x00")
 
 
 def get_display_state_packet() -> bytes:
-    return _frame(0x38)
+    return _frame(0x38, b"\x00")
 
 
 def device_version_packet() -> bytes:
@@ -77,7 +79,7 @@ def device_version_packet() -> bytes:
 
 
 def capability_packet() -> bytes:
-    return _frame(0x09)
+    return _frame(0x09, b"\x00")
 
 
 def ota_start_packet(size: int, version: str) -> bytes:
