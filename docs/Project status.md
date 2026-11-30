@@ -19,9 +19,10 @@
 
 - BLE transport through Home Assistant validated (30 Nov 2026): HA discovered `PICPAK-C6-SIM` through an ESPHome Bluetooth proxy (FF00, connectable, RSSI about -94 dBm), and `picpak.ble_write` + `picpak.ble_read` round-tripped `AA 01 02 FF` on FF01.
 
+- BLE notification echo validated end to end (30 Nov 2026): `picpak.ble_echo_test` through Home Assistant Bluetooth received a correct echo frame for 16 bytes on FF01 (76 ms) and 200 bytes on FF02 (308 ms); the C6 serial log shows the CCCD subscription, the write, `echo … rc=0`, and an ATT MTU of 517.
+
 ## Still to validate
 
-- BLE notification echo (serial/app logs).
 - The C6 smoke test is not a complete PicPak implementation: image output, storage, battery reporting, and OTA are not implemented.
 - Target hardware is an ESP32-C3 PicPak. The C6 is only a BLE transport test.
 - Frame firmware, verified full flash dump/NVS backup, stage 1, and flash/restore flow require PicPak hardware and a proven recovery path.
