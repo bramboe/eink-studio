@@ -36,6 +36,7 @@ Home Assistant services:
 - `docs/PicPak Builder.md`: product design, user workflow, and architecture.
 - `docs/Build plan.md`: milestones, current progress, risks, and test plan.
 - `docs/Project status.md`: delivered work and remaining validation.
+- `docs/UI redesign handover.md`: approved UI/UX redesign to build into the app, with the interactive demo in `design/ui-redesign/`.
 - Other `docs/` files: data-source behavior, research findings, and licensing guidance.
 - `reference/`: unchanged copies from open-PicPak (MPL-2.0); see `reference/SOURCE.txt`.
 - `picpak_builder/`: Home Assistant app, standalone application, integration, tests, and ESP32-C6 BLE simulator.
