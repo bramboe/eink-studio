@@ -15,10 +15,11 @@
 - Renderer output matches the JavaScript reference byte for byte on five deterministic test charts (`tests/test_render_golden.py`).
 - Static inspection of official firmware V1.1.25: ESP32-C3 OTA image of ~1.19 MiB (fits a 1.5 MB stock slot) with on-device Wi-Fi/cloud strings and a device API. See `reference/official-firmware-v1.1.25.md`.
 
+- Validated on a real Home Assistant OS system (30 Nov 2026): app installs from the GHCR image, detects HA app mode, installs the integration; after one restart the config flow defaults to the correct app URL, simulator sensors appear, and `picpak.notify` updates them.
+
 ## Still to validate
 
 - BLE notification echo and discovery/GATT read/write through Home Assistant and a Bluetooth proxy.
-- Installation and startup on a real Home Assistant OS system.
 - The C6 smoke test is not a complete PicPak implementation: image output, storage, battery reporting, and OTA are not implemented.
 - Target hardware is an ESP32-C3 PicPak. The C6 is only a BLE transport test.
 - Frame firmware, verified full flash dump/NVS backup, stage 1, and flash/restore flow require PicPak hardware and a proven recovery path.

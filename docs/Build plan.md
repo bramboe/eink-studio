@@ -66,10 +66,10 @@ After M8: IMU events, local photo cache, triptych mode, MCP for dashboards, Open
 
 | Milestone | Status | Delivered | Remaining work |
 | --- | --- | --- | --- |
-| M0 | Implemented; tests and standalone image build pass | App/container skeleton, repository metadata, CI workflow | Install and start the Home Assistant app on a real Home Assistant OS system |
+| M0 | Done; validated on Home Assistant OS | App/container skeleton, repository metadata, CI workflow, GHCR images per tag | — |
 | M1 | Implemented; byte-for-byte parity with the JavaScript reference | BWRY renderer, previews, five editable templates, golden test on five charts | Validate on a physical panel |
 | M2 | Software simulator implemented | Four UI tabs, designs, playlists, quiet hours, time/HA-state rules, virtual framebuffer | Simulator runs in software; it is not ESP32-C3 firmware |
-| M3 | Implemented; real HA installation unverified | Config flow, status entities, `picpak.show`, `picpak.notify`; CI includes API tests | Install and operate on a real Home Assistant instance |
+| M3 | Done; validated on a real HA instance (simulator) | Config flow, status entities, `picpak.show`, `picpak.notify`; CI includes API tests | Physical frame output after M5/M6 |
 | M4 | GATT transport tested on hardware; HA/protocol validation open | C6 GATT smoke test built and flashed. iPhone nRF Connect discovered `PICPAK-C6-SIM`, connected to FF00, and read/wrote FF01. HA integration has Bluetooth-scanner discovery and diagnostic `picpak.ble_read` / `picpak.ble_write` actions. | Validate discovery and GATT read/write through HA with a Bluetooth proxy; verify notification echo in serial/app logs; build full PicPak protocol simulator. C3 board still needed for target-like firmware and flashing tests. |
 | M5 | Blocked | Research and test procedure documented | PicPak hardware, USB access, measurement equipment, and verified dump/eFuse results |
 | M6 | Blocked | No hardware-changing flash/restore implementation | M5 evidence and a second frame |
