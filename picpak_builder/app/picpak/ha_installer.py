@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import logging
 import shutil
+import socket
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -25,6 +26,24 @@ _LOGGER = logging.getLogger(__name__)
 
 DOMAIN = "picpak"
 BUNDLED = Path(__file__).parent / "integration" / "custom_components" / DOMAIN
+APP_URL_FILE = "app_url.json"
+
+
+def _write_app_url(target: Path, settings: Settings) -> None:
+    """Record this app's internal URL so the config flow can default to it.
+
+    The Supervisor hostname depends on the repository (for example
+    `c05fdcf4-picpak-builder`), so a fixed default cannot be correct.
+    """
+    if not settings.supervisor_token:
+        return
+    data = json.dumps({"url": f"http://{socket.gethostname()}:8099"})
+    path = target / APP_URL_FILE
+    try:
+        if not path.exists() or path.read_text(encoding="utf-8") != data:
+            path.write_text(data, encoding="utf-8")
+    except OSError:
+        _LOGGER.warning("Could not record the app URL for the integration")
 
 
 @dataclass
@@ -64,6 +83,7 @@ def ensure_integration(settings: Settings) -> InstallResult:
 
     installed = current.get("version") if current else None
     if installed == bundled:
+        _write_app_url(target, settings)
         return InstallResult("up_to_date", bundled, installed)
 
     try:
@@ -74,6 +94,7 @@ def ensure_integration(settings: Settings) -> InstallResult:
         if target.exists():
             shutil.rmtree(target)
         staging.rename(target)
+        _write_app_url(target, settings)
     except OSError as err:
         _LOGGER.exception("Could not install integration")
         return InstallResult("error", bundled, installed, detail=str(err))

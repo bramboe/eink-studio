@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import json
+from pathlib import Path
 from urllib.parse import urlparse
 
 import aiohttp
@@ -16,6 +18,16 @@ from . import DOMAIN
 from .api import PicPakApi
 
 DEFAULT_URL = "http://local-picpak-builder:8099"
+APP_URL_FILE = Path(__file__).parent / "app_url.json"
+
+
+def _default_url() -> str:
+    """Prefer the URL written by the PicPak Builder app; its hostname depends on the repository."""
+    try:
+        url = json.loads(APP_URL_FILE.read_text(encoding="utf-8")).get("url")
+    except (OSError, ValueError, AttributeError):
+        return DEFAULT_URL
+    return url if isinstance(url, str) and url.startswith("http") else DEFAULT_URL
 
 
 async def _validate_connection(hass: HomeAssistant, url: str) -> None:
@@ -45,5 +57,6 @@ class PicPakConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 self._abort_if_unique_id_configured()
                 return self.async_create_entry(title="PicPak Builder", data={CONF_URL: url})
 
-        schema = vol.Schema({vol.Required(CONF_URL, default=DEFAULT_URL): str})
+        default = await self.hass.async_add_executor_job(_default_url)
+        schema = vol.Schema({vol.Required(CONF_URL, default=default): str})
         return self.async_show_form(step_id="user", data_schema=schema, errors=errors)

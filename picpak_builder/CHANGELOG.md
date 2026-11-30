@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.17
+
+- The integration's config flow now defaults to the app's real internal URL. The app records its Supervisor hostname (for example `c05fdcf4-picpak-builder`, which depends on the repository) next to the installed integration; the old fixed `local-picpak-builder` default only worked for local installs.
+
 ## 0.0.16
 
 - Home Assistant now pulls prebuilt images from GHCR (`ghcr.io/bramboe/{arch}-picpak-builder`) instead of building the app locally. A new workflow publishes amd64 and aarch64 images on every `v*` tag.
