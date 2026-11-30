@@ -17,9 +17,11 @@
 
 - Validated on a real Home Assistant OS system (30 Nov 2026): app installs from the GHCR image, detects HA app mode, installs the integration; after one restart the config flow defaults to the correct app URL, simulator sensors appear, and `picpak.notify` updates them.
 
+- BLE transport through Home Assistant validated (30 Nov 2026): HA discovered `PICPAK-C6-SIM` through an ESPHome Bluetooth proxy (FF00, connectable, RSSI about -94 dBm), and `picpak.ble_write` + `picpak.ble_read` round-tripped `AA 01 02 FF` on FF01.
+
 ## Still to validate
 
-- BLE notification echo and discovery/GATT read/write through Home Assistant and a Bluetooth proxy.
+- BLE notification echo (serial/app logs).
 - The C6 smoke test is not a complete PicPak implementation: image output, storage, battery reporting, and OTA are not implemented.
 - Target hardware is an ESP32-C3 PicPak. The C6 is only a BLE transport test.
 - Frame firmware, verified full flash dump/NVS backup, stage 1, and flash/restore flow require PicPak hardware and a proven recovery path.
