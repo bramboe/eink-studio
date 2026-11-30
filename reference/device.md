@@ -338,6 +338,12 @@ multiple devices `[hw]`.
 
 ## 10. Stock firmware character
 
+This section's no-Wi-Fi and cloud-gateway findings are specific to the V0.5.0-era
+image analyzed below. A separate static inspection of the official V1.1.25 image
+found Wi-Fi/cloud-related strings and API routes; see
+[`official-firmware-v1.1.25.md`](official-firmware-v1.1.25.md). V1.1.25's actual
+BLE compatibility and runtime behavior remain unverified.
+
 - The stock firmware (`PicPak V0.5.0`, ESP-IDF v5.5) is a **pure BLE peripheral —
   no Wi-Fi**. Wi-Fi drivers, the lwIP TCP/IP stack, `esp_netif` and DHCP are **not
   linked into the image** (zero `wifi:`/`net80211`/`lwip`/`tcpip`/`esp_netif`/

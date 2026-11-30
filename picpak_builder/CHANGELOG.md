@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.16
+
+- Home Assistant now pulls prebuilt images from GHCR (`ghcr.io/bramboe/{arch}-picpak-builder`) instead of building the app locally. A new workflow publishes amd64 and aarch64 images on every `v*` tag.
+- Added a byte-for-byte renderer parity test against the JavaScript reference in `reference/image-pipeline.md`; all five test charts match exactly.
+- Added the static inspection of official firmware V1.1.25 (`reference/official-firmware-v1.1.25.md`). The V0.5.0 BLE protocol notes are no longer assumed to apply to current stock firmware.
+- Fixed an ICS API test that depended on today's date.
+
 ## 0.0.15
 
 - Added Home Assistant Bluetooth discovery for connectable devices advertising the PicPak FF00 service, using HA's shared scanner so Bluetooth proxies can report RSSI and advertisement metadata.

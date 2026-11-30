@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from io import BytesIO
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -149,7 +149,8 @@ class BuilderApiTests(unittest.TestCase):
         self.assertEqual(imported.json()["template"], "photo")
 
     def test_ics_feed_connect_refresh_and_disconnect(self):
-        payload = b"BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:20261130T170000Z\r\nSUMMARY:Home\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+        start = (datetime.now(timezone.utc) + timedelta(days=1)).strftime("%Y%m%dT120000Z")
+        payload = f"BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:{start}\r\nSUMMARY:Home\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n".encode()
         with patch("picpak.main.fetch_ics", return_value=payload):
             connected = self.client.post("/api/sources/ics/connect", json={
                 "url": "https://calendar.example/private.ics?token=secret",
@@ -171,7 +172,8 @@ class BuilderApiTests(unittest.TestCase):
         })
         self.assertEqual(rejected.status_code, 422)
 
-        payload = b"BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:20261130T170000Z\r\nSUMMARY:Home\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+        start = (datetime.now(timezone.utc) + timedelta(days=1)).strftime("%Y%m%dT120000Z")
+        payload = f"BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:{start}\r\nSUMMARY:Home\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n".encode()
         with patch("picpak.main.fetch_ics", return_value=payload):
             connected = self.client.post("/api/sources/ics/connect", json={"url": "https://calendar.example/feed.ics"})
         self.assertEqual(connected.status_code, 200, connected.text)

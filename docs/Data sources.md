@@ -37,6 +37,10 @@ estimated hours = capacity × (1 − reserve percentage / 100) / average current
 
 The app does not fill in default current or capacity values. Accuracy depends on user measurements; actual battery life still needs validation on physical frames.
 
+## Official PicPak firmware
+
+The official V1.1.25 ESP32-C3 OTA image was checked against the public firmware manifest and inspected locally without flashing a device. The static findings and their limits are recorded in [`Official firmware V1.1.25 inspection`](../reference/official-firmware-v1.1.25.md). The firmware image itself and device-specific identifiers are not included in this repository.
+
 ## Remaining M7 validation
 
 - Run a week-long test on three physical frames.

@@ -67,7 +67,7 @@ After M8: IMU events, local photo cache, triptych mode, MCP for dashboards, Open
 | Milestone | Status | Delivered | Remaining work |
 | --- | --- | --- | --- |
 | M0 | Implemented; tests and standalone image build pass | App/container skeleton, repository metadata, CI workflow | Install and start the Home Assistant app on a real Home Assistant OS system |
-| M1 | Implemented; reference parity unverified | BWRY renderer, previews, five editable templates | No byte-for-byte comparison against the JavaScript reference yet |
+| M1 | Implemented; byte-for-byte parity with the JavaScript reference | BWRY renderer, previews, five editable templates, golden test on five charts | Validate on a physical panel |
 | M2 | Software simulator implemented | Four UI tabs, designs, playlists, quiet hours, time/HA-state rules, virtual framebuffer | Simulator runs in software; it is not ESP32-C3 firmware |
 | M3 | Implemented; real HA installation unverified | Config flow, status entities, `picpak.show`, `picpak.notify`; CI includes API tests | Install and operate on a real Home Assistant instance |
 | M4 | GATT transport tested on hardware; HA/protocol validation open | C6 GATT smoke test built and flashed. iPhone nRF Connect discovered `PICPAK-C6-SIM`, connected to FF00, and read/wrote FF01. HA integration has Bluetooth-scanner discovery and diagnostic `picpak.ble_read` / `picpak.ble_write` actions. | Validate discovery and GATT read/write through HA with a Bluetooth proxy; verify notification echo in serial/app logs; build full PicPak protocol simulator. C3 board still needed for target-like firmware and flashing tests. |
@@ -77,6 +77,15 @@ After M8: IMU events, local photo cache, triptych mode, MCP for dashboards, Open
 | M8 | English source published; CI passing; release validation open | Public GitHub repository, passing test suite, standalone image build, and installation/development documentation | Publish release images, implement web flasher, and validate installation with an external user |
 
 The software can be developed and demonstrated using its simulator without a physical frame. Firmware flashing, real device discovery, and restore are not considered implemented until tested on hardware.
+
+## Update: official firmware V1.1.25
+
+A static inspection of the current stock image (`reference/official-firmware-v1.1.25.md`) shows on-device Wi-Fi/cloud support and a device API that V0.5.0 did not have. Consequences:
+
+- M4: do not build the protocol simulator from `reference/ble-protocol.md` (V0.5.0) alone; first establish the V1.1.x BLE service.
+- M5: record the shipped stock version, check eFuses, and test whether V1.1.x BLE OTA still accepts an unsigned hello-world image. If it does not, route C becomes the primary route.
+- Do not let new frames update before a verified full dump. The official flasher writes an app slot only and is not a backup.
+- The ~1.19 MiB stock image still fits a 1.5 MB slot, which is consistent with, but does not prove, the stock partition layout.
 
 ## Main technical risk: partition table
 
