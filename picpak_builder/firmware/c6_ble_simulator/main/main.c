@@ -16,6 +16,15 @@
 
 #define MAX_VALUE_LEN 256
 
+/* Echo frame sent as a notification after every write:
+ *   0xEC  seq  char_lo  len  payload[len]  xor
+ * seq increments per echo, char_lo is 0x01..0x03 (FF01..FF03), len is the
+ * echoed payload length (truncated to fit the ATT MTU), xor covers all
+ * preceding bytes. A client can tell a real notification from a read because
+ * reads return the raw written value without this header. */
+#define ECHO_MAGIC 0xEC
+#define ECHO_HEADER_LEN 4
+
 static const char *TAG = "picpak_c6_sim";
 static const char *DEVICE_NAME = "PICPAK-C6-SIM";
 
@@ -28,6 +37,9 @@ static uint8_t values[3][MAX_VALUE_LEN];
 static uint16_t value_lengths[3];
 static uint16_t value_handles[3];
 static uint8_t own_addr_type;
+static uint8_t echo_seq;
+/* CCCD state per characteristic: notify enabled by the current client. */
+static bool notify_enabled[3];
 
 static int characteristic_access(uint16_t conn_handle, uint16_t attr_handle,
                                 struct ble_gatt_access_ctxt *ctxt, void *arg);
@@ -68,6 +80,41 @@ static struct ble_gatt_svc_def services[] = {
     { 0 },
 };
 
+static void send_echo(uint16_t conn_handle, int index, const uint8_t *data, uint16_t len)
+{
+    if (!notify_enabled[index]) {
+        ESP_LOGI(TAG, "echo FF%02X skipped: client has not enabled notifications", 0x01 + index);
+        return;
+    }
+    uint16_t mtu = ble_att_mtu(conn_handle);
+    uint16_t room = mtu > 3 + ECHO_HEADER_LEN + 1 ? mtu - 3 - ECHO_HEADER_LEN - 1 : 0;
+    uint16_t n = len < room ? len : room;
+    if (n > 255) {
+        n = 255;
+    }
+
+    uint8_t frame[ECHO_HEADER_LEN + 255 + 1];
+    frame[0] = ECHO_MAGIC;
+    frame[1] = echo_seq++;
+    frame[2] = (uint8_t)(0x01 + index);
+    frame[3] = (uint8_t)n;
+    memcpy(&frame[ECHO_HEADER_LEN], data, n);
+    uint8_t x = 0;
+    for (uint16_t i = 0; i < ECHO_HEADER_LEN + n; i++) {
+        x ^= frame[i];
+    }
+    frame[ECHO_HEADER_LEN + n] = x;
+
+    struct os_mbuf *om = ble_hs_mbuf_from_flat(frame, ECHO_HEADER_LEN + n + 1);
+    if (om == NULL) {
+        ESP_LOGW(TAG, "echo FF%02X: no mbuf", 0x01 + index);
+        return;
+    }
+    int rc = ble_gatts_notify_custom(conn_handle, value_handles[index], om);
+    ESP_LOGI(TAG, "echo FF%02X seq=%u len=%u (mtu=%u) rc=%d",
+             0x01 + index, frame[1], n, mtu, rc);
+}
+
 static int value_index(uint16_t attr_handle)
 {
     for (int i = 0; i < 3; i++) {
@@ -104,9 +151,9 @@ static int characteristic_access(uint16_t conn_handle, uint16_t attr_handle,
         ESP_LOGI(TAG, "write FF%02X: %u bytes", 0x01 + index, incoming_len);
         ESP_LOG_BUFFER_HEXDUMP(TAG, values[index], incoming_len, ESP_LOG_DEBUG);
 
-        /* Echo the write to subscribed test clients. This validates GATT traffic,
-         * not PicPak image handling or OTA behavior. */
-        ble_gatts_chr_updated(attr_handle);
+        /* Echo the write to the writing client as an explicit notification frame.
+         * This validates GATT notify traffic, not PicPak image handling or OTA. */
+        send_echo(conn_handle, index, values[index], incoming_len);
         return 0;
     }
 
@@ -156,12 +203,19 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         return 0;
     case BLE_GAP_EVENT_DISCONNECT:
         ESP_LOGI(TAG, "BLE client disconnected: %d", event->disconnect.reason);
+        memset(notify_enabled, 0, sizeof(notify_enabled));
         start_advertising();
         return 0;
     case BLE_GAP_EVENT_SUBSCRIBE:
         ESP_LOGI(TAG, "subscription handle=%u notify=%u indicate=%u",
                  event->subscribe.attr_handle, event->subscribe.cur_notify,
                  event->subscribe.cur_indicate);
+        {
+            int idx = value_index(event->subscribe.attr_handle);
+            if (idx >= 0) {
+                notify_enabled[idx] = event->subscribe.cur_notify;
+            }
+        }
         return 0;
     default:
         return 0;

@@ -2,7 +2,9 @@
 
 This ESP-IDF project exposes the PicPak service UUID `0xFF00` and characteristics
 `0xFF01`–`0xFF03`. It accepts reads and writes, logs writes to the serial console,
-and echoes writes through notifications/indications to subscribed test clients.
+and answers every write with an echo notification to a client that enabled notifications on that characteristic.
+
+Echo frame: `EC seq char len payload… xor` — `seq` counts up per echo, `char` is `01`–`03` (FF01–FF03), `len` is the echoed payload length (truncated to the ATT MTU), and `xor` is the XOR of all preceding bytes. Home Assistant can run the full check with `picpak.ble_echo_test`.
 
 This is only a GATT transport smoke test. It does **not** implement PicPak image
 storage, image display, battery reporting, device-info responses, or OTA. It is not

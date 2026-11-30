@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.19
+
+- C6 simulator firmware sends an explicit echo notification after every write: `EC seq char len payload xor`, only when the client has enabled notifications. A read never returns this header, so a received echo proves the notify path.
+- Added the `picpak.ble_echo_test` diagnostic action (returns a response): subscribes to notifications, writes random bytes, waits for the echo frame, and reports success, latency, sequence number and any mismatch.
+
 ## 0.0.18
 
 - Fixed Home Assistant app mode never being detected. The HA base image starts the app under s6-overlay, which does not pass `SUPERVISOR_TOKEN` to the start script; `run.sh` now loads the s6 container environment. This affected HA weather/calendar sources, HA-state rules, the restart notice and the integration URL default.

@@ -6,13 +6,15 @@ import logging
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant, ServiceCall
+import os
+
+from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
 import voluptuous as vol
 from homeassistant.helpers import config_validation as cv
 
 from .coordinator import PicPakCoordinator
-from .ble import async_read_characteristic, async_write_characteristic
+from .ble import async_echo_test, async_read_characteristic, async_write_characteristic
 
 DOMAIN = "picpak"
 PLATFORMS = (Platform.SENSOR,)
@@ -137,6 +139,35 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 vol.Optional("characteristic", default="FF01"):
                     vol.All(cv.string, vol.Length(min=4, max=36)),
             }),
+        )
+
+    if not hass.services.has_service(DOMAIN, "ble_echo_test"):
+
+        async def async_ble_echo_test(call: ServiceCall) -> ServiceResponse:
+            """Write random bytes and verify the simulator's echo notification."""
+            size = call.data.get("size", 16)
+            value = os.urandom(size)
+            characteristic = call.data.get("characteristic", "FF01")
+            result = await async_echo_test(
+                hass, call.data["address"], characteristic, value,
+                timeout=call.data.get("timeout", 5),
+            )
+            _LOGGER.info("PicPak BLE echo test on %s %s: %s",
+                         call.data["address"], characteristic, result)
+            return result
+
+        hass.services.async_register(
+            DOMAIN,
+            "ble_echo_test",
+            async_ble_echo_test,
+            schema=vol.Schema({
+                vol.Required("address"): vol.All(cv.string, vol.Length(min=1, max=64)),
+                vol.Optional("characteristic", default="FF01"):
+                    vol.All(cv.string, vol.Length(min=4, max=36)),
+                vol.Optional("size", default=16): vol.All(vol.Coerce(int), vol.Range(min=1, max=200)),
+                vol.Optional("timeout", default=5): vol.All(vol.Coerce(float), vol.Range(min=1, max=30)),
+            }),
+            supports_response=SupportsResponse.ONLY,
         )
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
