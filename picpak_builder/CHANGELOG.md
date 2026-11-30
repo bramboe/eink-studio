@@ -1,39 +1,14 @@
 # Changelog
 
-## 0.0.22
-
-- Added `services.yaml` so Home Assistant documents the PicPak actions and stops logging an error at startup.
-- Documented the V0.5.0 protocol simulator and its validated round trip.
-
-## 0.0.21
-
-- Requests without arguments (capability, GET-ALL, display state) now carry one `00` byte; the stock parser rejects frames shorter than 4 bytes, and the simulator enforces this.
-
-## 0.0.20
-
-- C6 firmware now simulates the PicPak V0.5.0 stock BLE protocol (`AA … FF` frames): capability, device version, name/config, image upload with MD5 commit, read-back, GET-ALL, DISPLAY, display state, delete, and OTA framing with per-packet ACKs. Images are kept in four RAM slots; the OTA path only counts and hashes data and never writes flash or reboots. Responses the reference does not document use simulator-defined layouts, marked [sim].
-- Added `protocol.py` with V0.5.0 frame builders/parsers and unit tests.
-- Added the `picpak.ble_protocol_test` diagnostic action: uploads the software simulator's current 30,000-byte frame over BLE, verifies it by reading it back, displays it, runs a simulated OTA exchange, deletes it, and returns a per-step report.
-
-## 0.0.19
-
-- C6 simulator firmware sends an explicit echo notification after every write: `EC seq char len payload xor`, only when the client has enabled notifications. A read never returns this header, so a received echo proves the notify path.
-- Added the `picpak.ble_echo_test` diagnostic action (returns a response): subscribes to notifications, writes random bytes, waits for the echo frame, and reports success, latency, sequence number and any mismatch.
-
-## 0.0.18
-
-- Fixed Home Assistant app mode never being detected. The HA base image starts the app under s6-overlay, which does not pass `SUPERVISOR_TOKEN` to the start script; `run.sh` now loads the s6 container environment. This affected HA weather/calendar sources, HA-state rules, the restart notice and the integration URL default.
-
-## 0.0.17
-
-- The integration's config flow now defaults to the app's real internal URL. The app records its Supervisor hostname (for example `c05fdcf4-picpak-builder`, which depends on the repository) next to the installed integration; the old fixed `local-picpak-builder` default only worked for local installs.
-
 ## 0.0.16
 
-- Home Assistant now pulls prebuilt images from GHCR (`ghcr.io/bramboe/{arch}-picpak-builder`) instead of building the app locally. A new workflow publishes amd64 and aarch64 images on every `v*` tag.
-- Added a byte-for-byte renderer parity test against the JavaScript reference in `reference/image-pipeline.md`; all five test charts match exactly.
-- Added the static inspection of official firmware V1.1.25 (`reference/official-firmware-v1.1.25.md`). The V0.5.0 BLE protocol notes are no longer assumed to apply to current stock firmware.
-- Fixed an ICS API test that depended on today's date.
+- Replaced the four-tab interface with a responsive Screens and Rules workspace, item editor, original-photo preview, adjustment controls, and a flat-colour renderer for text and graphics.
+- Added four simulator screen records, fixed-item and playlist assignments, split-photo preview and ordered assignment across up to four screens.
+- Added independently advancing playlists with screen targets, ordering, pause/resume, intervals, and quiet hours.
+- Added rule target screens, temporary display durations, immediate testing, and restoration of the previous screen assignment.
+- Added scheduled Home Assistant refresh for calendar, to-do, and sensor items while preserving the previous frame if a source fails.
+- Preserved `picpak.show` and `picpak.notify`, with optional target screen IDs and all-screen defaults.
+- Verified the renderer against the JavaScript reference and passed 52 unit/API tests.
 
 ## 0.0.15
 
@@ -127,9 +102,3 @@
 ## 0.0.1
 
 - Initial skeleton: HA app with ingress panel, core health/info endpoints, and renderer for PicPak BWRY format.
-# Unreleased
-
-- Translate remaining application errors, UI fallbacks, and test fixtures into English.
-- Keep the Immich API test isolated from external network access.
-- Correct the recurrence error-message assertion. GitHub Actions now passes all 35 tests and builds the standalone Docker image.
-
