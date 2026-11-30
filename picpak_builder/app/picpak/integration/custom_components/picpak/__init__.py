@@ -1,0 +1,156 @@
+"""Home Assistant integration for PicPak Builder and its managed frames."""
+
+from __future__ import annotations
+
+import logging
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import Platform
+from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.exceptions import HomeAssistantError
+import voluptuous as vol
+from homeassistant.helpers import config_validation as cv
+
+from .coordinator import PicPakCoordinator
+from .ble import async_read_characteristic, async_write_characteristic
+
+DOMAIN = "picpak"
+PLATFORMS = (Platform.SENSOR,)
+SERVICE_SHOW = "show"
+SERVICE_NOTIFY = "notify"
+_LOGGER = logging.getLogger(__name__)
+
+
+async def async_setup(hass: HomeAssistant, config: dict) -> bool:
+    """Set up the integration domain."""
+    hass.data.setdefault(DOMAIN, {})
+    return True
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Set up PicPak Builder from a config entry."""
+    coordinator = PicPakCoordinator(hass, entry.data["url"])
+    await coordinator.async_config_entry_first_refresh()
+    hass.data[DOMAIN][entry.entry_id] = coordinator
+
+    if not hass.services.has_service(DOMAIN, SERVICE_SHOW):
+
+        async def async_show(call: ServiceCall) -> None:
+            """Send a saved design to the Builder's current output target."""
+            coordinators = hass.data.get(DOMAIN, {})
+            if not coordinators:
+                raise HomeAssistantError("PicPak Builder is not configured")
+            design_id = call.data["design_id"]
+            coordinator = next(iter(coordinators.values()))
+            await coordinator.api.async_show_on_simulator(design_id)
+            await coordinator.async_request_refresh()
+
+        hass.services.async_register(
+            DOMAIN,
+            SERVICE_SHOW,
+            async_show,
+            schema=vol.Schema({vol.Required("design_id"): cv.string}),
+        )
+
+    if not hass.services.has_service(DOMAIN, SERVICE_NOTIFY):
+
+        async def async_notify(call: ServiceCall) -> None:
+            """Render a short notification and show it on the Builder output."""
+            coordinators = hass.data.get(DOMAIN, {})
+            if not coordinators:
+                raise HomeAssistantError("PicPak Builder is not configured")
+            coordinator = next(iter(coordinators.values()))
+            await coordinator.api.async_notify(
+                call.data.get("title", "PicPak"), call.data["message"]
+            )
+            await coordinator.async_request_refresh()
+
+        hass.services.async_register(
+            DOMAIN,
+            SERVICE_NOTIFY,
+            async_notify,
+            schema=vol.Schema({
+                vol.Optional("title", default="PicPak"): vol.All(cv.string, vol.Length(min=1, max=80)),
+                vol.Required("message"): vol.All(cv.string, vol.Length(min=1, max=500)),
+            }),
+        )
+
+    if not hass.services.has_service(DOMAIN, "ble_write"):
+
+        async def async_ble_write(call: ServiceCall) -> None:
+            """Write raw test bytes to a BLE characteristic through HA Bluetooth."""
+            try:
+                value = bytes.fromhex(call.data["value_hex"])
+            except ValueError as err:
+                raise HomeAssistantError("value_hex must be valid hexadecimal") from err
+            if not value or len(value) > 256:
+                raise HomeAssistantError("BLE test value must contain 1–256 bytes")
+            await async_write_characteristic(
+                hass,
+                call.data["address"],
+                call.data.get("characteristic", "FF01"),
+                value,
+                response=call.data.get("response", True),
+            )
+            _LOGGER.info(
+                "PicPak BLE write: %s bytes to %s on %s",
+                len(value),
+                call.data.get("characteristic", "FF01"),
+                call.data["address"],
+            )
+
+        hass.services.async_register(
+            DOMAIN,
+            "ble_write",
+            async_ble_write,
+            schema=vol.Schema({
+                vol.Required("address"): vol.All(cv.string, vol.Length(min=1, max=64)),
+                vol.Optional("characteristic", default="FF01"):
+                    vol.All(cv.string, vol.Length(min=4, max=36)),
+                vol.Required("value_hex"): vol.All(cv.string, vol.Length(min=2, max=512)),
+                vol.Optional("response", default=True): cv.boolean,
+            }),
+        )
+
+    if not hass.services.has_service(DOMAIN, "ble_read"):
+
+        async def async_ble_read(call: ServiceCall) -> None:
+            """Read a raw characteristic and log the returned bytes as hex."""
+            characteristic = call.data.get("characteristic", "FF01")
+            value = await async_read_characteristic(
+                hass, call.data["address"], characteristic
+            )
+            _LOGGER.info(
+                "PicPak BLE read: %s bytes from %s on %s: %s",
+                len(value),
+                characteristic,
+                call.data["address"],
+                value.hex(" ").upper(),
+            )
+
+        hass.services.async_register(
+            DOMAIN,
+            "ble_read",
+            async_ble_read,
+            schema=vol.Schema({
+                vol.Required("address"): vol.All(cv.string, vol.Length(min=1, max=64)),
+                vol.Optional("characteristic", default="FF01"):
+                    vol.All(cv.string, vol.Length(min=4, max=36)),
+            }),
+        )
+
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    return True
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Unload a PicPak Builder instance."""
+    if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
+        return False
+    hass.data[DOMAIN].pop(entry.entry_id, None)
+    if not hass.data[DOMAIN]:
+        hass.services.async_remove(DOMAIN, SERVICE_SHOW)
+        hass.services.async_remove(DOMAIN, SERVICE_NOTIFY)
+        hass.services.async_remove(DOMAIN, "ble_write")
+        hass.services.async_remove(DOMAIN, "ble_read")
+    return True

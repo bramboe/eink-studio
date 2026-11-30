@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PicPak Builder</title>
+<link rel="stylesheet" href="ui/app.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo" aria-hidden="true"></span>PicPak Builder</div>
+  <nav class="tabs" role="tablist">
+    <button role="tab" class="tab active" data-tab="devices" aria-selected="true">Devices</button>
+    <button role="tab" class="tab" data-tab="designs" aria-selected="false">Designs</button>
+    <button role="tab" class="tab" data-tab="playback" aria-selected="false">Playback</button>
+    <button role="tab" class="tab" data-tab="rules" aria-selected="false">Rules</button>
+  </nav>
+  <div class="meta" id="meta">…</div>
+</header>
+
+<main>
+  <section id="devices" class="panel active" role="tabpanel">
+    <h1>Devices</h1>
+    <p class="muted">Bluetooth discovery through Home Assistant and Bluetooth proxies is planned for M4. Real PicPak frames are not connected yet.</p>
+    <div id="devices" class="device-list"><p class="muted">Loading devices…</p></div>
+    <div class="card" id="integration-card"></div>
+  </section>
+
+  <section id="designs" class="panel" role="tabpanel" hidden>
+    <h1>Designs</h1>
+    <p class="muted">Try the renderer: choose an image to preview how the panel displays it (black, white, yellow, red).</p>
+    <div class="renderer">
+      <label class="drop" id="drop">
+        <input type="file" id="file" accept="image/*" hidden>
+        <span>Choose or drop an image</span>
+      </label>
+      <figure class="frame">
+        <img id="preview" alt="Panel preview" width="400" height="300">
+        <figcaption id="preview-caption" class="muted">400 × 300, no image selected</figcaption>
+      </figure>
+    </div>
+    <div class="save-row">
+      <label for="design-name">Design name</label>
+      <input id="design-name" type="text" maxlength="80" placeholder="For example: Holiday photo">
+      <button id="save-design" type="button" disabled>Save design</button>
+      <span id="save-status" class="muted" role="status"></span>
+    </div>
+    <div class="template-builder">
+      <h2>Template design</h2>
+      <p class="muted">Fill in the fields, preview the BWRY output, and save the design.</p>
+      <div class="template-controls">
+        <label for="template-select">Template</label>
+        <select id="template-select"></select>
+        <label for="template-name">Name</label>
+        <input id="template-name" type="text" maxlength="80" placeholder="For example: Home dashboard">
+      </div>
+      <div id="template-fields" class="template-fields"></div>
+      <label class="template-file" id="template-file-row" hidden>
+        Image <input id="template-file" type="file" accept="image/*">
+      </label>
+      <div class="ha-source" id="ha-source" hidden>
+        <h3>Get weather and calendar data from Home Assistant</h3>
+        <div class="source-row">
+          <label for="weather-entity">Weather entity</label><select id="weather-entity"></select>
+          <button id="load-weather" type="button">Fetch weather</button>
+        </div>
+        <div class="source-row">
+          <label for="calendar-entity">Calendar entity</label><select id="calendar-entity"></select>
+          <button id="load-calendar" type="button">Fetch events</button>
+        </div>
+        <p class="muted small" id="ha-source-status">Calendars configured in Home Assistant, including ICS calendars, are available here.</p>
+      </div>
+      <div class="ha-source" id="ics-source" hidden>
+        <h3>Direct ICS feed</h3>
+        <div class="source-row">
+          <label for="ics-url">ICS URL</label>
+          <input id="ics-url" type="url" placeholder="webcal://… or https://…">
+          <button id="ics-connect" type="button">Connect feed</button>
+        </div>
+        <div class="source-actions">
+          <button id="ics-refresh" type="button">Refresh events</button>
+          <button id="ics-disconnect" type="button">Disconnect feed</button>
+        </div>
+        <p class="muted small" id="ics-status">The feed URL is stored on the server only.</p>
+      </div>
+      <div class="source-refresh" id="source-refresh" hidden>
+        <label class="refresh-enable"><input id="template-auto-refresh" type="checkbox"> Refresh this design automatically</label>
+        <label for="refresh-interval">Every (minutes)</label>
+        <input id="refresh-interval" type="number" min="15" max="1440" value="60">
+        <label><input id="refresh-weather" type="checkbox"> HA weather</label>
+        <label><input id="refresh-calendar" type="checkbox"> HA calendar (selected calendar)</label>
+        <label><input id="refresh-ics" type="checkbox"> Connected ICS feed (replaces HA calendar)</label>
+        <p class="muted small">If a source is temporarily unavailable, the previous image is kept. Interval: 15 minutes to 24 hours.</p>
+      </div>
+      <div class="template-actions">
+        <button id="template-preview-button" type="button">Create preview</button>
+        <button id="template-save-button" type="button">Save template design</button>
+        <span id="template-status" class="muted" role="status"></span>
+      </div>
+      <figure class="frame template-preview-frame">
+        <img id="template-preview" alt="Preview of the selected template" width="400" height="300">
+        <figcaption id="template-preview-caption" class="muted">No template preview yet</figcaption>
+      </figure>
+    </div>
+    <div class="folder-import card">
+      <h2>Import photos from a local folder</h2>
+      <p class="muted">Choose a folder on this computer. Up to 50 images and 100 MB per import.</p>
+      <label for="folder-files">Photo folder</label>
+      <input id="folder-files" type="file" accept="image/*" webkitdirectory directory multiple>
+      <button id="import-folder" type="button" disabled>Import folder</button>
+      <span id="folder-status" class="muted" role="status"></span>
+    </div>
+    <div class="immich-import card">
+      <h2>Photos from Immich</h2>
+      <p class="muted">Connect to an Immich server to import recent photos. Use a read-only API key.</p>
+      <div class="immich-connect">
+        <label for="immich-url">Server URL</label>
+        <input id="immich-url" type="url" placeholder="http://immich:2283">
+        <label for="immich-key">API key</label>
+        <input id="immich-key" type="password" autocomplete="new-password" placeholder="Immich API key">
+        <button id="immich-connect" type="button">Connect</button>
+        <span id="immich-status" class="muted" role="status"></span>
+      </div>
+      <div id="immich-gallery" class="immich-gallery"></div>
+    </div>
+    <h2>Saved designs</h2>
+    <div id="design-list" class="design-list"><p class="muted">Loading designs…</p></div>
+  </section>
+
+  <section id="playback" class="panel" role="tabpanel" hidden>
+    <h1>Playback</h1>
+    <p class="muted">Set an interval and quiet hours. The simulator runs the playlist automatically.</p>
+    <div class="card schedule-form">
+      <label for="playlist-name">Name</label><input id="playlist-name" maxlength="80" placeholder="Evening photos">
+      <label for="playlist-interval">Change every (minutes)</label><input id="playlist-interval" type="number" min="1" max="10080" value="60">
+      <label for="playlist-quiet-start">Quiet hours start (optional)</label><input id="playlist-quiet-start" type="time">
+      <label for="playlist-quiet-end">Quiet hours end (optional)</label><input id="playlist-quiet-end" type="time">
+      <fieldset><legend>Designs</legend><div id="playlist-design-options" class="check-list"></div></fieldset>
+      <button id="save-playlist" type="button">Start playlist</button>
+      <span id="playlist-status" class="muted" role="status"></span>
+    </div>
+    <h2>Playlists</h2><div id="playlist-list" class="schedule-list"></div>
+    <div class="card battery-estimator">
+      <h2>Battery-life estimate</h2>
+      <p class="muted">Enter your own measurements. The estimate uses the interval above and assumes one full screen refresh per image.</p>
+      <div class="battery-fields">
+        <label for="battery-capacity">Battery capacity (mAh)</label><input id="battery-capacity" type="number" min="1" step="1" placeholder="Measured or datasheet value">
+        <label for="battery-sleep">Sleep current (mA)</label><input id="battery-sleep" type="number" min="0" step="0.01" placeholder="Measured">
+        <label for="battery-refresh">Charge per full refresh (mAh)</label><input id="battery-refresh" type="number" min="0" step="0.001" placeholder="Measured">
+        <label for="battery-reserve">Reserve (%)</label><input id="battery-reserve" type="number" min="0" max="90" step="1" value="0">
+      </div>
+      <div class="template-actions">
+        <button id="battery-save" type="button">Save measurements</button>
+        <span id="battery-status" class="muted" role="status"></span>
+      </div>
+      <p id="battery-estimate" class="battery-result" role="status">No estimate yet. Enter measurements first.</p>
+      <p class="muted small">This estimate uses your input; it is not a measurement from PicPak. Display refresh, temperature, battery wear, and Wi-Fi/BLE can change actual runtime.</p>
+    </div>
+  </section>
+
+  <section id="rules" class="panel" role="tabpanel" hidden>
+    <h1>Rules</h1>
+    <p class="muted">Rules can respond to a time or a Home Assistant entity state. State rules require PicPak Builder to run as a Home Assistant app.</p>
+    <div class="card schedule-form">
+      <label for="rule-name">Name</label><input id="rule-name" maxlength="80" placeholder="Heating on">
+      <label for="rule-trigger-type">When</label><select id="rule-trigger-type"><option value="time">At a time</option><option value="state">On HA state</option></select>
+      <div id="rule-trigger-fields" class="rule-trigger-fields"></div>
+      <label for="rule-design">Show design</label><select id="rule-design"></select>
+      <label for="rule-quiet-start">Quiet hours start (optional)</label><input id="rule-quiet-start" type="time">
+      <label for="rule-quiet-end">Quiet hours end (optional)</label><input id="rule-quiet-end" type="time">
+      <button id="save-rule" type="button">Save rule</button>
+      <span id="rule-status" class="muted" role="status"></span>
+    </div>
+    <h2>Active rules</h2><div id="rule-list" class="schedule-list"></div>
+  </section>
+</main>
+<script src="ui/app.js"></script>
+</body>
+</html>

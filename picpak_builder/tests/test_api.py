@@ -1,0 +1,211 @@
+"""API-level smoke tests for template storage and the software simulator."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+import tempfile
+import unittest
+from io import BytesIO
+import asyncio
+from datetime import datetime, timezone
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "picpak_builder" / "app"))
+
+from picpak.config import Settings  # noqa: E402
+from picpak.main import _refresh_dynamic_designs, create_app  # noqa: E402
+
+
+class BuilderApiTests(unittest.TestCase):
+    def setUp(self):
+        self.tempdir = tempfile.TemporaryDirectory()
+        self.settings = Settings(
+            data_dir=Path(self.tempdir.name),
+            log_level="error",
+            install_integration=False,
+            supervisor_token=None,
+            ha_config_dir=None,
+        )
+        self.client = TestClient(create_app(self.settings))
+        self.client.__enter__()
+
+    def tearDown(self):
+        self.client.__exit__(None, None, None)
+        self.tempdir.cleanup()
+
+    def test_templates_designs_and_simulator_round_trip(self):
+        templates = self.client.get("/api/templates").json()
+        self.assertEqual({item["id"] for item in templates}, {
+            "photo", "photo_clock", "weather_calendar", "notification", "energy"
+        })
+
+        values = {"title": "Testbericht", "message": "Verbinding hersteld."}
+        preview = self.client.post(
+            "/api/templates/notification/preview",
+            data={"values": __import__("json").dumps(values)},
+        )
+        self.assertEqual(preview.status_code, 200)
+        self.assertEqual(preview.headers["content-type"], "image/png")
+
+        saved = self.client.post(
+            "/api/designs/template",
+            data={"name": "Testmelding", "template_id": "notification", "values": __import__("json").dumps(values)},
+        )
+        self.assertEqual(saved.status_code, 201, saved.text)
+        design = saved.json()
+        self.assertEqual(design["frame_bytes"], 30000)
+
+        frame = self.client.get(f"/api/designs/{design['id']}/frame")
+        self.assertEqual(frame.status_code, 200)
+        self.assertEqual(len(frame.content), 30000)
+
+        shown = self.client.post("/api/devices/simulator/show", json={"design_id": design["id"]})
+        self.assertEqual(shown.status_code, 200, shown.text)
+        self.assertEqual(shown.json()["current_design"]["id"], design["id"])
+        state = self.client.get("/api/devices").json()[0]
+        self.assertEqual(state["state"], "displaying")
+        self.assertEqual(self.client.get("/api/devices/simulator/preview").status_code, 200)
+
+        deleted = self.client.delete(f"/api/designs/{design['id']}")
+        self.assertEqual(deleted.status_code, 204)
+        self.assertEqual(self.client.get(f"/api/designs/{design['id']}").status_code, 404)
+
+    def test_notify_renders_and_displays_a_notification(self):
+        response = self.client.post("/api/notify", json={"title": "Door", "message": "Someone is at the front door"})
+        self.assertEqual(response.status_code, 201, response.text)
+        design = response.json()["design"]
+        self.assertEqual(design["template"], "notification")
+        self.assertEqual(len(self.client.get("/api/devices/simulator/frame").content), 30000)
+
+    def test_playlist_and_rule_validate_design_references(self):
+        saved = self.client.post("/api/designs/template", data={
+            "name": "Notitie", "template_id": "notification",
+            "values": '{"title":"Test","message":"OK"}',
+        }).json()
+        playlist = self.client.post("/api/playlists", json={
+            "name": "Dag", "design_ids": [saved["id"]], "interval_seconds": 60,
+            "enabled": True,
+        })
+        self.assertEqual(playlist.status_code, 201, playlist.text)
+        self.assertEqual(self.client.delete(f"/api/designs/{saved['id']}").status_code, 409)
+        bad = self.client.post("/api/playlists", json={
+            "name": "Ongeldige lijst", "design_ids": [{"bad": "id"}],
+            "interval_seconds": 60,
+        })
+        self.assertEqual(bad.status_code, 422)
+        wrong_enabled = self.client.post("/api/playlists", json={
+            "name": "Ongeldige status", "design_ids": [saved["id"]],
+            "interval_seconds": 60, "enabled": "false",
+        })
+        self.assertEqual(wrong_enabled.status_code, 422)
+
+    def test_local_folder_import_creates_designs(self):
+        image = BytesIO()
+        Image.new("RGB", (40, 30), (220, 120, 60)).save(image, format="PNG")
+        response = self.client.post(
+            "/api/designs/import-folder",
+            files=[("files", ("trip/foto.png", image.getvalue(), "image/png"))],
+        )
+        self.assertEqual(response.status_code, 201, response.text)
+        payload = response.json()
+        self.assertEqual(len(payload["imported"]), 1)
+        self.assertEqual(payload["imported"][0]["name"], "foto")
+
+    def test_ha_source_routes_validate_configuration(self):
+        self.assertEqual(self.client.get("/api/home-assistant/entities?domain=unsupported").status_code, 422)
+        self.assertEqual(self.client.get("/api/home-assistant/entities").status_code, 409)
+        self.assertEqual(
+            self.client.get("/api/home-assistant/calendars/calendar.bad-name/events").status_code,
+            422,
+        )
+
+    def test_immich_connect_and_import_without_exposing_api_key(self):
+        image = BytesIO()
+        Image.new("RGB", (32, 24), (20, 160, 70)).save(image, format="JPEG")
+        search_result = {"assets": {"items": [{
+            "id": "12345678-1234-1234-1234-123456789abc",
+            "originalFileName": "garden.jpg", "type": "IMAGE",
+        }]}}
+        with patch("picpak.main.immich_request", return_value=search_result):
+            connected = self.client.post("/api/sources/immich/connect", json={
+                "url": "http://immich.local:2283", "api_key": "private-secret",
+            })
+        self.assertEqual(connected.status_code, 200, connected.text)
+        self.assertNotIn("private-secret", connected.text)
+        assets = self.client.get("/api/sources/immich/assets")
+        self.assertEqual(assets.status_code, 200, assets.text)
+        self.assertEqual(assets.json()[0]["name"], "garden.jpg")
+
+        asset_id = "12345678-1234-1234-1234-123456789abc"
+        with patch("picpak.main.immich_request", return_value=(image.getvalue(), "image/jpeg")):
+            imported = self.client.post(f"/api/designs/immich/{asset_id}")
+        self.assertEqual(imported.status_code, 201, imported.text)
+        self.assertEqual(imported.json()["template"], "photo")
+
+    def test_ics_feed_connect_refresh_and_disconnect(self):
+        payload = b"BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:20261130T170000Z\r\nSUMMARY:Thuis\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+        with patch("picpak.main.fetch_ics", return_value=payload):
+            connected = self.client.post("/api/sources/ics/connect", json={
+                "url": "https://calendar.example/private.ics?token=secret",
+            })
+        self.assertEqual(connected.status_code, 200, connected.text)
+        self.assertNotIn("secret", connected.text)
+        self.assertTrue(self.client.get("/api/sources/ics/status").json()["connected"])
+        with patch("picpak.main.fetch_ics", return_value=payload):
+            events = self.client.get("/api/sources/ics/events?days=3")
+        self.assertEqual(events.status_code, 200, events.text)
+        self.assertEqual(events.json()[0]["summary"], "Thuis")
+        self.assertEqual(self.client.delete("/api/sources/ics").status_code, 204)
+
+    def test_dynamic_design_refresh_uses_ics_and_updates_active_simulator(self):
+        rejected = self.client.post("/api/designs/template", data={
+            "name": "Live calendar", "template_id": "weather_calendar",
+            "values": '{"events":"Oud item"}',
+            "source_refresh": '{"enabled":true,"interval_minutes":15}',
+        })
+        self.assertEqual(rejected.status_code, 422)
+
+        payload = b"BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:20261130T170000Z\r\nSUMMARY:Thuis\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+        with patch("picpak.main.fetch_ics", return_value=payload):
+            connected = self.client.post("/api/sources/ics/connect", json={"url": "https://calendar.example/feed.ics"})
+        self.assertEqual(connected.status_code, 200, connected.text)
+        saved = self.client.post("/api/designs/template", data={
+            "name": "Live calendar", "template_id": "weather_calendar",
+            "values": '{"location":"Thuis","temperature":"18 C","condition":"Zon","events":"Oud item"}',
+            "source_refresh": '{"enabled":true,"interval_minutes":15,"ics":true}',
+        })
+        self.assertEqual(saved.status_code, 201, saved.text)
+        design = saved.json()
+        self.client.post("/api/devices/simulator/show", json={"design_id": design["id"]})
+        with patch("picpak.main.fetch_ics", return_value=payload):
+            asyncio.run(_refresh_dynamic_designs(self.settings, datetime(2026, 11, 30, 12, tzinfo=timezone.utc)))
+        refreshed = self.client.get(f"/api/designs/{design['id']}").json()
+        self.assertIn("Thuis", refreshed["template_values"]["events"])
+        self.assertIsNotNone(refreshed["source_refresh_attempt_at"])
+        self.assertEqual(
+            self.client.get("/api/devices").json()[0]["current_design"]["id"], design["id"]
+        )
+
+    def test_battery_profile_and_estimate_api(self):
+        self.assertIsNone(self.client.get("/api/power-profile").json()["profile"])
+        profile = self.client.put("/api/power-profile", json={
+            "capacity_mah": 2500, "sleep_current_ma": 0.1,
+            "refresh_charge_mah": 0.05, "reserve_percent": 20,
+        })
+        self.assertEqual(profile.status_code, 200, profile.text)
+        estimate = self.client.get("/api/power-estimate?interval_minutes=30")
+        self.assertEqual(estimate.status_code, 200, estimate.text)
+        self.assertEqual(estimate.json()["estimate"]["average_current_ma"], 0.2)
+        self.assertEqual(self.client.get("/api/power-estimate?interval_minutes=0").status_code, 422)
+        self.assertEqual(self.client.put("/api/power-profile", json={
+            "capacity_mah": 2500, "sleep_current_ma": 0, "refresh_charge_mah": 0,
+        }).status_code, 422)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

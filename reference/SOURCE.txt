@@ -1,0 +1,5 @@
+Unmodified copies from open-PicPak (faultoverload/open-PicPak, a fork of GottZ/open-PicPak).
+Commit: 67cb2ab332fa38103b177410e6d9e7cc2732608b 2026-10-28
+Retrieved: 2026-11-29
+License: Mozilla Public License 2.0 (zie LICENSE-open-PicPak-MPL-2.0.txt)
+https://github.com/faultoverload/open-PicPak

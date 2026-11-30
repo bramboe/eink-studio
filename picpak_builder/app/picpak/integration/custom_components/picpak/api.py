@@ -1,0 +1,48 @@
+"""Async client for the PicPak Builder HTTP API."""
+
+from __future__ import annotations
+
+import aiohttp
+
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+
+class PicPakApi:
+    """Small HTTP client used by config flow, coordinator and services."""
+
+    def __init__(self, hass, base_url: str) -> None:
+        self._session = async_get_clientsession(hass)
+        self.base_url = base_url.rstrip("/")
+
+    async def _request(self, method: str, path: str, **kwargs):
+        try:
+            async with self._session.request(
+                method, f"{self.base_url}{path}", timeout=aiohttp.ClientTimeout(total=10), **kwargs
+            ) as response:
+                response.raise_for_status()
+                if response.status == 204:
+                    return None
+                return await response.json()
+        except (aiohttp.ClientError, TimeoutError, ValueError) as err:
+            raise HomeAssistantError(f"PicPak Builder API request failed: {err}") from err
+
+    async def async_health(self) -> dict:
+        """Check that the configured Builder is reachable."""
+        return await self._request("GET", "/api/health")
+
+    async def async_devices(self) -> list[dict]:
+        """Return the devices currently known to Builder."""
+        return await self._request("GET", "/api/devices")
+
+    async def async_show_on_simulator(self, design_id: str) -> dict:
+        """Ask Builder to display a saved design on its simulator."""
+        return await self._request(
+            "POST", "/api/devices/simulator/show", json={"design_id": design_id}
+        )
+
+    async def async_notify(self, title: str, message: str) -> dict:
+        """Render and display a notification through PicPak Builder."""
+        return await self._request(
+            "POST", "/api/notify", json={"title": title, "message": message}
+        )
