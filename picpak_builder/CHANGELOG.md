@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.18
+
+- Fixed Home Assistant app mode never being detected. The HA base image starts the app under s6-overlay, which does not pass `SUPERVISOR_TOKEN` to the start script; `run.sh` now loads the s6 container environment. This affected HA weather/calendar sources, HA-state rules, the restart notice and the integration URL default.
+
 ## 0.0.17
 
 - The integration's config flow now defaults to the app's real internal URL. The app records its Supervisor hostname (for example `c05fdcf4-picpak-builder`, which depends on the repository) next to the installed integration; the old fixed `local-picpak-builder` default only worked for local installs.
