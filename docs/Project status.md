@@ -15,8 +15,8 @@
 ## Still to validate
 
 - BLE notification echo and discovery/GATT read/write through Home Assistant and a Bluetooth proxy.
-- The latest completed GitHub Actions run exposed two test issues: an unmocked Immich network request and a stale Dutch error-message expectation. Both are fixed in the current update; Actions must rerun before CI and the container build can be marked as passing.
-- Installation on a real Home Assistant OS system.
+- GitHub Actions now passes all 35 tests and builds the standalone Docker image.
+- Installation and startup on a real Home Assistant OS system.
 - The C6 smoke test is not a complete PicPak implementation: image output, storage, battery reporting, and OTA are not implemented.
 - Target hardware is an ESP32-C3 PicPak. The C6 is only a BLE transport test.
 - Frame firmware, verified full flash dump/NVS backup, stage 1, and flash/restore flow require PicPak hardware and a proven recovery path.

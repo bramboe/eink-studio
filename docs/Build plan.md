@@ -66,7 +66,7 @@ After M8: IMU events, local photo cache, triptych mode, MCP for dashboards, Open
 
 | Milestone | Status | Delivered | Remaining work |
 | --- | --- | --- | --- |
-| M0 | Foundation implemented; first CI run failed | App/container skeleton, repository metadata, CI workflow | The latest completed run found two test issues: an Immich test made an unmocked network request, and a recurrence test expected an old Dutch message. Both are fixed locally; rerun Actions and confirm the container build. |
+| M0 | Implemented; tests and standalone image build pass | App/container skeleton, repository metadata, CI workflow | Install and start the Home Assistant app on a real Home Assistant OS system |
 | M1 | Implemented; reference parity unverified | BWRY renderer, previews, five editable templates | No byte-for-byte comparison against the JavaScript reference yet |
 | M2 | Software simulator implemented | Four UI tabs, designs, playlists, quiet hours, time/HA-state rules, virtual framebuffer | Simulator runs in software; it is not ESP32-C3 firmware |
 | M3 | Implemented; real HA installation unverified | Config flow, status entities, `picpak.show`, `picpak.notify`; CI includes API tests | Install and operate on a real Home Assistant instance |
@@ -74,7 +74,7 @@ After M8: IMU events, local photo cache, triptych mode, MCP for dashboards, Open
 | M5 | Blocked | Research and test procedure documented | PicPak hardware, USB access, measurement equipment, and verified dump/eFuse results |
 | M6 | Blocked | No hardware-changing flash/restore implementation | M5 evidence and a second frame |
 | M7 | Partially implemented | Playlist engine, quiet hours, time/HA-state rules, HA weather/calendar, direct ICS with recurrence expansion, scheduled source refresh, folder and read-only Immich imports, input-based battery estimate | Week-long test on three physical frames; collect actual battery measurements |
-| M8 | English source published; release validation open | Public GitHub repository and installation/development documentation | Confirm CI after the test fixes, build/publish images, implement web flasher, and validate installation with an external user |
+| M8 | English source published; CI passing; release validation open | Public GitHub repository, passing test suite, standalone image build, and installation/development documentation | Publish release images, implement web flasher, and validate installation with an external user |
 
 The software can be developed and demonstrated using its simulator without a physical frame. Firmware flashing, real device discovery, and restore are not considered implemented until tested on hardware.
 
