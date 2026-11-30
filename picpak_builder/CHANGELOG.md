@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.22
+
+- Added `services.yaml` so Home Assistant documents the PicPak actions and stops logging an error at startup.
+- Documented the V0.5.0 protocol simulator and its validated round trip.
+
 ## 0.0.21
 
 - Requests without arguments (capability, GET-ALL, display state) now carry one `00` byte; the stock parser rejects frames shorter than 4 bytes, and the simulator enforces this.

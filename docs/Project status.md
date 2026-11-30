@@ -1,6 +1,6 @@
 # PicPak Builder — Project Status
 
-30 November 2026 · version 0.0.21
+30 November 2026 · version 0.0.22
 
 ## Delivered
 
@@ -21,9 +21,11 @@
 
 - BLE notification echo validated end to end (30 Nov 2026): `picpak.ble_echo_test` through Home Assistant Bluetooth received a correct echo frame for 16 bytes on FF01 (76 ms) and 200 bytes on FF02 (308 ms); the C6 serial log shows the CCCD subscription, the write, `echo … rc=0`, and an ATT MTU of 517.
 
+- V0.5.0 protocol simulator on the C6 validated through Home Assistant (30 Nov 2026): `picpak.ble_protocol_test` uploaded a 30,000-byte Builder frame in 150 packets (≈34 s via the HA Bluetooth path), the MD5 commit matched, read-back was identical, and DISPLAY, a 1,000-byte simulated OTA exchange with per-packet ACKs, and DELETE all succeeded.
+
 ## Still to validate
 
-- The C6 smoke test is not a complete PicPak implementation: image output, storage, battery reporting, and OTA are not implemented.
+- The C6 simulator implements the documented V0.5.0 protocol, with [sim] layouts where the reference is silent; images live in RAM, OTA is never installed, and V1.1.x compatibility is unknown.
 - Target hardware is an ESP32-C3 PicPak. The C6 is only a BLE transport test.
 - Frame firmware, verified full flash dump/NVS backup, stage 1, and flash/restore flow require PicPak hardware and a proven recovery path.
 - Whether V1.1.x keeps the V0.5.0 BLE service, command framing, and unsigned BLE OTA. Until confirmed, route A (BLE OTA into the stock layout) is unproven for current stock firmware.

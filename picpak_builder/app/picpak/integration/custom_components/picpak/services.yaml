@@ -1,0 +1,82 @@
+show:
+  fields:
+    design_id:
+      required: true
+      selector:
+        text:
+notify:
+  fields:
+    message:
+      required: true
+      selector:
+        text:
+          multiline: true
+    title:
+      selector:
+        text:
+ble_read:
+  fields:
+    address:
+      required: true
+      selector:
+        text:
+    characteristic:
+      default: FF01
+      selector:
+        text:
+ble_write:
+  fields:
+    address:
+      required: true
+      selector:
+        text:
+    value_hex:
+      required: true
+      selector:
+        text:
+    characteristic:
+      default: FF01
+      selector:
+        text:
+    response:
+      default: true
+      selector:
+        boolean:
+ble_echo_test:
+  fields:
+    address:
+      required: true
+      selector:
+        text:
+    characteristic:
+      default: FF01
+      selector:
+        text:
+    size:
+      default: 16
+      selector:
+        number:
+          min: 1
+          max: 200
+    timeout:
+      default: 5
+      selector:
+        number:
+          min: 1
+          max: 30
+ble_protocol_test:
+  fields:
+    address:
+      required: true
+      selector:
+        text:
+    image_id:
+      default: 1
+      selector:
+        number:
+          min: 1
+          max: 700
+    keep_image:
+      default: false
+      selector:
+        boolean:
