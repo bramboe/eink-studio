@@ -62,19 +62,19 @@ M0–M4 can progress without a physical PicPak. M5 requires frame 1.
 
 After M8: IMU events, local photo cache, triptych mode, MCP for dashboards, OpenDisplay output, and additional colours through custom waveforms.
 
-## Progress as of 30 November 2026 · version 0.0.16
+## Progress as of 30 November 2026 · version 0.0.23
 
 | Milestone | Status | Delivered | Remaining work |
 | --- | --- | --- | --- |
-| M0 | Implemented; tests and standalone image build pass | App/container skeleton, repository metadata, CI workflow | Install and start the Home Assistant app on a real Home Assistant OS system |
+| M0 | Implemented; CI and standalone image build pass | App/container skeleton, repository metadata, CI workflow; app installation verified on Home Assistant OS | Validate with an external Home Assistant user |
 | M1 | Implemented; reference parity verified | BWRY renderer, previews, photo and flat-colour templates; golden comparison with the JavaScript reference | Template appearance should be reviewed on the physical panel |
-| M2 | Software simulator implemented | Screens and Rules UI, four simulator screens, item library/editor, split preview, multi-playlists, quiet hours, temporary rules and restore | Simulator runs in software; it is not ESP32-C3 firmware |
-| M3 | Implemented; real HA installation unverified | Config flow, per-screen status entities, target-aware `picpak.show` and `picpak.notify`; 39 API/unit tests pass | Install and operate on a real Home Assistant instance |
-| M4 | GATT transport tested on hardware; HA/protocol validation open | C6 GATT smoke test built and flashed. iPhone nRF Connect discovered `PICPAK-C6-SIM`, connected to FF00, and read/wrote FF01. HA integration has Bluetooth-scanner discovery and diagnostic `picpak.ble_read` / `picpak.ble_write` actions. | Validate discovery and GATT read/write through HA with a Bluetooth proxy; verify notification echo in serial/app logs; build full PicPak protocol simulator. C3 board still needed for target-like firmware and flashing tests. |
+| M2 | Software simulator implemented | Responsive Screens and Rules UI, four simulator screens, item library/editor, split preview, multi-playlists, quiet hours, temporary rules and restore | Simulator runs in software; it is not ESP32-C3 firmware |
+| M3 | Implemented; validated on Home Assistant OS | Config flow, per-screen status entities, target-aware `picpak.show` and `picpak.notify`; 52 API/unit tests pass | Validate with an external Home Assistant user |
+| M4 | C6 BLE transport and V0.5.0 protocol simulator validated through HA | HA discovered the C6 through an ESPHome Bluetooth proxy; GATT reads/writes, notification echo, and a 30,000-byte frame round trip passed. | Validate real C3/PicPak behavior and current stock firmware compatibility; protocol simulation is not a frame implementation. |
 | M5 | Blocked | Research and test procedure documented | PicPak hardware, USB access, measurement equipment, and verified dump/eFuse results |
 | M6 | Blocked | No hardware-changing flash/restore implementation | M5 evidence and a second frame |
 | M7 | Software paths implemented; hardware soak test open | Multiple playlists, quiet hours, time/HA-state rules, HA calendar/to-do/sensor refresh, direct ICS with recurrence expansion, folder and read-only Immich imports, input-based battery estimate | Week-long test on three physical frames; collect actual battery measurements |
-| M8 | Source release prepared; CI/container publication to verify | Public GitHub repository, English docs, test suite, standalone app and installation instructions | Validate GitHub Actions release, HA installation with an external user, and implement web flasher |
+| M8 | Source and container releases published | Public GitHub repository, English docs, passing test suite, standalone app and installation instructions | Validate with an external Home Assistant user and implement web flasher |
 
 The software can be developed and demonstrated using its simulator without a physical frame. Firmware flashing, real device discovery, and restore are not considered implemented until tested on hardware.
 
