@@ -50,7 +50,7 @@ class IcsTests(unittest.TestCase):
             "DTSTART;TZID=Europe/Amsterdam:20261130T093000",
             "RRULE:FREQ=DAILY;COUNT=4",
             "EXDATE;TZID=Europe/Amsterdam:20261201T093000",
-            "SUMMARY:Medicatie", "END:VEVENT", "END:VCALENDAR", "",
+            "SUMMARY:Medication", "END:VEVENT", "END:VCALENDAR", "",
         ])).encode()
         events = parse_events(payload, days=3, now=now)
         self.assertEqual([event["start"]["dateTime"] for event in events], [
@@ -63,7 +63,7 @@ class IcsTests(unittest.TestCase):
             "BEGIN:VCALENDAR", "BEGIN:VEVENT",
             "DTSTART;TZID=Europe/Amsterdam:20261130T093000",
             "RRULE:FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=20261207T083000Z",
-            "SUMMARY:Training", "END:VEVENT", "END:VCALENDAR", "",
+            "SUMMARY:Workout", "END:VEVENT", "END:VCALENDAR", "",
         ])).encode()
         events = parse_events(payload, days=8, now=now)
         self.assertEqual([event["start"]["dateTime"] for event in events], [
@@ -72,22 +72,22 @@ class IcsTests(unittest.TestCase):
 
     def test_unsupported_recurrence_fails_explicitly(self):
         payload = b"BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:20261130T170000Z\r\nRRULE:FREQ=HOURLY;COUNT=2\r\nSUMMARY:Hourly\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
-        with self.assertRaisesRegex(IcsError, "DAILY, WEEKLY, MONTHLY of YEARLY"):
+        with self.assertRaisesRegex(IcsError, "DAILY, WEEKLY, MONTHLY, or YEARLY"):
             parse_events(payload, now=datetime(2026, 11, 30, 8, 0, tzinfo=ZoneInfo("Europe/Amsterdam")))
 
     def test_monthly_day_31_skips_short_months(self):
         now = datetime(2026, 3, 30, 8, 0, tzinfo=ZoneInfo("Europe/Amsterdam"))
-        payload = b"BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART;TZID=Europe/Amsterdam:20260131T090000\r\nRRULE:FREQ=MONTHLY;COUNT=3\r\nSUMMARY:Maandeinde\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+        payload = b"BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART;TZID=Europe/Amsterdam:20260131T090000\r\nRRULE:FREQ=MONTHLY;COUNT=3\r\nSUMMARY:Month end\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
         events = parse_events(payload, days=3, now=now)
         self.assertEqual([event["start"]["dateTime"] for event in events], ["2026-03-31T09:00:00+02:00"])
 
     def test_monthly_last_friday_and_yearly_leap_day(self):
         now = datetime(2026, 12, 20, 8, 0, tzinfo=ZoneInfo("Europe/Amsterdam"))
-        monthly = b"BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART;TZID=Europe/Amsterdam:20261127T180000\r\nRRULE:FREQ=MONTHLY;BYDAY=-1FR;COUNT=3\r\nSUMMARY:Laatste vrijdag\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+        monthly = b"BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART;TZID=Europe/Amsterdam:20261127T180000\r\nRRULE:FREQ=MONTHLY;BYDAY=-1FR;COUNT=3\r\nSUMMARY:Last Friday\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
         events = parse_events(monthly, days=10, now=now)
         self.assertEqual([event["start"]["dateTime"] for event in events], ["2026-12-25T18:00:00+01:00"])
 
-        leap = b"BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART;VALUE=DATE:20240229\r\nRRULE:FREQ=YEARLY;COUNT=3\r\nSUMMARY:Schrikkeldag\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+        leap = b"BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART;VALUE=DATE:20240229\r\nRRULE:FREQ=YEARLY;COUNT=3\r\nSUMMARY:Leap day\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
         leap_events = parse_events(leap, days=3, now=datetime(2028, 2, 28, 8, 0, tzinfo=ZoneInfo("Europe/Amsterdam")))
         self.assertEqual([event["start"]["date"] for event in leap_events], ["2028-02-29"])
 
@@ -99,7 +99,7 @@ class IcsTests(unittest.TestCase):
 
     def test_bysetpos_selects_last_weekday_of_month(self):
         now = datetime(2026, 2, 26, 8, 0, tzinfo=ZoneInfo("Europe/Amsterdam"))
-        payload = b"BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART;TZID=Europe/Amsterdam:20260130T170000\r\nRRULE:FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1\r\nSUMMARY:Laatste werkdag\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+        payload = b"BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART;TZID=Europe/Amsterdam:20260130T170000\r\nRRULE:FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1\r\nSUMMARY:Last business day\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
         events = parse_events(payload, days=3, now=now)
         self.assertEqual([event["start"]["dateTime"] for event in events], ["2026-02-27T17:00:00+01:00"])
 
@@ -109,17 +109,17 @@ class IcsTests(unittest.TestCase):
         lines = [
             "BEGIN:VCALENDAR",
             "BEGIN:VEVENT", "UID:weekly-1", "DTSTART;TZID=Europe/Amsterdam:20261130T090000",
-            "RRULE:FREQ=WEEKLY;COUNT=3", "SUMMARY:Training", "END:VEVENT",
+            "RRULE:FREQ=WEEKLY;COUNT=3", "SUMMARY:Workout", "END:VEVENT",
             "BEGIN:VEVENT", "UID:weekly-1", "RECURRENCE-ID;TZID=Europe/Amsterdam:20261207T090000",
-            "DTSTART;TZID=Europe/Amsterdam:20261208T110000", "SUMMARY:Training verplaatst", "END:VEVENT",
+            "DTSTART;TZID=Europe/Amsterdam:20261208T110000", "SUMMARY:Rescheduled workout", "END:VEVENT",
             "BEGIN:VEVENT", "UID:weekly-1", "RECURRENCE-ID;TZID=Europe/Amsterdam:20261214T090000",
             "STATUS:CANCELLED", "END:VEVENT", "END:VCALENDAR", "",
         ]
         events = parse_events("\r\n".join(lines).encode(), days=14,
                               now=datetime(2026, 11, 30, 8, 0, tzinfo=ZoneInfo("Europe/Amsterdam")))
         self.assertEqual([(event["summary"], event["start"]["dateTime"]) for event in events], [
-            ("Training", "2026-11-30T09:00:00+01:00"),
-            ("Training verplaatst", "2026-12-08T11:00:00+01:00"),
+            ("Workout", "2026-11-30T09:00:00+01:00"),
+            ("Rescheduled workout", "2026-12-08T11:00:00+01:00"),
         ])
 
     def test_parser_rejects_non_calendar_payload(self):

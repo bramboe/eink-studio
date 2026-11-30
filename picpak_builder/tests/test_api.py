@@ -44,7 +44,7 @@ class BuilderApiTests(unittest.TestCase):
             "photo", "photo_clock", "weather_calendar", "notification", "energy"
         })
 
-        values = {"title": "Testbericht", "message": "Verbinding hersteld."}
+        values = {"title": "Test notification", "message": "Connection restored."}
         preview = self.client.post(
             "/api/templates/notification/preview",
             data={"values": __import__("json").dumps(values)},
@@ -94,12 +94,12 @@ class BuilderApiTests(unittest.TestCase):
         self.assertEqual(playlist.status_code, 201, playlist.text)
         self.assertEqual(self.client.delete(f"/api/designs/{saved['id']}").status_code, 409)
         bad = self.client.post("/api/playlists", json={
-            "name": "Ongeldige lijst", "design_ids": [{"bad": "id"}],
+            "name": "Invalid playlist", "design_ids": [{"bad": "id"}],
             "interval_seconds": 60,
         })
         self.assertEqual(bad.status_code, 422)
         wrong_enabled = self.client.post("/api/playlists", json={
-            "name": "Ongeldige status", "design_ids": [saved["id"]],
+            "name": "Invalid status", "design_ids": [saved["id"]],
             "interval_seconds": 60, "enabled": "false",
         })
         self.assertEqual(wrong_enabled.status_code, 422)
@@ -109,12 +109,12 @@ class BuilderApiTests(unittest.TestCase):
         Image.new("RGB", (40, 30), (220, 120, 60)).save(image, format="PNG")
         response = self.client.post(
             "/api/designs/import-folder",
-            files=[("files", ("trip/foto.png", image.getvalue(), "image/png"))],
+            files=[("files", ("trip/photo.png", image.getvalue(), "image/png"))],
         )
         self.assertEqual(response.status_code, 201, response.text)
         payload = response.json()
         self.assertEqual(len(payload["imported"]), 1)
-        self.assertEqual(payload["imported"][0]["name"], "foto")
+        self.assertEqual(payload["imported"][0]["name"], "photo")
 
     def test_ha_source_routes_validate_configuration(self):
         self.assertEqual(self.client.get("/api/home-assistant/entities?domain=unsupported").status_code, 422)
@@ -137,7 +137,8 @@ class BuilderApiTests(unittest.TestCase):
             })
         self.assertEqual(connected.status_code, 200, connected.text)
         self.assertNotIn("private-secret", connected.text)
-        assets = self.client.get("/api/sources/immich/assets")
+        with patch("picpak.main.immich_request", return_value=search_result):
+            assets = self.client.get("/api/sources/immich/assets")
         self.assertEqual(assets.status_code, 200, assets.text)
         self.assertEqual(assets.json()[0]["name"], "garden.jpg")
 
@@ -148,7 +149,7 @@ class BuilderApiTests(unittest.TestCase):
         self.assertEqual(imported.json()["template"], "photo")
 
     def test_ics_feed_connect_refresh_and_disconnect(self):
-        payload = b"BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:20261130T170000Z\r\nSUMMARY:Thuis\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+        payload = b"BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:20261130T170000Z\r\nSUMMARY:Home\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
         with patch("picpak.main.fetch_ics", return_value=payload):
             connected = self.client.post("/api/sources/ics/connect", json={
                 "url": "https://calendar.example/private.ics?token=secret",
@@ -159,24 +160,24 @@ class BuilderApiTests(unittest.TestCase):
         with patch("picpak.main.fetch_ics", return_value=payload):
             events = self.client.get("/api/sources/ics/events?days=3")
         self.assertEqual(events.status_code, 200, events.text)
-        self.assertEqual(events.json()[0]["summary"], "Thuis")
+        self.assertEqual(events.json()[0]["summary"], "Home")
         self.assertEqual(self.client.delete("/api/sources/ics").status_code, 204)
 
     def test_dynamic_design_refresh_uses_ics_and_updates_active_simulator(self):
         rejected = self.client.post("/api/designs/template", data={
             "name": "Live calendar", "template_id": "weather_calendar",
-            "values": '{"events":"Oud item"}',
+            "values": '{"events":"Old item"}',
             "source_refresh": '{"enabled":true,"interval_minutes":15}',
         })
         self.assertEqual(rejected.status_code, 422)
 
-        payload = b"BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:20261130T170000Z\r\nSUMMARY:Thuis\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+        payload = b"BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:20261130T170000Z\r\nSUMMARY:Home\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
         with patch("picpak.main.fetch_ics", return_value=payload):
             connected = self.client.post("/api/sources/ics/connect", json={"url": "https://calendar.example/feed.ics"})
         self.assertEqual(connected.status_code, 200, connected.text)
         saved = self.client.post("/api/designs/template", data={
             "name": "Live calendar", "template_id": "weather_calendar",
-            "values": '{"location":"Thuis","temperature":"18 C","condition":"Zon","events":"Oud item"}',
+            "values": '{"location":"Home","temperature":"18 C","condition":"Sunny","events":"Old item"}',
             "source_refresh": '{"enabled":true,"interval_minutes":15,"ics":true}',
         })
         self.assertEqual(saved.status_code, 201, saved.text)
@@ -185,7 +186,7 @@ class BuilderApiTests(unittest.TestCase):
         with patch("picpak.main.fetch_ics", return_value=payload):
             asyncio.run(_refresh_dynamic_designs(self.settings, datetime(2026, 11, 30, 12, tzinfo=timezone.utc)))
         refreshed = self.client.get(f"/api/designs/{design['id']}").json()
-        self.assertIn("Thuis", refreshed["template_values"]["events"])
+        self.assertIn("Home", refreshed["template_values"]["events"])
         self.assertIsNotNone(refreshed["source_refresh_attempt_at"])
         self.assertEqual(
             self.client.get("/api/devices").json()[0]["current_design"]["id"], design["id"]

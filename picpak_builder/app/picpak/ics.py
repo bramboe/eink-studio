@@ -80,7 +80,7 @@ def fetch(url: str) -> bytes:
     except HTTPError as err:
         raise IcsError(f"ICS server returned HTTP {err.code}") from err
     except URLError as err:
-        raise IcsError("ICS-server is niet bereikbaar") from err
+        raise IcsError("ICS server is unreachable") from err
     except TimeoutError as err:
         raise IcsError("ICS server timed out") from err
 
@@ -133,7 +133,7 @@ def _rule_parts(value: str) -> dict[str, str]:
         if field in parts and (not parts[field].isdigit() or int(parts[field]) < 1):
             raise IcsError("ICS recurrence contains an invalid interval or count")
     if "COUNT" in parts and "UNTIL" in parts:
-        raise IcsError("ICS-herhaling mag niet tegelijk COUNT en UNTIL gebruiken")
+        raise IcsError("ICS recurrence cannot use COUNT and UNTIL at the same time")
     if "BYDAY" in parts:
         for day in parts["BYDAY"].split(","):
             match = re.fullmatch(r"([+-]?\d{1,2})?(MO|TU|WE|TH|FR|SA|SU)", day)

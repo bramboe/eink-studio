@@ -92,3 +92,9 @@
 ## 0.0.1
 
 - Initial skeleton: HA app with ingress panel, core health/info endpoints, and renderer for PicPak BWRY format.
+# Unreleased
+
+- Translate remaining application errors, UI fallbacks, and test fixtures into English.
+- Keep the Immich API test isolated from external network access.
+- Correct the recurrence error-message assertion and document the latest CI findings in the build plan.
+

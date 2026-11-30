@@ -19,8 +19,8 @@ class TemplateTests(unittest.TestCase):
     def test_each_template_renders_to_panel_frame(self):
         values = {
             "photo_clock": {"time": "08:45"},
-            "weather_calendar": {"location": "Thuis", "temperature": "17 C", "condition": "Zon", "events": "Koffie"},
-            "notification": {"title": "Test", "message": "Een korte testmelding."},
+            "weather_calendar": {"location": "Home", "temperature": "17 C", "condition": "Sunny", "events": "Coffee"},
+            "notification": {"title": "Test", "message": "A short test notification."},
             "energy": {"usage": "4.2", "target": "10", "date": "Vandaag"},
         }
         source = Image.new("RGB", (400, 300), (120, 90, 70))

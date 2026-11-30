@@ -19,7 +19,7 @@ def normalize_uuid(value: str) -> str:
     try:
         return str(uuid.UUID(short_uuid))
     except ValueError as err:
-        raise HomeAssistantError("Ongeldige BLE-characteristic-UUID") from err
+        raise HomeAssistantError("Invalid BLE characteristic UUID") from err
 
 
 async def async_write_characteristic(

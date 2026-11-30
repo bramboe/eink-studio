@@ -493,7 +493,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def home_assistant_calendar_events(entity_id: str, days: int = 1) -> list[dict]:
         """Read upcoming calendar events via Home Assistant's REST calendar endpoint."""
         if not re.fullmatch(r"calendar\.[a-z0-9_]+", entity_id):
-            raise HTTPException(422, "Ongeldige calendar-entiteit")
+            raise HTTPException(422, "Invalid calendar entity")
         if not 1 <= days <= 14:
             raise HTTPException(422, "Choose a period of 1 to 14 days")
         start = datetime.now(timezone.utc)
@@ -639,7 +639,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except ImmichError as err:
             raise HTTPException(502, str(err)) from err
         except Exception as err:  # noqa: BLE001 - reject unsupported image data
-            raise HTTPException(422, "Kon de Immich-image niet verwerken") from err
+            raise HTTPException(422, "Could not process the Immich image") from err
         return _store_design(settings, f"Immich {asset_id[:8]}", result,
                              source_filename=f"{asset_id}.jpg", template_id="photo",
                              template_values={"immich_asset_id": asset_id})
@@ -690,7 +690,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         result = render_rgb(create_template("notification", {
             "title": title.strip(), "message": message.strip()
         }).tobytes())
-        design = _store_design(settings, f"Melding: {title.strip()[:60]}", result,
+        design = _store_design(settings, f"Notification: {title.strip()[:60]}", result,
                                template_id="notification",
                                template_values={"title": title.strip(), "message": message.strip()})
         device = _save_simulator_state(settings, design)

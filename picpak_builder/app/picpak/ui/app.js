@@ -204,7 +204,7 @@
     const unit = attributes.temperature_unit || attributes.unit_of_measurement || "°C";
     setTemplateField("location", attributes.friendly_name || option.textContent.split(" (")[0]);
     setTemplateField("temperature", attributes.temperature == null ? option.dataset.state : `${attributes.temperature} ${unit}`);
-    setTemplateField("condition", option.dataset.state || "Onbekend");
+    setTemplateField("condition", option.dataset.state || "Unknown");
     $("#ha-source-status").textContent = `Fetched weather from ${option.value}.`;
   });
 

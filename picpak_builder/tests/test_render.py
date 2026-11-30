@@ -91,7 +91,7 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(set(result.codes), {1})
         self.assertTrue(result.preview_png().startswith(b"\x89PNG"))
 
-    @unittest.skipUnless(NODE, "node niet gevonden")
+    @unittest.skipUnless(NODE, "Node.js not found")
     def test_byte_exact_against_js_reference(self):
         with tempfile.TemporaryDirectory() as tmp:
             for name, rgb in CASES.items():
