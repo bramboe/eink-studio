@@ -311,7 +311,28 @@ Ship in small releases (bump version in `config.yaml`, `app/picpak/__init__.py`,
 - [ ] Works inside HA ingress (relative URLs) and standalone; no external network requests from the UI.
 - [ ] Existing tests pass; new golden test for flat rendering; API tests for devices, multi-playlist and rules with targets.
 
-## 12. Open points for the product owner
+## 12. Later — do not build yet, but keep the device model ready
+
+These ideas are approved for a later release. Do not build their UI now, but include the device status fields below in the step 2 device model so they can be added without a migration.
+
+Device status fields: `battery_percent` (last reported, nullable), `charging` (bool, nullable), `last_seen` (timestamp), `expected_checkin_seconds`, `status` (`ok` / `sleeping` / `unreachable` / `battery_empty`), `shown_item` (what was last delivered successfully) and a `pending` queue of assignments not yet delivered.
+
+### 12.1 Low-battery icon on top of the image
+
+- When a screen's battery drops to about **20 %**, the Builder composites a small **battery-charging icon** (≈28 px, red on a white plate, top-right corner) onto every frame it sends to that screen, on top of whatever item or playlist it shows. It stays until the battery is above **30 %** or the screen reports charging (hysteresis, so it does not flicker).
+- It is an overlay at send time, never baked into the item. E-ink keeps the image without power, so the warning remains visible on the wall even after the battery dies.
+- Prefer adding it with the next scheduled refresh; send one extra refresh only if the next one is far away. Do not wait until 5 %: a full refresh takes ~19 s and can fail on an almost empty battery (see `docs/Transmit brownout mitigation.md`). Optionally lengthen that screen's refresh interval while low.
+- Battery comes from the device: V0.5.0 device-info (`0x08`) reports voltage and percentage; V1.1.x has `battery_percent`. Store it on every contact.
+
+### 12.2 Unavailable screens: show status, do not deactivate
+
+- Do **not** grey out, hide or remove an unreachable screen from playlists. It stays in the list and stays selectable.
+- Show a text status chip on the screen card (not colour alone): **Battery empty**, **Out of range · last seen 14:02**. The panel shows `shown_item`, i.e. what the screen really displays.
+- Assignments made while it is unreachable are queued and marked **Waiting for screen**; they are delivered when it returns. Playlists keep running for other screens; a returning screen jumps to the playlist's current item.
+- Disable only actions that need live contact, with an explanation (for example a rule test: "Hall is out of range; the notification shows when it is back").
+- A PicPak **sleeps** most of the time; that is normal. Mark a screen unreachable only after it misses several expected check-ins, and mark battery empty from the last battery reading plus missed check-ins, never from a single missed contact.
+
+## 13. Open points for the product owner
 
 - Weekly menu source beyond manual/todo/calendar (Picnic, AH) — a later integration.
 - Whether quiet hours stay per playlist/rule or move to per device.
