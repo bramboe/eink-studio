@@ -32,6 +32,17 @@ binary, device identifiers, or credentials.
 The image header's flash-size field is not a measurement of the frame's physical
 flash chip or its complete partition layout.
 
+## Signature block
+
+The image ends directly after the one-byte checksum and the 32-byte SHA-256
+validation hash (segments end at 0x12F644; file size 0x12F670). There is no
+Secure Boot v2 signature block appended. The production OTA image is therefore
+unsigned, which strongly suggests that hardware Secure Boot is disabled on
+production frames (a signed-only bootloader would refuse it). `Secure version`
+is 0. Confirm with `espefuse summary` on a physical frame; an application-level
+check on BLE OTA payloads would still have to be ruled out by the M5 hello-world
+test.
+
 ## What is newly visible in V1.1.25
 
 These are literals embedded in the image; their presence alone does not prove that
