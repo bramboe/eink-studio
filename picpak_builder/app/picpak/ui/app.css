@@ -34,7 +34,7 @@ svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke
 
 /* Header */
 header{flex:none;background:var(--card);border-bottom:1px solid var(--line)}
-.bar{display:flex;align-items:center;gap:16px;min-height:58px;max-width:1360px;margin:0 auto}
+.bar{display:flex;align-items:center;gap:16px;min-height:58px}
 .brand{display:flex;align-items:center;gap:10px;font-weight:600;font-size:17px;white-space:nowrap}
 .logo{width:30px;height:30px;border-radius:8px;background:var(--primary);display:grid;place-items:center}
 .logo i{width:16px;height:12px;border-radius:2px;background:#cdcec6;box-shadow:inset 0 -4px 0 #b3352c}
@@ -80,7 +80,7 @@ button{font:inherit;cursor:pointer;color:inherit}
 
 /* Pages */
 main{flex:1;min-height:0}
-.home{height:100%;max-width:1360px;margin:0 auto;display:grid;grid-template-columns:minmax(300px,380px) minmax(0,1fr)}
+.home{height:100%;display:grid;grid-template-columns:minmax(300px,380px) minmax(0,1fr)}
 .col{min-height:0;overflow-y:auto;scrollbar-width:thin;padding-block:20px 40px}
 .col.left{padding-right:22px;border-right:1px solid var(--line);display:flex;flex-direction:column;overflow:hidden;padding-bottom:0}
 .col.right{padding-left:24px}
