@@ -111,57 +111,46 @@ def _ellipsize(draw: ImageDraw.ImageDraw, text: str, font, max_width: int) -> st
     return text.rstrip() + "…"
 
 
-def _shared_size(draw: ImageDraw.ImageDraw, texts: list[str], width: int, *, size: int, min_size: int,
-                 face: str = "sans", max_lines: int = 1, height: int | None = None, spacing: float = 1.18) -> int:
-    """One font size for a whole list, so rows stay even. Each row may wrap onto max_lines lines;
-    only at min_size does a row that still does not fit end with "…"."""
-    for candidate in range(size, min_size - 1, -1):
-        font = _font(candidate, face)
-        fits = True
-        for text in texts:
-            lines = _wrap(draw, _safe(text), font, width) if max_lines > 1 else [_safe(text)]
-            too_tall = height is not None and candidate + int(candidate * spacing) * (len(lines) - 1) > height
-            if len(lines) > max_lines or too_tall or any(draw.textlength(line, font=font) > width for line in lines):
-                fits = False
-                break
-        if fits:
-            return candidate
-    return min_size
-
-
-def _rows_height(draw: ImageDraw.ImageDraw, text: str, width: int, size: int, max_lines: int, spacing: float = 1.18) -> int:
-    lines = min(max_lines, len(_wrap(draw, _safe(text), _font(size), width)))
-    return size + int(size * spacing) * (max(1, lines) - 1)
-
-
 def _header(draw: ImageDraw.ImageDraw, text: str, *, size: int = 22) -> None:
-    """Header text in the 56 px bar: shrinks to 15 px, then uses two lines (down to 13 px)."""
-    _fit(draw, text, (16, 5, WIDTH - 16, 51), size=size, min_size=13, fill=_WHITE, max_lines=2, valign="middle", spacing=1.1)
+    """Header text in the 56 px bar: one line down to size-4, then two smaller lines (16 px down to 13 px)."""
+    _fit(draw, text, (16, 5, WIDTH - 16, 51), size=size, single_min=size - 4, wrap_size=16, min_size=13,
+         fill=_WHITE, max_lines=2, valign="middle", spacing=1.1)
 
 
 def _fit(draw: ImageDraw.ImageDraw, text: Any, box: tuple[int, int, int, int], *, size: int, min_size: int,
          fill=_BLACK, face: str = "sans", max_lines: int = 1, align: str = "left", valign: str = "top",
-         spacing: float = 1.18) -> int:
-    """Draw text inside box so it always fits: shrink the font, then wrap (up to max_lines), then end with "…".
+         spacing: float = 1.18, single_min: int | None = None, wrap_size: int | None = None, measure: bool = False) -> int:
+    """Draw text inside box so it always fits.
 
-    Returns the y coordinate below the last line."""
+    Order: one line from size down to single_min; then, if max_lines > 1, wrapped text from wrap_size
+    down to min_size (so a second line also means smaller type); "…" only as a last resort.
+    Without single_min/wrap_size it shrinks and wraps together (used for free text notes).
+    Returns the y coordinate below the last line; measure=True only measures."""
     x0, y0, x1, y1 = box
     width, height = x1 - x0, y1 - y0
     text = _safe(text)
-    chosen = None
-    for candidate in range(size, min_size - 1, -1):
+    one_line = " ".join(text.split())
+
+    def attempt(candidate: int, wrap: bool):
         font = _font(candidate, face)
-        lines = _wrap(draw, text, font, width) if max_lines > 1 else [" ".join(text.split())]
+        lines = _wrap(draw, text, font, width) if wrap else [one_line]
         line_height = int(candidate * spacing)
         if (len(lines) <= max_lines and candidate + line_height * (len(lines) - 1) <= height
                 and all(draw.textlength(line, font=font) <= width for line in lines)):
-            chosen = (font, lines, line_height, candidate)
-            break
+            return font, lines, line_height, candidate
+        return None
+
+    staged = single_min is not None or wrap_size is not None
+    plan = ([(c, False) for c in range(size, (single_min or size) - 1, -1)]
+            + ([(c, True) for c in range(wrap_size or size, min_size - 1, -1)] if max_lines > 1 else
+               [(c, False) for c in range((single_min or size) - 1, min_size - 1, -1)])) if staged else \
+        [(c, max_lines > 1) for c in range(size, min_size - 1, -1)]
+    chosen = next((result for result in (attempt(c, w) for c, w in plan) if result), None)
     if chosen is None:
         font = _font(min_size, face)
         line_height = int(min_size * spacing)
         room = max(1, min(max_lines, 1 + max(0, height - min_size) // line_height))
-        lines = _wrap(draw, text, font, width) if max_lines > 1 else [" ".join(text.split())]
+        lines = _wrap(draw, text, font, width) if max_lines > 1 else [one_line]
         truncated = len(lines) > room
         lines = lines[:room]
         if truncated:
@@ -170,6 +159,8 @@ def _fit(draw: ImageDraw.ImageDraw, text: Any, box: tuple[int, int, int, int], *
         chosen = (font, lines, line_height, min_size)
     font, lines, line_height, used = chosen
     block = used + line_height * (len(lines) - 1)
+    if measure:
+        return y0 + block
     y = y0 + (height - block) // 2 if valign == "middle" else y1 - block if valign == "bottom" else y0
     for line in lines:
         line_width = draw.textlength(line, font=font)
@@ -219,14 +210,13 @@ def create_template(template_id: str, values: dict[str, Any] | None = None, sour
         else:
             _header(draw, f"{datetime.now().strftime('%a · %d %b')}  {values.get('calendar', 'Agenda')}")
         events = [line for line in str(values.get("events", "")).splitlines() if line.strip()]
-        row = _shared_size(draw, events[:8], WIDTH - 36, size=18, min_size=14, max_lines=2)
         y = 66
         for index, event in enumerate(events[:8]):
-            height = _rows_height(draw, event, WIDTH - 36, row, 2)
+            height = _fit(draw, event, (18, y, WIDTH - 18, HEIGHT), size=18, single_min=18, wrap_size=15, min_size=13, max_lines=2, measure=True) - y
             if y + height > HEIGHT - 6:
                 _text(draw, (18, HEIGHT - 22), f"+{len(events) - index} more", size=14, fill=(110, 110, 110))
                 break
-            _fit(draw, event, (18, y, WIDTH - 18, y + height), size=row, min_size=row, max_lines=2)
+            _fit(draw, event, (18, y, WIDTH - 18, y + height), size=18, single_min=18, wrap_size=15, min_size=13, max_lines=2)
             y += height + 6
             if index < len(events) - 1:
                 draw.line((18, y - 3, WIDTH - 18, y - 3), fill=(200, 200, 200), width=1)
@@ -246,7 +236,7 @@ def create_template(template_id: str, values: dict[str, Any] | None = None, sour
             else:
                 day_fill = _BLACK
             _text(draw, (16, y + 7), day, size=17, fill=day_fill)
-            _fit(draw, meals[index] if index < len(meals) else "—", (92, y + 2, WIDTH - 14, y + 32), size=18, min_size=12,
+            _fit(draw, meals[index] if index < len(meals) else "—", (92, y + 2, WIDTH - 14, y + 32), size=18, single_min=17, wrap_size=14, min_size=12,
                  max_lines=2, valign="middle", spacing=1.1)
         return canvas
 
@@ -258,16 +248,14 @@ def create_template(template_id: str, values: dict[str, Any] | None = None, sour
             limit = max(1, min(8, int(values.get("show_max", 6))))
         except (TypeError, ValueError):
             limit = 6
-        row = _shared_size(draw, items[:limit], WIDTH - 68, size=18, min_size=14, max_lines=2)
         y = 72
         for index, item in enumerate(items[:limit]):
-            height = _rows_height(draw, item, WIDTH - 68, row, 2)
+            height = _fit(draw, item, (50, y, WIDTH - 18, HEIGHT), size=18, single_min=18, wrap_size=15, min_size=13, max_lines=2, measure=True) - y
             if y + height > HEIGHT - 8:
                 _text(draw, (50, HEIGHT - 24), f"+{len(items) - index} more", size=14, fill=(110, 110, 110))
                 break
-            box = max(14, min(19, row))
-            draw.rectangle((18, y + 2, 18 + box, y + 2 + box), outline=_BLACK, width=2)
-            _fit(draw, item, (50, y, WIDTH - 18, y + height), size=row, min_size=row, max_lines=2)
+            draw.rectangle((18, y + 2, 37, y + 21), outline=_BLACK, width=2)
+            _fit(draw, item, (50, y, WIDTH - 18, y + height), size=18, single_min=18, wrap_size=15, min_size=13, max_lines=2)
             y += height + 12
         if not items:
             _text(draw, (18, 90), "No open items", size=20)
@@ -296,7 +284,8 @@ def create_template(template_id: str, values: dict[str, Any] | None = None, sour
                 draw.rectangle((24, 196, 24 + fill_width, 230), fill=_YELLOW if not alert else _WHITE)
             _text(draw, (20, 252), f"{round(progress * 100)}% of daily target", size=18, fill=fg)
             return canvas
-        _fit(draw, values.get("friendly_name", "Sensor"), (20, 22, WIDTH - 20, 80), size=24, min_size=15, fill=fg, max_lines=2)
+        _fit(draw, values.get("friendly_name", "Sensor"), (20, 22, WIDTH - 20, 80), size=24, single_min=21, wrap_size=19,
+             min_size=15, fill=fg, max_lines=2)
         _fit(draw, values.get("value", "—"), (20, 88, WIDTH - 20, 162), size=62, min_size=26, fill=fg)
         _fit(draw, values.get("unit", ""), (24, 172, WIDTH - 20, 206), size=28, min_size=16, fill=fg)
         _fit(draw, values.get("subline", ""), (22, 230, WIDTH - 20, 260), size=18, min_size=12, fill=fg)

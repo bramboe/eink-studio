@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.38
+
+- A second line also means smaller type. Rows in agendas and reminders stay 18 px on one line and switch to 15 px (down to 13 px) when they wrap. Headers shrink a little on one line, then use two lines at 16 px (down to 13 px). Sensor titles and weekly-menu rows follow the same rule.
+
 ## 0.0.37
 
 - Long lines wrap instead of ending in "…". Headers shrink first (down to 15 px), then use a second line (down to 13 px). List rows in agendas and reminders wrap onto a second line and the list flows on; when it no longer fits, the panel shows "+N more". In the weekly menu only the long row wraps and shrinks; short rows stay full size. "…" is now only a last resort.
