@@ -86,7 +86,7 @@ Two large choice cards:
   - case colour dot and name from the serial (`PicPak D2AB12 · Black`; colour from the serial suffix N/W/B/R, `reference/device.md` §8),
   - firmware mode (`Stock V1.1.25` or `PicPak Builder 0.x`),
   - signal and the proxy that hears it (`Strong · Kitchen proxy`),
-  - **Identify** (flashes the LED; on our firmware also draws a large number on the panel),
+  - **Identify**: on our firmware, flashes the LED and draws a large number on the panel. On stock firmware, uploads an identify image (product decision): a large digit (1, 2, 3… per frame found), the colour name ("Black"), and a strip of the four panel colours along the bottom, so the user sees which frame is which and that all colours work. The UI warns it takes about a minute (~30 s upload plus ~20 s refresh) and replaces the current image; after adding, the chosen content goes on the screen.
   - **Choose**.
 - Frames already added are listed greyed with "Already added".
 - Empty state after 20 seconds: tips (closer to a Bluetooth proxy, press the button again, which proxies are online) and a **Try again** button. No empty canvas: the tips *are* the content.
@@ -164,7 +164,11 @@ Each press type maps to one action. The list is grouped in the dropdown:
 **Other**
 - *Do nothing*
 
-Defaults for a new screen (our firmware): **single = Next item**, **double = Show status**, **long = Send to Home Assistant**. Every press type is still sent to HA as an event, whatever its action, so HA can react to all presses (see §7). The UI states this.
+Defaults for a new screen (our firmware): **single = Next item**, **double = Show status**, **long = Send to Home Assistant**. Double press is on by default; the ~400 ms wait it adds to a single press is accepted (product decision). Every press type is still sent to HA as an event, whatever its action, so HA can react to all presses (see §7). The UI states this.
+
+The user chooses all of this (product decision):
+- **App Settings → "New screens"**: the default button mapping that every newly added screen starts with (same three rows as §6.5, plus "No double press" as an option for the double row to remove the wait). Changing it does not touch existing screens.
+- **Per screen** in the Manage sheet (§6.5): overrides for that screen. A "Use defaults" link resets a screen to the app-wide mapping.
 
 "On the screen" actions are fast only if the frames are already on the device. Our firmware keeps the frames of the screen's current playlist cached in the storage partition (stock layout has ~12 MB storage; a frame is 30,000 bytes), so next/previous needs no radio. Builder pushes the cache when the playlist changes.
 
@@ -236,17 +240,27 @@ Opened from ⚙ on a card (and from the screen's name in the selection bar). A s
 2. **Content**: what plays here (item or playlist, with a change button using the same pickers as the content library), quiet hours for this screen (overrides the playlist's).
 3. **Button**: §6.5.
 4. **Behaviour** (our firmware; read-only text for stock):
-   - *Check in every*: 5 / 15 / 30 / 60 min, 3 h (battery estimate shown next to it, using the existing battery estimator).
+   - *Check in every*: 5 / 15 / 30 / 60 min, 3 h. The user chooses (product decision; default 30 min). Next to the choice, show the battery impact (see "Battery impact" below).
    - *Night mode*: no check-ins between two times.
    - *Wake on motion*: on/off (IMU).
    - *Status light*: on press only / off.
    - *Mounted upside down*: rotates all content 180°.
-5. **Connection**: proxy that hears it best, signal over time, "Use Wi-Fi for faster updates" (later; depends on the open Wi-Fi decision, §12).
+5. **Connection**: proxy that hears it best, signal over time, and **Connect over**: *Bluetooth* (default) or *Bluetooth and Wi-Fi*. The user chooses (product decision), with the battery impact shown. Wi-Fi needs the network name and password once (provisioning method still open in the Build plan: Improv-BLE or varanu5's BLE provisioning; pick one in phase 4).
 6. **Maintenance**: Identify, Refresh now, Download backup (when one exists), Firmware (stock: "Install… coming soon"), **Remove screen**.
 
 Every change in sections 2–4 is queued for a sleeping frame and shown as pending in the section and on the card ("Waiting for screen").
 
-**Remove screen**: confirm dialog with the screen name, explaining that the frame keeps showing its last image and keeps its firmware. The HA device is removed. Playlists keep their other screens. (Restoring stock firmware is a separate, later maintenance action.)
+**Battery impact** (for *Check in every* and *Connect over*). Show it as an estimated runtime next to the choice ("about 5 months on a charge"), and update it live while the user changes the setting. Explain in one line why:
+- **Check-in interval**: every check-in wakes the radio. Shorter intervals mean fresher content but more wake-ups: 5 minutes uses roughly 12 times as many check-ins as 60 minutes. A new image costs far more than a check-in, because an e-paper refresh (~15–20 s) is the most expensive thing the screen does; a check-in with nothing new costs little.
+- **Bluetooth vs Wi-Fi**: Bluetooth through a proxy draws little current and connects quickly, but sends slowly (~1 KB/s, ~30 s for a full image). Wi-Fi sends an image in about a second but needs a much higher current while associating, and this board browns out at high Wi-Fi transmit power (`reference/device.md` §11). Rule of thumb for the copy: Wi-Fi suits screens that change often or are far from a proxy; Bluetooth gives the longest battery life.
+- The numbers come from the existing battery estimator (`/api/power-estimate`) with the measured power profile. Until a frame has been measured, show the estimate as relative ("about twice as long as 15 minutes") rather than in months, with "Estimate, not yet measured on your frame".
+
+**Remove screen**: a confirm dialog with the screen name. It asks one question (product decision):
+- *What should the screen show afterwards?*
+  - **Keep the last image** (default): nothing is sent; the frame keeps its image and its firmware.
+  - **Clear the screen**: the frame gets a blank (white) image at its next check-in, then stops checking in. Until then the screen stays listed as "Removing… (waiting for screen)" and can be cancelled. Only offered for frames on our firmware or reachable stock frames.
+
+The HA device is removed once the removal completes. Playlists keep their other screens. (Restoring stock firmware is a separate, later maintenance action.)
 
 **Reorder**: drag screens in the column (pointer and keyboard: grab with Space, move with the arrow keys). The order is saved and shown everywhere screens are listed.
 
@@ -274,7 +288,8 @@ Keep current fields (`id`, `name`, `case_color`, `order`, `kind`, `assignment`).
       // actions: next_item, previous_item, show_item {item_id}, switch_playlist {playlist_id},
       //          toggle_pause, show_status, refresh_now, send_to_ha, run_script {entity_id}, none
     },
-    "checkin_minutes": 15,
+    "checkin_minutes": 30,
+    "connection": "ble" | "ble_wifi",
     "night": { "from": "23:00", "to": "06:30" } | null,
     "wake_on_motion": false,
     "led": "on_press" | "off",
@@ -303,6 +318,8 @@ The status fields match the UI handover §12 "device status fields"; reuse those
 | PUT | `/api/devices/{id}/settings` | new: whole settings object, validated, bumps `version` |
 | POST | `/api/devices/{id}/press` | new: `{ "press": "single" \| "double" \| "long" }`; runs the configured action (the Test buttons and the simulator button use this) |
 | PUT | `/api/devices/order` | new: list of ids |
+| GET/PUT | `/api/settings/new-screens` | new: app-wide defaults for new screens (button mapping, check-in interval, connection) |
+| DELETE | `/api/devices/{id}?clear=true` | the remove dialog's "Clear the screen" choice; without `clear`, keep the last image |
 
 Validation: action names from the fixed list; referenced items, playlists and scripts must exist; `checkin_minutes` from the allowed set; times as `HH:MM`. Reject the reserved 10 s hold in any payload.
 
@@ -348,11 +365,13 @@ Phases 1 and 2 need no hardware at all. Phase 3 needs only the C6 board. Phase 4
 
 ---
 
-## 12. Open decisions for the product owner
+## 12. Decisions by the product owner (1 December 2026)
 
-1. **Default button mapping**: single = next item, double = show status, long = send to HA. Agree, or prefer long = refresh now?
-2. **Double press** costs ~400 ms of delay on every single press, but only when a double-press action is set. Acceptable, or leave double press off by default?
-3. **Wi-Fi on our firmware**: BLE through proxies only (lowest power, current design), or also Wi-Fi for faster updates (needs provisioning; Improv-BLE vs varanu5's BLE provisioning is still open in the Build plan)?
-4. **Check-in default**: 15 minutes (fresh content, more battery use) or 60 minutes?
-5. **Removing a screen**: should the frame also be told to clear its panel and stop checking in (needs it to be awake), or keep showing its last image?
-6. **Identify on stock firmware**: acceptable to show a test image (the stock protocol can upload one), since stock may not expose the LED?
+1. **Button mapping**: the user chooses, app-wide for new screens in Settings and per screen in the Manage sheet. Defaults: single = next item, double = show status, long = send to HA (§6.4).
+2. **Double press**: on by default; the ~400 ms delay on single presses is accepted.
+3. **Wi-Fi**: the user chooses per screen (Bluetooth, or Bluetooth and Wi-Fi), with the battery impact explained next to it (§8).
+4. **Check-in interval**: the user chooses per screen, with the battery impact explained; default 30 minutes (§8).
+5. **Removing a screen**: ask in the remove dialog: keep the last image (default) or clear the screen (§8).
+6. **Identify on stock firmware**: yes, with an identify image: big digit, colour name, four-colour strip (§5 step 2a).
+
+Still open, not for this phase: the Wi-Fi provisioning method (Improv-BLE or varanu5) and the exact press thresholds after measuring wake latency on a frame.
