@@ -25,7 +25,7 @@
     photo: { label: "Photo", plural: "Photos", icon: "image" },
     photo_clock: { label: "Photo and clock", plural: "Photo and clock", icon: "image" },
     text: { label: "Text", plural: "Text", icon: "type", sub: "Typography" },
-    agenda: { label: "Agenda", plural: "Agendas", icon: "cal", sub: "Live from HA" },
+    agenda: { label: "Agenda", plural: "Agendas", icon: "cal", sub: "Live from HA", subLocal: "Your events" },
     weather_calendar: { label: "Weather and calendar", plural: "Weather and calendar", icon: "cal" },
     weekly_menu: { label: "Weekly menu", plural: "Weekly menus", icon: "food", sub: "What we eat" },
     reminders: { label: "Reminders", plural: "Reminders", icon: "checks", sub: "Lists" },
@@ -269,11 +269,16 @@
   }
 
   /* ---------- create ---------- */
+  const HA_ONLY = new Set(["sensor"]);
+  const haMode = () => state.info?.mode === "ha_app";
+  const availableTypes = () => TILE_TYPES.filter(t => state.templates.some(s => s.id === t) && (haMode() || !HA_ONLY.has(t)));
   function renderTiles() {
     const box = $("#create-tiles"); box.replaceChildren();
-    TILE_TYPES.filter(t => state.templates.some(s => s.id === t)).forEach(t => {
+    const types = availableTypes();
+    box.style.gridTemplateColumns = `repeat(${Math.min(types.length, 5)},minmax(0,1fr))`;
+    types.forEach(t => {
       const info = typeInfo(t), b = document.createElement("button"); b.type = "button"; b.className = "tile";
-      b.innerHTML = `<span class="ic">${icon(info.icon)}</span>${esc(info.label)}<small>${esc(info.sub || "")}</small>`; b.onclick = () => openItemEditor(null, t); box.append(b);
+      b.innerHTML = `<span class="ic">${icon(info.icon)}</span>${esc(info.label)}<small>${esc((!haMode() && info.subLocal) || info.sub || "")}</small>`; b.onclick = () => openItemEditor(null, t); box.append(b);
     });
   }
   const drop = $("#drop");
@@ -306,7 +311,16 @@
     renderFilters();
     const g = $("#library-items"), q = $("#search").value.trim().toLowerCase(); g.replaceChildren();
     const shown = state.designs.filter(it => (!q || it.name.toLowerCase().includes(q)) && (state.filter === "all" || typeOf(it) === state.filter));
-    if (!shown.length) { g.innerHTML = `<div class="card empty-card">${q ? `Nothing found for “${esc(q)}”.` : "Your library is empty. Upload a photo or create something above."}</div>`; return; }
+    if (!shown.length && !q && !state.designs.length) {
+      // Never an empty canvas: offer ready-made starters instead of an empty library.
+      const starters = [["sensor", "A live value", "Your most useful sensor, kept up to date"], ["agenda", "Today’s agenda", haMode() ? "From your first calendar" : "Your events at a glance"], ["reminders", "Shopping list", haMode() ? "Open items from a to-do list" : "A list for the fridge"], ["text", "A note", "Big, crisp text for the day"], ["weekly_menu", "This week’s menu", "What we eat, day by day"]]
+        .filter(([t]) => availableTypes().includes(t)).slice(0, 4);
+      g.innerHTML = `<div class="starters"><p class="lead">Start with one of these. Each opens filled in, ready to adjust.</p><div class="starter-row"></div></div>`;
+      const row = g.querySelector(".starter-row");
+      starters.forEach(([t, title, sub]) => { const b = document.createElement("button"); b.type = "button"; b.className = "tile starter"; b.innerHTML = `<span class="ic">${icon(typeInfo(t).icon)}</span>${esc(title)}<small>${esc(sub)}</small>`; b.onclick = () => openItemEditor(null, t); row.append(b); });
+      return;
+    }
+    if (!shown.length) { g.innerHTML = `<div class="card empty-card">Nothing found${q ? ` for “${esc(q)}”` : " for this filter"}.</div>`; return; }
     shown.forEach(it => {
       const info = typeInfo(typeOf(it)), photo = isPhoto(it), orig = photo && state.showOriginal.has(it.id);
       const inLists = state.playlists.filter(pl => pl.design_ids.includes(it.id));
@@ -410,68 +424,234 @@
     catch (error) { $("#playlist-status").textContent = error.message; }
   });
 
-  /* ---------- item editor ---------- */
-  const CHOICES = { size: ["S", "M", "L", "XL"], alignment: ["left", "center", "right"], typeface: ["sans", "serif", "mono"], colour_scheme: ["black-white", "red-white", "white-black", "white-red", "black-yellow", "yellow-black"], header_colour: ["black", "red"], show: ["today", "3 days", "week"], source: ["manual", "Home Assistant todo", "Home Assistant calendar"], highlight_today: ["true", "false"], alert: ["false", "true"], show_max: ["3", "4", "5", "6", "7", "8"] };
-  const prettyChoice = v => v === "true" ? "Yes" : v === "false" ? "No" : (v.charAt(0).toUpperCase() + v.slice(1)).replace(/-/g, " / ");
+  /* ---------- item editor ----------
+     UX principle: never start with an empty canvas. A new item opens with real data where we
+     have it (the most useful sensor, your first calendar, your shopping list) and with a sample
+     otherwise, so the panel preview always shows something you can react to. */
+  const CHOICES = { size: ["S", "M", "L", "XL"], alignment: ["left", "center", "right"], typeface: ["sans", "serif", "mono"], colour_scheme: ["black-white", "red-white", "white-black", "white-red", "black-yellow", "yellow-black"], header_colour: ["black", "red"], show: ["today", "3 days", "week"], source: ["manual", "Home Assistant todo", "Home Assistant calendar"], highlight_today: ["true", "false"], alert: ["auto", "false", "true"], show_max: ["3", "4", "5", "6", "7", "8"] };
+  const CHOICE_LABELS = { auto: "Automatic", false: "No", true: "Yes", "Home Assistant todo": "Home Assistant to-do list", "Home Assistant calendar": "Home Assistant calendar", manual: "Type it myself" };
+  const ENTITY_FIELDS = { entity_id: "sensor", calendar_entity_id: "calendar", todo_entity_id: "todo" };
+  const ENTITY_LABELS = { sensor: "Sensor", calendar: "Calendar", todo: "To-do list" };
+  const LIVE_FIELDS = { sensor: ["value", "unit"], agenda: ["events"], reminders: ["items"] };
+  const prettyChoice = v => CHOICE_LABELS[v] || (v.charAt(0).toUpperCase() + v.slice(1)).replace(/-/g, " / ");
+  const editor = { extra: {}, nameTouched: false, entityNames: {}, previewSeq: 0 };
+
+  async function loadEntities(domain) {
+    state.ha = state.ha || {};
+    if (!state.ha[domain]) {
+      state.ha[domain] = domain === "sensor"
+        ? api("home-assistant/sensors")
+        : api(`home-assistant/entities?domain=${domain}`).then(list => list.map(e => ({ entity_id: e.entity_id, name: e.name, value: domain === "todo" && /^\d+$/.test(e.state) ? plural(Number(e.state), "open item", "open items") : "", unit: "", area: "", score: 0 })));
+      state.ha[domain].catch(() => { delete state.ha[domain]; });
+    }
+    return state.ha[domain];
+  }
+  function bestEntity(domain, list) {
+    if (!list.length) return null;
+    if (domain === "sensor") {
+      const live = list.filter(e => e.value !== "—");
+      return live.find(e => e.device_class === "temperature" && /outdoor|outside|buiten|tuin|garden|weather|weer/i.test(`${e.name} ${e.area} ${e.entity_id}`))
+        || live.find(e => e.device_class === "temperature") || live[0] || list[0];
+    }
+    if (domain === "todo") return list.find(e => /shopping|boodschap/i.test(`${e.name} ${e.entity_id}`)) || list[0];
+    return list[0];
+  }
+  const entityLine = e => [e.area, e.value !== "" && e.value != null ? `${e.value}${e.unit ? ` ${e.unit}` : ""}` : ""].filter(Boolean).join(" · ");
+
+  function entityFieldVisible(key) {
+    if (!haMode()) return false;
+    if (state.editorTemplate !== "weekly_menu") return true;
+    const source = $('#item-fields [name="source"]')?.value;
+    return key === "todo_entity_id" ? source === "Home Assistant todo" : key === "calendar_entity_id" ? source === "Home Assistant calendar" : true;
+  }
+  function activeEntity() {
+    for (const [key, domain] of Object.entries(ENTITY_FIELDS)) {
+      const input = $(`#item-fields [name="${key}"]`);
+      if (input && input.value && entityFieldVisible(key)) return { key, domain, id: input.value };
+    }
+    return null;
+  }
+  function syncEditorFields() {
+    $$("#item-fields [data-entity-key]").forEach(fld => { fld.hidden = !entityFieldVisible(fld.dataset.entityKey); });
+    const entity = activeEntity(), liveKeys = entity ? LIVE_FIELDS[state.editorTemplate] || [] : [];
+    $$("#item-fields [name]").forEach(input => {
+      if (input.type === "hidden") return;
+      const live = liveKeys.includes(input.name); input.readOnly = live; input.closest(".fld")?.classList.toggle("live", live);
+    });
+    if (state.editorTemplate === "weekly_menu") { const manual = $('#item-fields [name="source"]')?.value === "manual" || !entity; const days = $('#item-fields [name="days"]'); if (days) { days.readOnly = !manual; days.closest(".fld").classList.toggle("live", !manual); } }
+    const spec = state.templates.find(t => t.id === state.editorTemplate);
+    const canLive = !!spec?.live && haMode();
+    $("#live-options").hidden = !canLive;
+    $("#live-refresh").disabled = !entity; if (!entity) $("#live-refresh").checked = false;
+    $("#live-hint").textContent = entity ? `Updates from ${editor.entityNames[entity.id] || entity.id}. If Home Assistant is unreachable, the last image stays on the screen.` : `Choose a ${ENTITY_LABELS[ENTITY_FIELDS[Object.keys(ENTITY_FIELDS).find(k => $(`#item-fields [name="${k}"]`) && entityFieldVisible(k))] || "sensor"]?.toLowerCase() || "source"} above to keep this item up to date.`;
+  }
+
+  function entityField(field, value) {
+    const domain = ENTITY_FIELDS[field.key];
+    const fld = document.createElement("div"); fld.className = "fld select entity wide"; fld.dataset.entityKey = field.key; fld.tabIndex = -1;
+    fld.innerHTML = `<span class="lbl">${esc(ENTITY_LABELS[domain])}</span><button type="button" class="sel-btn" aria-haspopup="listbox" aria-expanded="false"></button><input type="hidden" name="${esc(field.key)}">`;
+    const btn = fld.querySelector("button"), input = fld.querySelector("input");
+    input.value = value || "";
+    btn.textContent = value ? (editor.entityNames[value] || value) : `Choose a ${ENTITY_LABELS[domain].toLowerCase()}`;
+    fld.addEventListener("click", e => { if (e.target.closest(".menu")) return; e.preventDefault(); e.stopPropagation(); if (openMenu && openMenu.anchor === btn) return closeMenu(); openEntityMenu(domain, fld, btn, input); });
+    btn.addEventListener("keydown", e => { if (["ArrowDown", "Enter", " "].includes(e.key) && !openMenu) { e.preventDefault(); openEntityMenu(domain, fld, btn, input); } });
+    return fld;
+  }
+  async function openEntityMenu(domain, fld, btn, input) {
+    closeMenu();
+    const m = document.createElement("div"); m.className = "menu select-menu entity-menu"; m.setAttribute("role", "dialog"); m.setAttribute("aria-label", `Choose a ${ENTITY_LABELS[domain].toLowerCase()}`);
+    m.innerHTML = `<div class="menu-search"><svg class="i"><use href="#i-search"/></svg><input type="search" placeholder="Search ${domain === "sensor" ? "sensors" : domain === "todo" ? "to-do lists" : "calendars"}" aria-label="Search"></div><div class="menu-list" role="listbox"><p class="menu-note">Loading from Home Assistant…</p></div>`;
+    (btn.closest("dialog") || document.body).append(m);
+    const r = fld.getBoundingClientRect(), width = Math.max(r.width, 340);
+    m.style.width = `${width}px`; m.style.maxWidth = "calc(100vw - 16px)"; m.style.left = `${Math.max(8, Math.min(r.left, innerWidth - width - 8))}px`;
+    const place = () => { const mh = m.offsetHeight; let top = r.bottom + 2; if (top + mh > innerHeight - 8) top = Math.max(8, r.top - mh - 2); m.style.top = `${top}px`; };
+    place(); fld.classList.add("open"); btn.setAttribute("aria-expanded", "true");
+    openMenu = { m, anchor: btn, onClose: () => fld.classList.remove("open") };
+    const search = m.querySelector("input"), listEl = m.querySelector(".menu-list"); search.focus();
+    let list;
+    try { list = await loadEntities(domain); } catch (error) { listEl.innerHTML = `<p class="menu-note">${esc(error.message)}</p>`; return; }
+    if (!openMenu || openMenu.m !== m) return;
+    const draw = () => {
+      const q = search.value.trim().toLowerCase();
+      const hits = list.filter(e => !q || `${e.name} ${e.entity_id} ${e.area} ${e.device_class || ""}`.toLowerCase().includes(q));
+      listEl.replaceChildren();
+      if (!hits.length) { listEl.innerHTML = `<p class="menu-note">${list.length ? "Nothing matches." : `No ${ENTITY_LABELS[domain].toLowerCase()}s in Home Assistant.`}</p>`; place(); return; }
+      const groups = !q && domain === "sensor" && hits.length > 12 ? [["Suggested", hits.slice(0, 8)], ["All sensors", hits.slice(8, 250)]] : [[null, hits.slice(0, 250)]];
+      groups.forEach(([title, items]) => {
+        if (title) { const h = document.createElement("div"); h.className = "mh"; h.textContent = title; listEl.append(h); }
+        items.forEach(e => {
+          const b = document.createElement("button"); b.type = "button"; b.className = "mi two-line"; b.setAttribute("role", "option"); b.setAttribute("aria-selected", String(e.entity_id === input.value));
+          const line = entityLine(e);
+          b.innerHTML = `<span class="t">${esc(e.name)}</span><span class="s">${esc(line ? `${line} · ` : "")}${esc(e.entity_id)}</span>`;
+          b.onclick = ev => { ev.stopPropagation(); closeMenu(); btn.focus(); pickEntity(domain, e, input, btn, true); };
+          listEl.append(b);
+        });
+      });
+      if (hits.length > 250) { const more = document.createElement("p"); more.className = "menu-note"; more.textContent = `${hits.length - 250} more, type to narrow down.`; listEl.append(more); }
+      place();
+    };
+    search.addEventListener("input", draw);
+    search.addEventListener("keydown", e => { if (e.key === "ArrowDown") { e.preventDefault(); listEl.querySelector(".mi")?.focus(); } if (e.key === "Enter") { e.preventDefault(); listEl.querySelector(".mi")?.click(); } });
+    draw();
+  }
+  async function pickEntity(domain, entity, input, btn, userPicked) {
+    input.value = entity.entity_id; editor.entityNames[entity.entity_id] = entity.name; btn.textContent = entity.name;
+    syncEditorFields();
+    await fillFromHA(userPicked);
+  }
+  async function fillFromHA(picked) {
+    const entity = activeEntity(); if (!entity) return previewTemplate();
+    const seq = ++editor.previewSeq;
+    $("#item-status").textContent = "Getting data from Home Assistant…";
+    try {
+      const values = await api("home-assistant/fill", json("POST", { template_id: state.editorTemplate, values: collectFields(), refresh: { [`${entity.domain}_entity`]: entity.id }, picked }));
+      if (seq !== editor.previewSeq) return;
+      Object.entries(values).forEach(([k, v]) => { const input = $(`#item-fields [name="${k}"]`); if (input && !ENTITY_FIELDS[k]) input.value = v; else if (!input) editor.extra[k] = v; });
+      if (!editor.nameTouched) $("#item-name").value = autoName(values);
+      $("#live-refresh").checked = true;
+      if (state.editorTemplate === "sensor" && !state.edit) $("#live-interval").value = "15";
+      $("#item-status").textContent = "";
+    } catch (error) { $("#item-status").textContent = `Home Assistant: ${error.message}`; }
+    previewTemplate();
+  }
+  function autoName(values = collectFields()) {
+    const t = state.editorTemplate;
+    const pick = t === "sensor" ? values.friendly_name : t === "agenda" ? values.calendar : t === "reminders" ? values.list : t === "text" ? (values.text || "").split("\n")[0].slice(0, 40) : t === "weekly_menu" ? "Weekly menu" : "";
+    return (pick || typeInfo(t).label).slice(0, 80);
+  }
+
   function fieldsFor(templateId, values = {}) {
     const spec = state.templates.find(t => t.id === templateId), wrap = $("#item-fields"); wrap.replaceChildren(); if (!spec) return;
-    spec.fields.forEach(field => {
-      const label = document.createElement("label"); label.className = "fld"; const title = document.createElement("span"); title.className = "lbl"; title.textContent = field.label; label.append(title);
+    // Source pickers first: they decide what the rest of the form shows.
+    const ordered = [...spec.fields].sort((a, b) => (ENTITY_FIELDS[b.key] ? 1 : 0) - (ENTITY_FIELDS[a.key] ? 1 : 0));
+    ordered.forEach(field => {
+      if (ENTITY_FIELDS[field.key]) { if (haMode()) wrap.append(entityField(field, values[field.key] ?? "")); return; }
+      if (templateId === "weekly_menu" && field.key === "source" && !haMode()) return;
+      const label = document.createElement("label"); label.className = "fld"; const title = document.createElement("span"); title.className = "lbl"; title.textContent = field.key === "friendly_name" ? "Title" : field.label; label.append(title);
       let input;
       if (field.multiline) { input = document.createElement("textarea"); input.rows = 3; label.classList.add("wide"); }
       else if (CHOICES[field.key]) { input = document.createElement("select"); CHOICES[field.key].forEach(v => { const o = document.createElement("option"); o.value = v; o.textContent = prettyChoice(v); input.append(o); }); }
       else { input = document.createElement("input"); input.type = "text"; }
-      input.className = "in"; input.name = field.key; input.value = values[field.key] ?? field.default ?? ""; label.append(input); wrap.append(label);
+      input.className = "in"; input.name = field.key; input.value = values[field.key] ?? field.default ?? "";
+      if (input.tagName === "SELECT" && !input.value) input.value = field.default ?? CHOICES[field.key][0];
+      label.append(input); wrap.append(label);
     });
   }
-  const collectFields = () => Object.fromEntries($$("#item-fields [name]").map(i => [i.name, i.value]));
-  function liveDomainFor(type) {
-    if (type === "agenda" || type === "weather_calendar") return "calendar";
-    if (type === "weekly_menu") { const s = collectFields().source; return s === "Home Assistant calendar" ? "calendar" : s === "Home Assistant todo" ? "todo" : "manual"; }
-    if (type === "reminders") return "todo";
-    return "sensor";
-  }
-  function syncLiveDomain() {
-    const domain = liveDomainFor(state.editorTemplate); $("#live-entity").placeholder = domain === "manual" ? "Manual entry" : `${domain}.example`;
-    $("#live-refresh").disabled = domain === "manual"; if (domain === "manual") $("#live-refresh").checked = false;
-  }
-  function openItemEditor(item = null, type = "photo") {
+  const collectFields = () => ({ ...editor.extra, ...Object.fromEntries($$("#item-fields [name]").filter(i => !i.closest("[hidden]")).map(i => [i.name, i.value])) });
+
+  async function openItemEditor(item = null, type = "photo") {
     state.edit = item; state.editorTemplate = item ? (item.template || (item.type === "photo" ? "photo" : item.type)) : type;
     const spec = state.templates.find(t => t.id === state.editorTemplate) || state.templates.find(t => t.type === state.editorTemplate);
     if (!spec) return toast("This item type is not available.");
+    if (!item && HA_ONLY.has(spec.id) && !haMode()) return toast("Sensors need PicPak Builder running as a Home Assistant app.");
     state.editorTemplate = spec.id;
-    $("#item-id").value = item?.id || ""; $("#item-name").value = item?.name || ""; $("#editor-kind").textContent = item ? "EDIT ITEM" : "NEW ITEM";
+    editor.extra = {}; editor.nameTouched = !!item; editor.previewSeq++;
+    $("#item-id").value = item?.id || ""; $("#editor-kind").textContent = item ? "EDIT ITEM" : "NEW ITEM";
     $("#editor-title").textContent = item ? item.name : `New ${spec.name.toLowerCase()}`;
     const config = item?.config || item?.template_values || {};
-    fieldsFor(spec.id, config);
+    if (config.alert_active) editor.extra.alert_active = config.alert_active;
+    const sr = item?.source_refresh || {};
+    const entityValues = { entity_id: sr.sensor_entity || config.entity_id, calendar_entity_id: sr.calendar_entity || config.calendar_entity_id, todo_entity_id: sr.todo_entity || config.todo_entity_id };
+    fieldsFor(spec.id, { ...config, ...Object.fromEntries(Object.entries(entityValues).filter(([, v]) => v)) });
+    if (config.friendly_name && entityValues.entity_id) editor.entityNames[entityValues.entity_id] = editor.entityNames[entityValues.entity_id] || config.friendly_name;
+    $$("#item-fields [data-entity-key]").forEach(fld => { const id = fld.querySelector("input").value; if (id) fld.querySelector("button").textContent = editor.entityNames[id] || id; });
+    $("#item-name").value = item?.name || autoName();
     const photo = spec.id === "photo";
     $("#photo-field").hidden = !spec.needs_image || !!item; $("#item-photo").value = "";
     $("#photo-adjust").hidden = !item || !photo; $("#original-toggle").hidden = !item || !photo; $("#show-original").checked = false;
-    $("#live-options").hidden = !spec.live || state.info?.mode !== "ha_app"; $("#live-refresh").checked = !!item?.source_refresh?.enabled;
-    $("#live-interval").value = String(item?.source_refresh?.interval_minutes || 60);
-    const sr = item?.source_refresh || {};
-    $("#live-entity").value = sr.calendar_entity || sr.todo_entity || sr.sensor_entity || sr.weather_entity || (spec.id === "weekly_menu" ? config.calendar_entity_id || config.todo_entity_id || "" : "");
-    syncLiveDomain();
+    $("#live-refresh").checked = !!sr.enabled; $("#live-interval").value = String(sr.interval_minutes || 60);
+    syncEditorFields();
     $("#photo-brightness").value = item?.adjust?.brightness || 0; $("#photo-contrast").value = item?.adjust?.contrast || 0;
     const img = $("#item-preview"); if (item) img.src = `api/designs/${enc(item.id)}/preview?t=${Date.now()}`; else img.removeAttribute("src");
     $("#item-status").textContent = ""; $("#editor").showModal();
-    if (!item && !photo) previewTemplate();
+    if (item) return;
+    if (photo) { $("#item-photo").click(); return; }
+    previewTemplate();
+    // Never an empty canvas: pick the most useful Home Assistant source and fill the item from it.
+    const keys = Object.keys(ENTITY_FIELDS).filter(k => $(`#item-fields [data-entity-key="${k}"]`) && entityFieldVisible(k));
+    if (!keys.length) return;
+    const key = keys[0], domain = ENTITY_FIELDS[key], seq = editor.previewSeq;
+    try {
+      const best = bestEntity(domain, await loadEntities(domain));
+      if (!best || seq !== editor.previewSeq || !$("#editor").open) return;
+      const fld = $(`#item-fields [data-entity-key="${key}"]`);
+      await pickEntity(domain, best, fld.querySelector("input"), fld.querySelector("button"), true);
+    } catch (error) { $("#item-status").textContent = `Home Assistant: ${error.message}`; }
   }
   async function previewTemplate() {
-    if (state.edit) return;
-    const body = new FormData(); let path;
+    if (state.edit && state.editorTemplate === "photo") return;
+    const seq = ++editor.previewSeq, body = new FormData(); let path;
     if (state.editorTemplate === "photo") { const f = $("#item-photo").files[0]; if (!f) return; body.append("file", f); path = "api/render/preview"; }
     else { body.append("values", JSON.stringify(collectFields())); const f = $("#item-photo").files[0]; if (f) body.append("file", f); path = `api/templates/${state.editorTemplate}/preview`; }
-    try { const r = await fetch(path, { method: "POST", body }); if (!r.ok) throw new Error((await r.json()).detail); $("#item-preview").src = URL.createObjectURL(await r.blob()); $("#item-status").textContent = ""; }
-    catch (error) { $("#item-status").textContent = error.message; }
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const r = await fetch(path, { method: "POST", body });
+        if (!r.ok) { let detail = r.statusText; try { detail = (await r.json()).detail || detail; } catch (_) { /* not JSON */ } throw Object.assign(new Error(detail), { final: true }); }
+        const blob = await r.blob(); if (seq !== editor.previewSeq) return;
+        $("#item-preview").src = URL.createObjectURL(blob); if ($("#item-status").textContent.startsWith("Preview")) $("#item-status").textContent = "";
+        return;
+      } catch (error) {
+        if (seq !== editor.previewSeq) return;
+        if (error.final || attempt === 1) { $("#item-status").textContent = error.final ? error.message : "Preview could not load. Check the connection to the app."; return; }
+        await new Promise(res => setTimeout(res, 600));
+      }
+    }
   }
-  const closeEditor = () => $("#editor").close();
+  const closeEditor = () => { editor.previewSeq++; $("#editor").close(); };
   $("#close-editor").addEventListener("click", closeEditor); $("#cancel-editor").addEventListener("click", closeEditor);
-  $("#item-photo").addEventListener("change", () => { const f = $("#item-photo").files[0]; if (f && !$("#item-name").value) $("#item-name").value = f.name.replace(/\.[^.]+$/, "").slice(0, 80); previewTemplate(); });
-  $("#item-fields").addEventListener("input", () => { clearTimeout(state.previewTimer); state.previewTimer = setTimeout(previewTemplate, 300); });
+  $("#item-name").addEventListener("input", () => { editor.nameTouched = true; });
+  $("#item-photo").addEventListener("change", () => { const f = $("#item-photo").files[0]; if (f && !editor.nameTouched) $("#item-name").value = f.name.replace(/\.[^.]+$/, "").slice(0, 80); previewTemplate(); });
+  $("#item-fields").addEventListener("input", e => {
+    if (!editor.nameTouched && ["text", "friendly_name", "calendar", "list"].includes(e.target.name)) $("#item-name").value = autoName();
+    clearTimeout(state.previewTimer); state.previewTimer = setTimeout(previewTemplate, 300);
+  });
   $("#item-fields").addEventListener("change", e => {
-    if (state.editorTemplate !== "weekly_menu" || e.target.name !== "source") return; syncLiveDomain();
-    const domain = liveDomainFor("weekly_menu"); if (domain !== "manual") $("#live-entity").value = $(`#item-fields [name="${domain === "calendar" ? "calendar_entity_id" : "todo_entity_id"}"]`)?.value || "";
+    if (e.target.name !== "source") return;
+    syncEditorFields();
+    const entity = activeEntity();
+    if (entity) { fillFromHA(false); return; }
+    const key = e.target.value === "Home Assistant todo" ? "todo_entity_id" : e.target.value === "Home Assistant calendar" ? "calendar_entity_id" : null;
+    if (key) $(`#item-fields [data-entity-key="${key}"]`)?.click(); else previewTemplate();
   });
   $("#show-original").addEventListener("change", () => { if (state.edit) $("#item-preview").src = `api/designs/${enc(state.edit.id)}/${$("#show-original").checked ? "original" : "preview"}?t=${Date.now()}`; });
   let adjustTimer = null;
@@ -481,12 +661,12 @@
       .then(() => { $("#show-original").checked = false; $("#item-preview").src = `api/designs/${enc(state.edit.id)}/preview?t=${Date.now()}`; }).catch(error => toast(error.message)), 200);
   }));
   function liveRefreshConfig() {
-    if (!$("#live-refresh").checked) return { enabled: false };
-    const domain = liveDomainFor(state.editorTemplate); if (domain === "manual") return { enabled: false };
-    return { enabled: true, interval_minutes: Number($("#live-interval").value), [`${domain}_entity`]: $("#live-entity").value.trim() };
+    const entity = activeEntity();
+    if (!$("#live-refresh").checked || !entity) return { enabled: false };
+    return { enabled: true, interval_minutes: Number($("#live-interval").value), [`${entity.domain}_entity`]: entity.id };
   }
   $("#item-form").addEventListener("submit", async e => {
-    e.preventDefault(); const name = $("#item-name").value.trim(); $("#item-status").textContent = "Saving…";
+    e.preventDefault(); const name = $("#item-name").value.trim() || autoName(); $("#item-status").textContent = "Saving…";
     try {
       let saved;
       if (state.edit) {

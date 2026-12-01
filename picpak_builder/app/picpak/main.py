@@ -126,7 +126,8 @@ def _parse_source_refresh(raw: str, template_id: str) -> dict | None:
         entity_id = value.get(key)
         if entity_id in (None, ""):
             refresh[key] = None
-        elif isinstance(entity_id, str) and re.fullmatch(rf"{domain}\.[a-z0-9_]+", entity_id):
+        elif isinstance(entity_id, str) and re.fullmatch(
+                r"(?:sensor|binary_sensor)\.[a-z0-9_]+" if domain == "sensor" else rf"{domain}\.[a-z0-9_]+", entity_id):
             refresh[key] = entity_id
             selected = True
         else:
@@ -293,6 +294,150 @@ def _calendar_text(events: list[dict], limit: int = 4) -> str:
     return "\n".join(lines) or "No events"
 
 
+_ALERT_CLASSES = {"problem", "smoke", "gas", "moisture", "safety", "carbon_monoxide", "tamper", "heat", "cold"}
+_BINARY_WORDS = {
+    "door": ("Open", "Closed"), "window": ("Open", "Closed"), "garage_door": ("Open", "Closed"),
+    "opening": ("Open", "Closed"), "moisture": ("Wet", "Dry"), "motion": ("Motion", "Clear"),
+    "occupancy": ("Occupied", "Clear"), "presence": ("Home", "Away"), "smoke": ("Smoke", "Clear"),
+    "gas": ("Gas", "Clear"), "problem": ("Problem", "OK"), "safety": ("Unsafe", "Safe"),
+    "lock": ("Unlocked", "Locked"), "battery": ("Low", "Normal"), "plug": ("Plugged in", "Unplugged"),
+    "power": ("Power", "No power"), "connectivity": ("Connected", "Disconnected"), "running": ("Running", "Off"),
+    "light": ("Light", "Dark"), "vibration": ("Vibration", "Still"), "carbon_monoxide": ("CO detected", "Clear"),
+    "tamper": ("Tampered", "OK"), "heat": ("Hot", "Normal"), "cold": ("Cold", "Normal"),
+}
+_SENSOR_PRIORITY = {
+    "temperature": 10, "humidity": 8, "carbon_dioxide": 8, "pm25": 7, "power": 6, "energy": 5,
+    "illuminance": 4, "pressure": 4, "battery": 2, "door": 6, "window": 6, "moisture": 6,
+    "smoke": 6, "problem": 5, "motion": 4, "occupancy": 4,
+}
+
+
+def _sensor_display(entity: dict) -> dict:
+    """Turn a Home Assistant sensor state into what the panel shows."""
+    entity_id = str(entity.get("entity_id", ""))
+    attrs = entity.get("attributes") or {}
+    state = str(entity.get("state", ""))
+    device_class = str(attrs.get("device_class") or "")
+    unit = str(attrs.get("unit_of_measurement") or "")
+    value = state
+    if state in {"unavailable", "unknown", ""}:
+        value, unit = "—", ""
+    elif entity_id.startswith("binary_sensor.") and state in {"on", "off"}:
+        on, off = _BINARY_WORDS.get(device_class, ("On", "Off"))
+        value, unit = (on if state == "on" else off), ""
+    elif device_class == "timestamp":
+        try:
+            value = datetime.fromisoformat(state.replace("Z", "+00:00")).astimezone().strftime("%d-%m %H:%M")
+        except ValueError:
+            value = state[:40]
+    else:
+        try:
+            value = ("%.1f" % float(state)).rstrip("0").rstrip(".")
+        except ValueError:
+            value = state[:40]
+    return {
+        "entity_id": entity_id, "name": str(attrs.get("friendly_name") or entity_id),
+        "value": value, "unit": unit, "device_class": device_class, "state": state,
+        "alert": entity_id.startswith("binary_sensor.") and state == "on" and device_class in _ALERT_CLASSES,
+    }
+
+
+async def _ha_template(settings: Settings, template: str) -> str:
+    """Render a Home Assistant template and return the text."""
+    if not settings.supervisor_token:
+        raise HTTPException(409, "This data source is available only in Home Assistant app mode")
+
+    def fetch():
+        request = urllib.request.Request(
+            "http://supervisor/core/api/template", data=json.dumps({"template": template}).encode("utf-8"), method="POST",
+            headers={"Authorization": f"Bearer {settings.supervisor_token}", "Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(request, timeout=10) as response:
+            return response.read().decode("utf-8")
+
+    return await asyncio.to_thread(fetch)
+
+
+async def _sensor_areas(settings: Settings) -> dict[str, str]:
+    """Area name per sensor entity; empty when HA cannot render it."""
+    template = (
+        "{%- for s in (states.sensor | list) + (states.binary_sensor | list) -%}"
+        "{%- set a = area_name(s.entity_id) -%}{%- if a %}{{ s.entity_id }}\t{{ a }}\n{% endif -%}{%- endfor -%}"
+    )
+    try:
+        text = await _ha_template(settings, template)
+    except Exception:  # noqa: BLE001 - areas are a nicety
+        return {}
+    pairs = (line.split("\t", 1) for line in text.splitlines() if "\t" in line)
+    return {entity_id.strip(): area.strip() for entity_id, area in pairs}
+
+
+async def _live_values(settings: Settings, template_id: str, values: dict, refresh: dict,
+                       current: datetime, *, picked: bool = False) -> dict:
+    """Fill an item's values from its live sources. picked=True also sets titles from the source."""
+    values = dict(values)
+    weather_entity = refresh.get("weather_entity")
+    if weather_entity:
+        state = await _ha_api_get(settings, f"states/{quote(weather_entity, safe='.')}")
+        attrs = state.get("attributes", {})
+        values["location"] = attrs.get("friendly_name", weather_entity)
+        unit = attrs.get("temperature_unit") or attrs.get("unit_of_measurement") or "°C"
+        values["temperature"] = f"{attrs['temperature']} {unit}" if attrs.get("temperature") is not None else state.get("state", "")
+        values["condition"] = state.get("state", "Unknown")
+
+    calendar_entity = refresh.get("calendar_entity")
+    if calendar_entity:
+        days = {"today": 1, "3 days": 3, "week": 7}.get(str(values.get("show", "")), 3)
+        start = current.astimezone(timezone.utc)
+        end = start + timedelta(days=days)
+        events = await _ha_api_get(
+            settings,
+            f"calendars/{quote(calendar_entity, safe='.')}",
+            {"start": start.isoformat(), "end": end.isoformat()},
+        )
+        values["events"] = _calendar_text(events, limit=6)
+        values["calendar_entity_id"] = calendar_entity
+        if template_id == "weekly_menu":
+            values["days"] = _calendar_text(events, limit=7)
+        if picked and template_id == "agenda":
+            state = await _ha_api_get(settings, f"states/{quote(calendar_entity, safe='.')}")
+            values["calendar"] = (state.get("attributes") or {}).get("friendly_name", calendar_entity)
+
+    if refresh.get("ics"):
+        ics_url = load_ics_url(settings.data_dir)
+        if not ics_url:
+            raise IcsError("No ICS feed is connected")
+        payload = await asyncio.to_thread(fetch_ics, ics_url)
+        values["events"] = _calendar_text(parse_ics_events(payload, days=3, now=current))
+
+    if refresh.get("sensor_entity"):
+        entity_id = refresh["sensor_entity"]
+        shown = _sensor_display(await _ha_api_get(settings, f"states/{quote(entity_id, safe='.')}"))
+        values.update({"entity_id": entity_id, "value": shown["value"], "unit": shown["unit"],
+                       "alert_active": "true" if shown["alert"] else "false"})
+        if picked or not values.get("friendly_name"):
+            values["friendly_name"] = shown["name"]
+        if picked:
+            values["subline"] = (await _sensor_areas(settings)).get(entity_id, "")
+
+    if refresh.get("todo_entity"):
+        entity_id = refresh["todo_entity"]
+        response = await _ha_api_post(settings, "services/todo/get_items", {"entity_id": entity_id}, return_response=True)
+        response = response.get("service_response", response) if isinstance(response, dict) else {}
+        list_data = response.get(entity_id, {}) if isinstance(response, dict) else {}
+        tasks = [item.get("summary", "") for item in list_data.get("items", [])
+                 if isinstance(item, dict) and item.get("status") != "completed"]
+        values["todo_entity_id"] = entity_id
+        if template_id == "reminders":
+            values["items"] = "\n".join(tasks) or "Nothing on this list"
+            if picked or not values.get("list"):
+                state = await _ha_api_get(settings, f"states/{quote(entity_id, safe='.')}")
+                values["list"] = (state.get("attributes") or {}).get("friendly_name", entity_id)
+        elif template_id == "weekly_menu":
+            values["days"] = "\n".join(tasks[:7])
+    return values
+
+
 def _atomic_bytes(path: Path, data: bytes) -> None:
     temp = path.with_suffix(path.suffix + ".tmp")
     temp.write_bytes(data)
@@ -328,52 +473,7 @@ async def _refresh_dynamic_designs(settings: Settings, now: datetime | None = No
             continue
         values = dict(metadata.get("config") or metadata.get("template_values") or {})
         try:
-            weather_entity = refresh.get("weather_entity")
-            if weather_entity:
-                state = await _ha_api_get(settings, f"states/{quote(weather_entity, safe='.')}")
-                attrs = state.get("attributes", {})
-                values["location"] = attrs.get("friendly_name", weather_entity)
-                unit = attrs.get("temperature_unit") or attrs.get("unit_of_measurement") or "°C"
-                values["temperature"] = f"{attrs['temperature']} {unit}" if attrs.get("temperature") is not None else state.get("state", "")
-                values["condition"] = state.get("state", "Unknown")
-
-            calendar_entity = refresh.get("calendar_entity")
-            if calendar_entity:
-                start = current.astimezone(timezone.utc)
-                end = start + timedelta(days=3)
-                events = await _ha_api_get(
-                    settings,
-                    f"calendars/{quote(calendar_entity, safe='.')}",
-                    {"start": start.isoformat(), "end": end.isoformat()},
-                )
-                values["events"] = _calendar_text(events)
-                if template_id == "weekly_menu":
-                    values["days"] = _calendar_text(events, limit=7)
-
-            if refresh.get("ics"):
-                ics_url = load_ics_url(settings.data_dir)
-                if not ics_url:
-                    raise IcsError("No ICS feed is connected")
-                payload = await asyncio.to_thread(fetch_ics, ics_url)
-                values["events"] = _calendar_text(parse_ics_events(payload, days=3, now=current))
-            if refresh.get("sensor_entity"):
-                entity_id = refresh["sensor_entity"]
-                entity = await _ha_api_get(settings, f"states/{quote(entity_id, safe='.')}")
-                attrs = entity.get("attributes", {})
-                values.update({"entity_id": entity_id, "friendly_name": attrs.get("friendly_name", entity_id),
-                               "value": entity.get("state", ""), "unit": attrs.get("unit_of_measurement", ""),
-                               "subline": attrs.get("device_class", ""),
-                               "alert": "true" if entity.get("state") in {"unavailable", "unknown", "problem", "on"} and attrs.get("device_class") == "problem" else "false"})
-            if refresh.get("todo_entity"):
-                entity_id = refresh["todo_entity"]
-                response = await _ha_api_post(settings, "services/todo/get_items", {"entity_id": entity_id}, return_response=True)
-                response = response.get("service_response", response) if isinstance(response, dict) else {}
-                list_data = response.get(entity_id, {}) if isinstance(response, dict) else {}
-                tasks = [item.get("summary", "") for item in list_data.get("items", []) if isinstance(item, dict)]
-                if template_id == "reminders":
-                    values.update({"list": values.get("list") or entity_id, "items": "\n".join(tasks)})
-                elif template_id == "weekly_menu":
-                    values["days"] = "\n".join(tasks[:7])
+            values = await _live_values(settings, template_id, values, refresh, current)
             result = render_rgb(create_template(template_id, values).tobytes()) if metadata.get("type") == "photo" else render_flat(create_template(template_id, values).tobytes())
             metadata["template_values"] = values
             metadata["config"] = values
@@ -675,6 +775,36 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if isinstance(item, dict) and item.get("entity_id", "").startswith(f"{domain}.")
         ]
 
+    @app.get("/api/home-assistant/sensors")
+    async def home_assistant_sensors() -> list[dict]:
+        """All sensors and binary sensors with display value, unit and area, most useful first."""
+        states = await _ha_api_get(settings, "states")
+        areas = await _sensor_areas(settings)
+        result = []
+        for item in states:
+            entity_id = item.get("entity_id", "") if isinstance(item, dict) else ""
+            if not entity_id.startswith(("sensor.", "binary_sensor.")):
+                continue
+            shown = _sensor_display(item)
+            area = areas.get(entity_id, "")
+            score = _SENSOR_PRIORITY.get(shown["device_class"], 0) + (3 if area else 0)
+            if shown["state"] in {"unavailable", "unknown", ""}:
+                score -= 20
+            result.append({**shown, "area": area, "score": score})
+        result.sort(key=lambda entry: (-entry["score"], entry["name"].lower()))
+        return result
+
+    @app.post("/api/home-assistant/fill")
+    async def home_assistant_fill(payload: dict = Body(...)) -> dict:
+        """Fill an item's fields from a chosen Home Assistant source, exactly as live refresh would."""
+        template_id = payload.get("template_id")
+        values = payload.get("values") or {}
+        if not isinstance(template_id, str) or not isinstance(values, dict):
+            raise HTTPException(422, "Send template_id and values")
+        refresh = _parse_source_refresh(json.dumps({**(payload.get("refresh") or {}), "enabled": True}), template_id)
+        return await _live_values(settings, template_id, {str(k): str(v) for k, v in values.items()}, refresh,
+                                  datetime.now().astimezone(), picked=bool(payload.get("picked", True)))
+
     @app.get("/api/home-assistant/calendars/{entity_id}/events")
     async def home_assistant_calendar_events(entity_id: str, days: int = 1) -> list[dict]:
         """Read upcoming calendar events via Home Assistant's REST calendar endpoint."""
@@ -685,6 +815,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         start = datetime.now(timezone.utc)
         end = start + timedelta(days=days)
         return await _ha_api_get(
+            settings,
             f"calendars/{quote(entity_id, safe='.')}",
             {"start": start.isoformat(), "end": end.isoformat()},
         )

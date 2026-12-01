@@ -1,0 +1,113 @@
+"""Home Assistant sources: sensor list, filling items from a picked entity, display values."""
+
+from __future__ import annotations
+
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import AsyncMock, patch
+
+from fastapi.testclient import TestClient
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "picpak_builder" / "app"))
+
+from picpak.config import Settings  # noqa: E402
+from picpak.main import _sensor_display, create_app  # noqa: E402
+
+
+def _state(entity_id, state, name, unit=None, device_class=None):
+    attrs = {"friendly_name": name}
+    if unit:
+        attrs["unit_of_measurement"] = unit
+    if device_class:
+        attrs["device_class"] = device_class
+    return {"entity_id": entity_id, "state": state, "attributes": attrs}
+
+
+STATES = [
+    _state("sensor.uptime", "2026-12-01T08:00:00+00:00", "Uptime", device_class="timestamp"),
+    _state("sensor.outside", "6.37", "Outside", "°C", "temperature"),
+    _state("sensor.broken", "unavailable", "Broken"),
+    _state("binary_sensor.leak", "on", "Leak", device_class="moisture"),
+    _state("binary_sensor.door", "on", "Front door", device_class="door"),
+    _state("todo.shopping_list", "2", "Shopping"),
+]
+
+
+async def _fake_get(settings, endpoint, query=None):
+    if endpoint == "states":
+        return STATES
+    entity_id = endpoint.split("/", 1)[1]
+    return next(item for item in STATES if item["entity_id"] == entity_id)
+
+
+class SensorDisplayTests(unittest.TestCase):
+    def test_numbers_are_rounded_to_one_decimal(self):
+        self.assertEqual(_sensor_display(STATES[1])["value"], "6.4")
+        self.assertEqual(_sensor_display(_state("sensor.co2", "1120", "CO2", "ppm"))["value"], "1120")
+
+    def test_binary_sensors_use_words_and_alert_on_problems(self):
+        leak, door = _sensor_display(STATES[3]), _sensor_display(STATES[4])
+        self.assertEqual((leak["value"], leak["alert"]), ("Wet", True))
+        self.assertEqual((door["value"], door["alert"]), ("Open", False))
+
+    def test_unavailable_shows_a_dash(self):
+        self.assertEqual(_sensor_display(STATES[2])["value"], "—")
+
+
+class HaSourceApiTests(unittest.TestCase):
+    def setUp(self):
+        self.tempdir = tempfile.TemporaryDirectory()
+        settings = Settings(data_dir=Path(self.tempdir.name), log_level="error", install_integration=False,
+                            supervisor_token="test", ha_config_dir=None)
+        self.client = TestClient(create_app(settings))
+        self.patches = [
+            patch("picpak.main.ensure_integration"),
+            patch("picpak.main._ha_api_get", side_effect=_fake_get),
+            patch("picpak.main._ha_template", AsyncMock(return_value="sensor.outside\tGarden\n")),
+            patch("picpak.main._ha_api_post", AsyncMock(return_value={"service_response": {"todo.shopping_list": {
+                "items": [{"summary": "Milk", "status": "needs_action"}, {"summary": "Old", "status": "completed"}]}}})),
+        ]
+        for item in self.patches:
+            item.start()
+        self.client.__enter__()
+
+    def tearDown(self):
+        self.client.__exit__(None, None, None)
+        for item in self.patches:
+            item.stop()
+        self.tempdir.cleanup()
+
+    def test_sensor_list_puts_useful_sensors_first_and_broken_last(self):
+        sensors = self.client.get("/api/home-assistant/sensors").json()
+        self.assertEqual(sensors[0]["entity_id"], "sensor.outside")
+        self.assertEqual(sensors[0]["area"], "Garden")
+        self.assertEqual(sensors[-1]["entity_id"], "sensor.broken")
+        self.assertNotIn("todo.shopping_list", [item["entity_id"] for item in sensors])
+
+    def test_fill_sensor_sets_title_value_and_area(self):
+        values = self.client.post("/api/home-assistant/fill", json={
+            "template_id": "sensor", "values": {"friendly_name": "Temperature", "alert": "auto"},
+            "refresh": {"sensor_entity": "sensor.outside"}}).json()
+        self.assertEqual((values["friendly_name"], values["value"], values["unit"], values["subline"]),
+                         ("Outside", "6.4", "°C", "Garden"))
+
+    def test_fill_binary_sensor_marks_alert(self):
+        values = self.client.post("/api/home-assistant/fill", json={
+            "template_id": "sensor", "values": {}, "refresh": {"sensor_entity": "binary_sensor.leak"}}).json()
+        self.assertEqual((values["value"], values["alert_active"]), ("Wet", "true"))
+
+    def test_fill_reminders_skips_completed_items(self):
+        values = self.client.post("/api/home-assistant/fill", json={
+            "template_id": "reminders", "values": {}, "refresh": {"todo_entity": "todo.shopping_list"}}).json()
+        self.assertEqual((values["list"], values["items"]), ("Shopping", "Milk"))
+
+    def test_auto_alert_preview_renders(self):
+        response = self.client.post("/api/templates/sensor/preview", data={"values": '{"value": "Wet", "alert": "auto", "alert_active": "true"}'})
+        self.assertEqual(response.status_code, 200)
+
+
+if __name__ == "__main__":
+    unittest.main()

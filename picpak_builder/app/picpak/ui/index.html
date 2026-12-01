@@ -130,9 +130,9 @@
         <div id="item-fields" class="item-fields"></div>
         <section id="live-options" class="live-options" hidden>
           <label class="check"><input id="live-refresh" type="checkbox" class="sw"> Refresh this item from Home Assistant</label>
-          <label class="fld"><span class="lbl">Data source entity</span><input class="in" id="live-entity" placeholder="calendar.family" autocomplete="off"></label>
+
           <label class="fld"><span class="lbl">Refresh interval</span><select class="in" id="live-interval"><option value="15">Every 15 minutes</option><option value="30">Every 30 minutes</option><option value="60" selected>Every hour</option><option value="180">Every 3 hours</option><option value="1440">Daily</option></select></label>
-          <small class="hint">If a source is temporarily unavailable, the last image stays on the screen.</small>
+          <small class="hint" id="live-hint"></small>
         </section>
       </div>
       <div class="sheet-foot"><span id="item-status" role="status" class="muted grow"></span><button class="btn text" type="button" id="cancel-editor">Cancel</button><button class="btn pri" type="submit">Save</button></div>

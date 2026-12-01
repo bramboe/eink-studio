@@ -39,7 +39,7 @@ TEMPLATE_SPECS = (
     ]},
     {"id": "sensor", "name": "Sensor", "description": "A value from any Home Assistant entity.", "needs_image": False, "type": "sensor", "live": True, "fields": [
         {"key": "entity_id", "label": "Entity", "default": ""}, {"key": "friendly_name", "label": "Name", "default": "Temperature"}, {"key": "value", "label": "Value", "default": "21.4"},
-        {"key": "unit", "label": "Unit", "default": "°C"}, {"key": "subline", "label": "Detail", "default": "Living room"}, {"key": "alert", "label": "Alert state", "default": "false"},
+        {"key": "unit", "label": "Unit", "default": "°C"}, {"key": "subline", "label": "Detail", "default": "Living room"}, {"key": "alert", "label": "Red alert screen", "default": "auto"},
     ]},
 )
 
@@ -184,7 +184,9 @@ def create_template(template_id: str, values: dict[str, Any] | None = None, sour
         return canvas
 
     if template_id in {"sensor", "energy"}:
-        alert = values.get("alert") in (True, "true", "yes", "1")
+        truthy = (True, "true", "yes", "1")
+        alert = values.get("alert") in truthy or (
+            values.get("alert") in (None, "", "auto") and values.get("alert_active") in truthy)
         if alert:
             canvas = Image.new("RGB", (WIDTH, HEIGHT), _RED)
             draw = ImageDraw.Draw(canvas)

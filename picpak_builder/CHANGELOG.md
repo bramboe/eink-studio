@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.0.34
+
+- New UX principle: never start with an empty canvas. New items open filled in:
+  - Sensor: the most useful Home Assistant sensor is picked (outdoor temperature first), with its name, value, unit and area, and live refresh every 15 minutes.
+  - Agenda: your first calendar with its upcoming events. Reminders: your shopping list (or first to-do list) with its open items. Weekly menu: a sample, or a to-do list or calendar you choose.
+  - An empty library shows starters instead of an empty message.
+- Entity picker in Home Assistant style: search, area, current value and entity ID, with suggested sensors first. Replaces typing entity IDs; fields that come from Home Assistant are read-only and marked live.
+- Sensors include binary sensors, shown as words (Open/Closed, Wet/Dry); timestamps are formatted. "Red alert screen" can be Automatic: red for problems such as leaks or smoke.
+- The Sensor type only appears when PicPak Builder runs as a Home Assistant app.
+- New API: `GET /api/home-assistant/sensors` and `POST /api/home-assistant/fill`. Live refresh and the editor now share one fill routine.
+- Fixed: the Home Assistant calendar events endpoint failed because it did not pass its settings.
+- The panel preview retries once when the connection drops.
+
 ## 0.0.33
 
 - Form fields now follow the Home Assistant (Material) filled style: the label sits inside the field and turns blue on focus, with a 2px blue bottom line. This replaces the 0.0.32 field tweaks.

@@ -41,6 +41,12 @@ These came out of several rounds of feedback. Each one replaced an earlier attem
 9. **Content is more than photos.** One library holds photos, text (typography), agendas, a weekly menu, reminder lists, sensor values and notifications. Text and graphics render **without dithering**; only photos are dithered.
 10. **Notifications are rules, not playlist items.** A rule shows a notification or sensor on chosen screens for a while when something happens in Home Assistant, then returns each screen to what it showed before.
 11. **Multiple playlists**, each with its own interval, playable on any set of screens, mixing content types.
+12. **Never start with an empty canvas** (UX principle, 1 December 2026). Every create flow opens with something on the panel preview that the user can react to:
+    - Home Assistant sources are picked for the user: the most useful sensor (an outdoor temperature first, then any temperature, then the highest-ranked live sensor), the first calendar, the shopping list (else the first to-do list). The item is filled from that source, named after it, and live refresh is switched on.
+    - Without a source, the item opens with a sample (text, menu, list), never blank fields.
+    - An empty library shows ready-made starters ("A live value", "Today's agenda", "Shopping list", "A note") instead of an empty-state message.
+    - Sources are chosen with an entity picker (search, area, current value), never by typing an entity ID. Fields that come from the source are read-only and marked *live*.
+13. **Home Assistant-only content is hidden outside Home Assistant.** The sensor type needs the Supervisor; in standalone mode its tile, starter and source pickers do not appear.
 
 ## 3. Information architecture
 
