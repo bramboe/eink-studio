@@ -695,7 +695,7 @@
       }
     }
   }
-  const closeEditor = () => { editor.previewSeq++; $("#editor").close(); };
+  const closeEditor = () => { editor.previewSeq++; setDrawFull(false); $("#editor").close(); };
   $("#close-editor").addEventListener("click", closeEditor); $("#cancel-editor").addEventListener("click", closeEditor);
   $("#item-name").addEventListener("input", () => { editor.nameTouched = true; });
   $("#item-photo").addEventListener("change", () => { const f = $("#item-photo").files[0]; if (f && !editor.nameTouched) $("#item-name").value = f.name.replace(/\.[^.]+$/, "").slice(0, 80); previewTemplate(); });
@@ -759,9 +759,22 @@
   const drawCtx = () => $("#draw-canvas").getContext("2d");
   function snapshot() { const ctx = drawCtx(); draw.history.push(ctx.getImageData(0, 0, 400, 300)); if (draw.history.length > 40) draw.history.shift(); }
   function paintBackground(colour) { const ctx = drawCtx(); ctx.fillStyle = colour; ctx.fillRect(0, 0, 400, 300); }
+  // Fullscreen: the canvas fills the whole screen (also inside the HA companion app, where the browser
+  // Fullscreen API is not always available), with the tools along the bottom. Esc or the button leaves it.
+  function setDrawFull(on) {
+    const dialog = $("#editor"), button = $("#draw-full");
+    dialog.classList.toggle("draw-full", on);
+    button.setAttribute("aria-pressed", String(on));
+    button.title = on ? "Exit fullscreen" : "Fullscreen"; button.setAttribute("aria-label", button.title);
+    button.querySelector("use").setAttribute("href", on ? "#i-shrink" : "#i-expand");
+  }
+  $("#draw-full").addEventListener("click", () => setDrawFull(!$("#editor").classList.contains("draw-full")));
+  $("#editor").addEventListener("cancel", e => { if ($("#editor").classList.contains("draw-full")) { e.preventDefault(); setDrawFull(false); } });
+
   function setupDrawing(item) {
     const on = !!item, canvas = $("#draw-canvas");
     canvas.hidden = !on; $("#draw-tools").hidden = !on; $("#item-preview").hidden = on;
+    setDrawFull(false);
     if (!on) return;
     draw.history = []; draw.erase = false; draw.background = "#e9e9e3"; syncDrawTools();
     const ctx = drawCtx(); ctx.lineCap = "round"; ctx.lineJoin = "round";

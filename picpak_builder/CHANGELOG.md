@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.43
+
+- Drawing has a fullscreen mode: the canvas fills the screen on a dark stage with the tools along the bottom. It works inside the Home Assistant companion app too (no browser fullscreen permission needed). Leave it with the button or Esc; on a phone, turn it sideways for the largest canvas.
+
 ## 0.0.42
 
 - The empty library no longer repeats the create tiles as starter cards; it shows one line pointing to the tiles, which open filled in.
