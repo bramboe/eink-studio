@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.46
+
+- Drawing always opens in fullscreen, with Save in the tool bar. On a phone held upright the drawing area turns a quarter so you draw in landscape; where the device allows it (browser fullscreen with orientation lock) the screen turns instead.
+- Shapes and text are now movable objects on top of the pen drawing. The new Move tool picks one up (dashed outline) to drag it; while picked, the colour, size, fill and lettering buttons change it and Delete removes it (also the Delete key). Tap text with the Text tool to edit it. Today's date on a new drawing is a movable text object too.
+- Objects stay movable after saving: the pen layer and the objects are stored next to the finished picture.
+
 ## 0.0.45
 
 - Drawing tools: pen, line, arrow, rectangle, ellipse, text and eraser in one tool bar. Rectangles and ellipses can be outlined or filled; hold Shift for straight 45° lines, squares and circles. "Fill" is now called Background.

@@ -118,10 +118,11 @@
     <form id="item-form" class="sheet">
       <div class="sheet-head"><div class="grow"><p class="eyebrow" id="editor-kind">NEW ITEM</p><h2 id="editor-title">Create item</h2></div><button id="close-editor" class="hbtn" type="button" aria-label="Close editor"><svg class="i"><use href="#i-x"/></svg></button></div>
       <div class="sheet-body">
-        <div>
+        <div id="draw-stage">
           <div class="frame"><div class="panel"><img id="item-preview" alt="PicPak panel preview"><canvas id="draw-canvas" class="draw-canvas" width="1200" height="900" hidden aria-label="Drawing canvas"></canvas><textarea id="draw-text" class="draw-text" rows="1" wrap="off" hidden aria-label="Text on the drawing" placeholder="Type…" spellcheck="false"></textarea></div></div>
           <div id="draw-tools" class="draw-tools" hidden>
             <div class="seg draw-tool-seg" role="radiogroup" aria-label="Tool">
+              <button type="button" data-tool="move" role="radio" title="Move and select" aria-label="Move and select"><svg class="i" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/></svg></button>
               <button type="button" data-tool="pen" role="radio" title="Pen" aria-label="Pen"><svg class="i"><use href="#i-edit"/></svg></button>
               <button type="button" data-tool="line" role="radio" title="Line" aria-label="Line"><svg class="i" viewBox="0 0 24 24"><path d="M5 19 19 5"/></svg></button>
               <button type="button" data-tool="arrow" role="radio" title="Arrow" aria-label="Arrow"><svg class="i" viewBox="0 0 24 24"><path d="M5 19 19 5M10 5h9v9"/></svg></button>
@@ -142,6 +143,7 @@
               <button type="button" data-size="14" role="radio" aria-label="Thick"><i style="--d:14px"></i></button>
             </div>
             <button type="button" class="btn" id="draw-filled" aria-pressed="false" hidden>Filled</button>
+            <button type="button" class="btn warn" id="draw-delete" hidden>Delete</button>
             <div class="seg draw-fonts" id="draw-fonts" role="radiogroup" aria-label="Lettering" hidden>
               <button type="button" data-font="sans" role="radio">Sans</button>
               <button type="button" data-font="serif" role="radio" style="font-family:Georgia,serif">Serif</button>
@@ -152,6 +154,7 @@
             <button type="button" class="btn icon" id="draw-undo" title="Undo" aria-label="Undo">↶</button>
             <button type="button" class="btn icon" id="draw-full" title="Fullscreen" aria-label="Fullscreen" aria-pressed="false"><svg class="i"><use href="#i-expand"/></svg></button>
             <button type="button" class="btn text" id="draw-clear">Clear</button>
+            <button type="button" class="btn pri" id="draw-save">Save</button>
           </div>
           <div class="preview-tools"><label id="original-toggle" class="check" hidden><input type="checkbox" id="show-original"> Show original</label></div>
           <div id="photo-adjust" class="adjust" hidden>

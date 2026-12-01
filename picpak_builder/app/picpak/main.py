@@ -88,7 +88,7 @@ def _parse_values(raw: str) -> dict:
     if len(value) > 30 or any(
         not isinstance(key, str)
         or not isinstance(item, (str, int, float, bool, type(None)))
-        or len(str(item)) > 1000
+        or len(str(item)) > (200_000 if key == "objects" else 1000)
         for key, item in value.items()
     ):
         raise HTTPException(422, "Template values contain oversized or invalid fields")
@@ -1113,8 +1113,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         values: str = Form("{}"),
         source_refresh: str = Form("{}"),
         file: UploadFile | None = File(None),
+        layer: UploadFile | None = File(None),
     ) -> dict:
-        """Render and persist a named built-in template design."""
+        """Render and persist a named built-in template design.
+
+        For a drawing, `file` is the finished picture and `layer` the pen strokes without the movable shapes."""
         clean_name = " ".join(name.split()).strip()
         if not clean_name or len(clean_name) > 80:
             raise HTTPException(422, "Enter a name of up to 80 characters")
@@ -1154,7 +1157,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             design_type=design_type,
         )
         if template_id == "drawing" and file:
-            _save_drawing_canvas(_design_path(settings, stored["id"]), data)
+            layer_data = await layer.read(MAX_UPLOAD + 1) if layer else b""
+            _save_drawing_canvas(_design_path(settings, stored["id"]),
+                                 layer_data if layer_data and len(layer_data) <= MAX_UPLOAD else data)
         return stored
 
     @app.post("/api/designs", status_code=201)
@@ -1284,7 +1289,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 if len(raw) > MAX_UPLOAD:
                     raise HTTPException(413, "Image exceeds 20 MB")
                 source = fit_image(Image.open(io.BytesIO(raw)))
-                _save_drawing_canvas(path, raw)
+                layer_data = payload.get("layer")
+                layer_raw = base64.b64decode(layer_data.split(",", 1)[1], validate=True) \
+                    if isinstance(layer_data, str) and "," in layer_data else raw
+                if len(layer_raw) > MAX_UPLOAD:
+                    raise HTTPException(413, "Image exceeds 20 MB")
+                _save_drawing_canvas(path, layer_raw)
             except HTTPException:
                 raise
             except Exception as err:  # noqa: BLE001 - bad image data
