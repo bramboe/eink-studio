@@ -35,13 +35,10 @@ class PicPakApi:
         """Return the devices currently known to Builder."""
         return await self._request("GET", "/api/devices")
 
-    async def async_show_on_screens(self, design_id: str, target_device_ids: list[str] | None = None) -> dict:
-        """Display one saved item on selected screens, or every screen by default."""
-        devices = await self.async_devices()
-        targets = target_device_ids or [device["id"] for device in devices]
+    async def async_show_on_simulator(self, design_id: str) -> dict:
+        """Ask Builder to display a saved design on its simulator."""
         return await self._request(
-            "POST", "/api/devices/assign",
-            json={"device_ids": targets, "assignment": {"type": "item", "item_id": design_id}},
+            "POST", "/api/devices/simulator/show", json={"design_id": design_id}
         )
 
     async def async_simulator_frame(self) -> bytes:
@@ -55,11 +52,8 @@ class PicPakApi:
         except (aiohttp.ClientError, TimeoutError) as err:
             raise HomeAssistantError(f"PicPak Builder frame request failed: {err}") from err
 
-    async def async_notify(self, title: str, message: str, target_device_ids: list[str] | None = None) -> dict:
+    async def async_notify(self, title: str, message: str) -> dict:
         """Render and display a notification through PicPak Builder."""
-        payload = {"title": title, "message": message}
-        if target_device_ids:
-            payload["target_device_ids"] = target_device_ids
         return await self._request(
-            "POST", "/api/notify", json=payload
+            "POST", "/api/notify", json={"title": title, "message": message}
         )

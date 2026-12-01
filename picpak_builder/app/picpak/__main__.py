@@ -1,4 +1,4 @@
-"""Entry point: python -m picpak --host 0.0.0.0 --port 8099."""
+"""Startpunt: python -m picpak --host 0.0.0.0 --port 8099"""
 
 from __future__ import annotations
 

@@ -2,9 +2,9 @@
 
 An AGPL-3.0 open-source project for detecting, flashing, using, and restoring PicPak e-ink frames (4.2-inch BWRY, ESP32-C3) from Home Assistant or as a standalone application. The goal is for users to install PicPak Builder only.
 
-**Current status — version 0.0.23 (30 November 2026):** PicPak Builder includes a FastAPI core, Home Assistant app, standalone Docker image, BWRY renderer, photo and flat-graphics layouts, and four software simulator screens. The responsive Screens and Rules workspace supports a shared content library, screen assignment, split-photo preview, independently advancing playlists, quiet hours, temporary rules, testing, and restoration of previous assignments. Home Assistant calendar, to-do, and sensor items can refresh on a schedule; direct ICS feeds, local photo folders, and Immich remain supported. The integration provides per-screen status entities, `picpak.show`, `picpak.notify`, and BLE diagnostic actions. All 52 unit/API tests pass. Home Assistant OS app installation and BLE communication through an ESPHome Bluetooth proxy were validated; the C6 simulator completed notification echo and V0.5.0 protocol round trips. Compatibility with the current stock PicPak firmware, physical frame output, and flash/restore remain unvalidated.
+**Current status — version 0.0.28 (1 December 2026):** The repository contains a FastAPI core, a Home Assistant app and standalone Docker image, a BWRY renderer with five templates, design management, and a software simulator. The four UI tabs support playlists, quiet hours, and time- or Home Assistant-state rules. Home Assistant weather and calendars, direct ICS feeds, local photo folders, and Immich can provide content. Opt-in source refresh updates saved designs periodically. The app can estimate battery life from user-supplied measurements. The Home Assistant integration includes simulator sensors, `picpak.show`, `picpak.notify`, and BLE diagnostic actions. An ESP32-C6 GATT smoke-test firmware has been flashed; an iPhone confirmed discovery, connection, reads, and writes on service FF00 / characteristic FF01. The real PicPak protocol, physical frame output, and firmware flash/restore flow have not been validated.
 
-After installing the Home Assistant app and restarting Home Assistant once, add **PicPak** through **Settings → Devices & services → Add integration**. The integration defaults to the app’s actual internal Supervisor hostname. For standalone local development, the API is available at `http://127.0.0.1:8099`.
+After installing the Home Assistant app and restarting Home Assistant once, add **PicPak** through **Settings → Devices & services → Add integration**. The app writes its own internal URL (for example `http://c05fdcf4-picpak-builder:8099`; the prefix depends on the repository) into the integration, and the config flow uses it as the default.
 
 The app copies the custom integration into the Home Assistant configuration directory by default (`install_integration: true`). After the restart, add the integration through the Home Assistant UI.
 
@@ -23,12 +23,12 @@ Then open `http://127.0.0.1:8099`. Build the standalone container with `docker b
 
 Home Assistant services:
 
-- `picpak.show` with `design_id` and optional `target_device_ids`: show a saved item on the selected screens (all screens by default).
-- `picpak.notify` with `message`, optional `title`, and optional `target_device_ids`: create and show a notification item (all screens by default).
+- `picpak.show` with `design_id`: show a saved design on the active output.
+- `picpak.notify` with `message` and optional `title`: create and show a notification design.
 - `picpak.ble_read` with `address` and optional `characteristic` (default `FF01`): read bytes over Home Assistant Bluetooth; the result is written to the HA log.
 - `picpak.ble_write` with `address`, `value_hex`, optional `characteristic` (default `FF01`), and `response`: write raw test bytes over Home Assistant Bluetooth.
 
-Screens are software simulators. The `picpak.ble_echo_test` and `picpak.ble_protocol_test` actions exercise the C6 simulator over Home Assistant Bluetooth. The protocol simulator is limited to the documented V0.5.0 behavior and does not establish compatibility with current stock PicPak firmware.
+`picpak.show` and `picpak.notify` currently target the software simulator. The BLE diagnostic actions are for GATT testing; they do not send PicPak image commands.
 
 ## Repository contents
 
@@ -36,6 +36,7 @@ Screens are software simulators. The `picpak.ble_echo_test` and `picpak.ble_prot
 - `docs/PicPak Builder.md`: product design, user workflow, and architecture.
 - `docs/Build plan.md`: milestones, current progress, risks, and test plan.
 - `docs/Project status.md`: delivered work and remaining validation.
+- `docs/UI redesign handover.md`: approved UI/UX redesign to build into the app, with the interactive demo in `design/ui-redesign/`.
 - Other `docs/` files: data-source behavior, research findings, and licensing guidance.
 - `reference/`: unchanged copies from open-PicPak (MPL-2.0); see `reference/SOURCE.txt`.
 - `picpak_builder/`: Home Assistant app, standalone application, integration, tests, and ESP32-C6 BLE simulator.

@@ -1,4 +1,4 @@
-"""Render each image to the PicPak's 30,000-byte BWRY format.
+"""Render each image to the PicPak’s 30,000-byte BWRY format.
 
 Follows reference/image-pipeline.md (byte-for-byte match with the
 toPicPak JavaScript reference):
@@ -86,27 +86,8 @@ def quantize_dither(rgb: bytes, width: int = WIDTH, height: int = HEIGHT) -> byt
     return codes
 
 
-def quantize_flat(rgb: bytes, width: int = WIDTH, height: int = HEIGHT) -> bytearray:
-    """Map each pixel independently to the nearest BWRY colour, without dithering."""
-    n = width * height
-    if len(rgb) != n * 3:
-        raise ValueError(f"expected {n * 3} RGB bytes, got {len(rgb)}")
-    codes = bytearray(n)
-    w0, w1, w2 = _LW
-    for i in range(n):
-        red, green, blue = rgb[i * 3:i * 3 + 3]
-        best, best_distance = 0, float("inf")
-        for code, (pr, pg, pb) in enumerate(PALETTE):
-            dr, dg, db = red - pr, green - pg, blue - pb
-            distance = w0 * dr * dr + w1 * dg * dg + w2 * db * db
-            if distance < best_distance:
-                best, best_distance = code, distance
-        codes[i] = best
-    return codes
-
-
 def pack(codes: bytes, width: int = WIDTH, height: int = HEIGHT) -> bytes:
-    """Mirror vertically and pack four colour codes per byte, MSB-first."""
+    """Spiegel verticaal en pak 4 codes per byte, MSB-first."""
     out = bytearray(width * height // 4)
     o = 0
     for y in range(height - 1, -1, -1):
@@ -120,7 +101,7 @@ def pack(codes: bytes, width: int = WIDTH, height: int = HEIGHT) -> bytes:
 def unpack(frame: bytes, width: int = WIDTH, height: int = HEIGHT) -> bytearray:
     """Reverse pack: decode 30,000 bytes to upright pixel codes."""
     if len(frame) != width * height // 4:
-        raise ValueError("Invalid framebuffer size")
+        raise ValueError("verkeerde framegrootte")
     codes = bytearray(width * height)
     o = 0
     for y in range(height - 1, -1, -1):
@@ -154,11 +135,11 @@ def fit_image(img: Image.Image, mode: str = "cover") -> Image.Image:
 
 @dataclass
 class RenderResult:
-    codes: bytearray  # Upright, one code per pixel.
-    frame: bytes      # 30,000 bytes ready for transmission.
+    codes: bytearray  # rechtop, 1 code per pixel
+    frame: bytes      # 30000 bytes, klaar om te versturen
 
     def preview_image(self) -> Image.Image:
-        """Return a preview using the measured panel colours."""
+        """Voorbeeld in de echte paneelkleuren."""
         lut = bytes(c for code in self.codes for c in PANEL_COLORS[code])
         return Image.frombytes("RGB", (WIDTH, HEIGHT), lut)
 
@@ -170,12 +151,6 @@ class RenderResult:
 
 def render_rgb(rgb: bytes) -> RenderResult:
     codes = quantize_dither(rgb)
-    return RenderResult(codes, pack(codes))
-
-
-def render_flat(rgb: bytes) -> RenderResult:
-    """Render crisp text and graphics without error diffusion."""
-    codes = quantize_flat(rgb)
     return RenderResult(codes, pack(codes))
 
 

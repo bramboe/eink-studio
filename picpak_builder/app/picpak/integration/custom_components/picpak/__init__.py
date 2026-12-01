@@ -44,17 +44,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 raise HomeAssistantError("PicPak Builder is not configured")
             design_id = call.data["design_id"]
             coordinator = next(iter(coordinators.values()))
-            await coordinator.api.async_show_on_screens(design_id, call.data.get("target_device_ids"))
+            await coordinator.api.async_show_on_simulator(design_id)
             await coordinator.async_request_refresh()
 
         hass.services.async_register(
             DOMAIN,
             SERVICE_SHOW,
             async_show,
-            schema=vol.Schema({
-                vol.Required("design_id"): cv.string,
-                vol.Optional("target_device_ids"): vol.All(cv.ensure_list, [cv.string]),
-            }),
+            schema=vol.Schema({vol.Required("design_id"): cv.string}),
         )
 
     if not hass.services.has_service(DOMAIN, SERVICE_NOTIFY):
@@ -66,8 +63,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 raise HomeAssistantError("PicPak Builder is not configured")
             coordinator = next(iter(coordinators.values()))
             await coordinator.api.async_notify(
-                call.data.get("title", "PicPak"), call.data["message"],
-                call.data.get("target_device_ids"),
+                call.data.get("title", "PicPak"), call.data["message"]
             )
             await coordinator.async_request_refresh()
 
@@ -78,7 +74,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             schema=vol.Schema({
                 vol.Optional("title", default="PicPak"): vol.All(cv.string, vol.Length(min=1, max=80)),
                 vol.Required("message"): vol.All(cv.string, vol.Length(min=1, max=500)),
-                vol.Optional("target_device_ids"): vol.All(cv.ensure_list, [cv.string]),
             }),
         )
 

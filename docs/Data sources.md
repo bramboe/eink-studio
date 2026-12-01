@@ -10,14 +10,6 @@ The editor reads Home Assistant `weather` entities through `GET /api/states`, us
 
 The user selects a Home Assistant `calendar` entity. PicPak Builder requests events for the next three days through `GET /api/calendars/{entity_id}?start=…&end=…`. An ICS calendar already configured in Home Assistant is therefore available through HA; Home Assistant handles that calendar integration and recurring events.
 
-## Home Assistant to-do list
-
-Reminders and weekly-menu items can refresh from a selected `todo` entity. The app calls the `todo.get_items` service through the Supervisor API and renders open item summaries. Weekly-menu calendar sources render up to seven upcoming event rows. The last good panel frame remains in place if a source request fails.
-
-## Home Assistant sensor
-
-Sensor items can refresh from a selected `sensor` entity. The entity state, friendly name, unit, and device class are copied into the design configuration before the flat-colour template is rendered. The feature is available in Home Assistant app mode.
-
 ## Direct ICS feed
 
 The editor accepts an `https://`, `http://`, or `webcal://` feed. The `webcal://` scheme is converted to HTTPS. The feed is tested when connected. Users can fetch events manually or opt in to refresh a saved design every 15 minutes to 24 hours. The URL, including any secret query parameter, is stored locally in `ics-source.json` with mode `0600` and is not returned by a status endpoint. Redirects are rejected and responses are limited to 2 MB.
@@ -36,14 +28,14 @@ The current search route is `POST /api/search/metadata`. Previews use `GET /api/
 
 ## Battery-life estimate
 
-The battery-estimate API accepts battery capacity, sleep current, measured charge per full refresh, and a reserve percentage. The estimate uses:
+The Playback tab accepts battery capacity, sleep current, measured charge per full refresh, and a reserve percentage. The estimate uses:
 
 ```text
 average current = sleep current + (refresh charge × 60 / interval in minutes)
 estimated hours = capacity × (1 − reserve percentage / 100) / average current
 ```
 
-The app does not fill in default current or capacity values. Accuracy depends on user measurements; actual battery life still needs validation on physical frames. The redesign does not include a battery-estimate screen.
+The app does not fill in default current or capacity values. Accuracy depends on user measurements; actual battery life still needs validation on physical frames.
 
 ## Official PicPak firmware
 

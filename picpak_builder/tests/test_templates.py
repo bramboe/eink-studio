@@ -11,7 +11,7 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "picpak_builder" / "app"))
 
-from picpak.render import FRAME_BYTES, render_flat, render_rgb  # noqa: E402
+from picpak.render import FRAME_BYTES, render_rgb  # noqa: E402
 from picpak.render.templates import TEMPLATE_SPECS, create_template  # noqa: E402
 
 
@@ -28,7 +28,7 @@ class TemplateTests(unittest.TestCase):
             with self.subTest(template=spec["id"]):
                 canvas = create_template(spec["id"], values.get(spec["id"], {}), source if spec["needs_image"] else None)
                 self.assertEqual(canvas.size, (400, 300))
-                result = (render_rgb if spec["type"] == "photo" else render_flat)(canvas.tobytes())
+                result = render_rgb(canvas.tobytes())
                 self.assertEqual(len(result.frame), FRAME_BYTES)
                 self.assertTrue(set(result.codes).issubset({0, 1, 2, 3}))
 
