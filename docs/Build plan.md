@@ -62,7 +62,7 @@ M0–M4 can progress without a physical PicPak. M5 requires frame 1.
 
 After M8: IMU events, local photo cache, triptych mode, MCP for dashboards, OpenDisplay output, and additional colours through custom waveforms.
 
-## Progress as of 1 December 2026 · version 0.0.46
+## Progress as of 1 December 2026 · version 0.0.47
 
 | Milestone | Status | Delivered | Remaining work |
 | --- | --- | --- | --- |

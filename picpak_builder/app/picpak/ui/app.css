@@ -403,3 +403,12 @@ dialog::backdrop{background:rgba(0,0,0,.34)}
 #draw-save{display:none}
 #editor.draw-full #draw-save{display:inline-flex}
 .draw-canvas[data-tool="move"]{cursor:grab}
+
+/* Leave fullscreen: a clear round X in the top-right corner of the stage */
+.draw-exit{display:none}
+#editor.draw-full .draw-exit{display:grid;place-items:center;position:absolute;top:max(12px,env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));z-index:3;
+  width:44px;height:44px;border-radius:22px;border:0;background:#fff;color:#141616;box-shadow:0 2px 10px rgba(0,0,0,.35);cursor:pointer}
+#editor.draw-full .draw-exit:hover{background:#eef1f4}
+#editor.draw-full .draw-exit svg{width:22px;height:22px;stroke-width:2.4}
+#editor.draw-full #draw-full{display:none}
+#editor.draw-full #draw-stage .frame{padding-right:max(64px,env(safe-area-inset-right))}

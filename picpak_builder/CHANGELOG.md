@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.47
+
+- Drawing opens in the editor again; fullscreen is your choice, and fullscreen is always landscape (on an upright phone the drawing area turns a quarter).
+- Leave fullscreen with a round X in the top-right corner. The fullscreen button in the tool bar hides while you are in fullscreen.
+- Picked shapes and text get handles: drag a corner to resize (text scales its letters), the round handle above to rotate (Shift snaps to 15°), and each end of a line or arrow to move that end. Handles are sized for fingers.
+- A new drawing starts on a blank sheet, without the date.
+
 ## 0.0.46
 
 - Drawing always opens in fullscreen, with Save in the tool bar. On a phone held upright the drawing area turns a quarter so you draw in landscape; where the device allows it (browser fullscreen with orientation lock) the screen turns instead.

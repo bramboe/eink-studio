@@ -776,14 +776,36 @@
   const viewCtx = () => canvasEl.getContext("2d");
   const clone = list => JSON.parse(JSON.stringify(list));
 
+  const center = o => {
+    if (o.type === "text") return [o.x0 + (o.w || 40) / 2, o.y0 + (o.h || o.size) / 2];
+    return [(o.x0 + o.x1) / 2, (o.y0 + o.y1) / 2];
+  };
+  const turn = ([x, y], [cx, cy], angle) => {
+    const c = Math.cos(angle), s = Math.sin(angle);
+    return [cx + (x - cx) * c - (y - cy) * s, cy + (x - cx) * s + (y - cy) * c];
+  };
+  const isLine = o => o.type === "line" || o.type === "arrow";
+  // A point in the object's own (unrotated) frame.
+  const local = (o, p) => (o.rot && !isLine(o) ? turn(p, center(o), -o.rot) : p);
+  const textFont = o => `600 ${o.size}px ${FONT_STACKS[o.font] || FONT_STACKS.sans}`;
+  // Width and height of a text object, stored on it for selection, handles and hit testing.
+  function measure(o) {
+    const ctx = layerCtx; ctx.save(); ctx.font = textFont(o);
+    const lines = String(o.text).split("\n");
+    o.w = Math.max(...lines.map(line => ctx.measureText(line).width)); o.h = o.size * (1.2 * (lines.length - 1) + 1.1);
+    ctx.restore();
+  }
   function paintObject(ctx, o) {
+    if (o.type === "text") measure(o);
+    if (o.rot && !isLine(o)) {
+      const [cx, cy] = center(o); ctx.save(); ctx.translate(cx, cy); ctx.rotate(o.rot); ctx.translate(-cx, -cy);
+      paintObject(ctx, { ...o, rot: 0 }); ctx.restore(); return;
+    }
     ctx.strokeStyle = o.colour; ctx.fillStyle = o.colour; ctx.lineWidth = o.size;
     const { x0, y0, x1, y1 } = o;
     if (o.type === "text") {
-      ctx.font = `600 ${o.size}px ${FONT_STACKS[o.font] || FONT_STACKS.sans}`; ctx.textBaseline = "top";
-      const lines = String(o.text).split("\n");
-      lines.forEach((line, i) => ctx.fillText(line, x0, y0 + i * o.size * 1.2));
-      o.w = Math.max(...lines.map(line => ctx.measureText(line).width)); o.h = o.size * (1.2 * (lines.length - 1) + 1.1);
+      ctx.font = textFont(o); ctx.textBaseline = "top";
+      String(o.text).split("\n").forEach((line, i) => ctx.fillText(line, x0, y0 + i * o.size * 1.2));
       return;
     }
     ctx.beginPath();
@@ -805,7 +827,8 @@
     const pad = o.size / 2;
     return [Math.min(o.x0, o.x1) - pad, Math.min(o.y0, o.y1) - pad, Math.max(o.x0, o.x1) + pad, Math.max(o.y0, o.y1) + pad];
   }
-  function hit(o, [x, y]) {
+  function hit(o, p) {
+    const [x, y] = local(o, p);
     const grab = Math.max(8, o.size / 2 + 6);
     if (o.type === "line" || o.type === "arrow") {
       const dx = o.x1 - o.x0, dy = o.y1 - o.y0, len = dx * dx + dy * dy || 1;
@@ -823,11 +846,60 @@
     const ctx = viewCtx(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(layer, 0, 0); prep(ctx);
     draw.objects.forEach(o => paintObject(ctx, o));
     if (draw.preview) paintObject(ctx, draw.preview);
-    if (selection && draw.selected) {
-      const [x0, y0, x1, y1] = bounds(draw.selected);
-      ctx.save(); ctx.setLineDash([5, 4]); ctx.lineWidth = 1.2; ctx.strokeStyle = "#2a5a96"; ctx.strokeRect(x0 - 3, y0 - 3, x1 - x0 + 6, y1 - y0 + 6); ctx.restore();
-    }
+    if (selection && draw.selected) paintHandles(ctx, draw.selected);
     $("#draw-delete").hidden = !draw.selected;
+  }
+  /* Handles on a picked object: corners resize (text scales its letters), the round handle above rotates
+     (Shift snaps to 15°). Lines and arrows get a handle on each end. Sizes follow the screen, so they stay
+     easy to grab on a phone. */
+  const unit = () => DW / Math.max(1, canvasEl.offsetWidth);
+  function handles(o) {
+    if (isLine(o)) return [{ kind: "end0", at: [o.x0, o.y0] }, { kind: "end1", at: [o.x1, o.y1] }];
+    const [x0, y0, x1, y1] = bounds(o), c = center(o), r = o.rot || 0, pad = 3 * unit();
+    const corners = [["nw", x0 - pad, y0 - pad], ["ne", x1 + pad, y0 - pad], ["se", x1 + pad, y1 + pad], ["sw", x0 - pad, y1 + pad]];
+    return [...corners.map(([kind, x, y]) => ({ kind, at: turn([x, y], c, r) })), { kind: "rotate", at: turn([(x0 + x1) / 2, y0 - pad - 22 * unit()], c, r) }];
+  }
+  function paintHandles(ctx, o) {
+    const u = unit(), size = 9 * u;
+    ctx.save(); ctx.strokeStyle = "#2a5a96"; ctx.lineWidth = 1.5 * u;
+    if (!isLine(o)) {
+      const [x0, y0, x1, y1] = bounds(o), [cx, cy] = center(o), pad = 3 * u;
+      ctx.save(); ctx.translate(cx, cy); ctx.rotate(o.rot || 0); ctx.translate(-cx, -cy);
+      ctx.setLineDash([5 * u, 4 * u]); ctx.strokeRect(x0 - pad, y0 - pad, x1 - x0 + 2 * pad, y1 - y0 + 2 * pad); ctx.setLineDash([]);
+      ctx.beginPath(); ctx.moveTo((x0 + x1) / 2, y0 - pad); ctx.lineTo((x0 + x1) / 2, y0 - pad - 22 * u); ctx.stroke();
+      ctx.restore();
+    }
+    handles(o).forEach(h => {
+      ctx.fillStyle = "#fff"; ctx.beginPath();
+      if (h.kind === "rotate" || isLine(o)) ctx.arc(h.at[0], h.at[1], size / 1.6, 0, Math.PI * 2);
+      else ctx.rect(h.at[0] - size / 2, h.at[1] - size / 2, size, size);
+      ctx.fill(); ctx.stroke();
+    });
+    ctx.restore();
+  }
+  const handleAt = (o, p) => handles(o).find(h => Math.hypot(h.at[0] - p[0], h.at[1] - p[1]) <= 14 * unit()) || null;
+  function applyHandle(drag, p) {
+    const { o, orig, handle } = drag;
+    if (handle.kind === "end0") { o.x0 = p[0]; o.y0 = p[1]; return; }
+    if (handle.kind === "end1") { o.x1 = p[0]; o.y1 = p[1]; return; }
+    const c = drag.center;
+    if (handle.kind === "rotate") {
+      let angle = Math.atan2(p[1] - c[1], p[0] - c[0]) + Math.PI / 2;
+      if (draw.shift) angle = Math.round(angle / (Math.PI / 12)) * (Math.PI / 12);
+      o.rot = angle; return;
+    }
+    if (o.type === "text") {
+      const scale = Math.hypot(p[0] - c[0], p[1] - c[1]) / Math.max(1, Math.hypot(handle.at[0] - c[0], handle.at[1] - c[1]));
+      o.size = Math.max(8, Math.min(200, orig.size * scale));
+      const w = orig.w * o.size / orig.size, h = orig.h * o.size / orig.size;
+      o.w = w; o.h = h; o.x0 = c[0] - w / 2; o.y0 = c[1] - h / 2; return;
+    }
+    // Box: the opposite corner stays put, in the shape's own rotated frame.
+    const r = orig.rot || 0, q = turn(p, c, -r);
+    const opposite = { nw: [orig.x1, orig.y1], ne: [orig.x0, orig.y1], se: [orig.x0, orig.y0], sw: [orig.x1, orig.y0] }[handle.kind];
+    const lx0 = Math.min(q[0], opposite[0]), lx1 = Math.max(q[0], opposite[0]), ly0 = Math.min(q[1], opposite[1]), ly1 = Math.max(q[1], opposite[1]);
+    const mid = turn([(lx0 + lx1) / 2, (ly0 + ly1) / 2], c, r), w = Math.max(4, lx1 - lx0), h = Math.max(4, ly1 - ly0);
+    o.x0 = mid[0] - w / 2; o.x1 = mid[0] + w / 2; o.y0 = mid[1] - h / 2; o.y1 = mid[1] + h / 2;
   }
   function snapshot() {
     draw.history.push({ image: layerCtx.getImageData(0, 0, layer.width, layer.height), objects: clone(draw.objects), background: draw.background });
@@ -836,7 +908,7 @@
   function paintBackground(colour) { layerCtx.fillStyle = colour; layerCtx.fillRect(0, 0, DW, DH); }
   function select(o) { draw.selected = o; render(); }
 
-  // Fullscreen, always on for drawing. On a phone held upright the stage turns a quarter so you draw in landscape;
+  // Fullscreen is always landscape. On a phone held upright the stage turns a quarter so you draw in landscape;
   // where the device allows it (browser fullscreen plus orientation lock) the screen itself turns instead.
   const portraitPhone = matchMedia("(orientation: portrait) and (max-width: 820px)");
   const coarse = matchMedia("(pointer: coarse)");
@@ -866,7 +938,8 @@
     if (on) lockLandscape(); else releaseLandscape();
     updateRotation();
   }
-  $("#draw-full").addEventListener("click", () => setDrawFull(!$("#editor").classList.contains("draw-full")));
+  $("#draw-full").addEventListener("click", () => setDrawFull(true));
+  $("#draw-exit").addEventListener("click", () => setDrawFull(false));
   $("#editor").addEventListener("cancel", e => {
     if (!$("#draw-text").hidden) { e.preventDefault(); cancelText(); return; }
     if ($("#editor").classList.contains("draw-full")) { e.preventDefault(); setDrawFull(false); }
@@ -881,7 +954,7 @@
     draw.history = []; draw.objects = []; draw.selected = null; draw.tool = "pen"; draw.background = "#e9e9e3"; syncDrawTools();
     canvasEl.width = DW * DRAW_SCALE; canvasEl.height = DH * DRAW_SCALE;
     layerCtx.setTransform(1, 0, 0, 1, 0, 0); layerCtx.clearRect(0, 0, layer.width, layer.height); prep(layerCtx);
-    setDrawFull(true);
+    setDrawFull(false);
     if (item !== "new") {
       try { draw.objects = JSON.parse(item.config?.objects || "[]"); } catch (_) { draw.objects = []; }
       const img = new Image();
@@ -890,10 +963,8 @@
       img.src = `api/designs/${enc(item.id)}/source?t=${Date.now()}`;
       return;
     }
-    // Never an empty canvas: start with today's date in the corner, as text you can move, change or delete.
+    // A drawing starts on a blank sheet: the one exception to "never an empty canvas" (the product owner's choice).
     paintBackground(draw.background);
-    draw.objects.push({ type: "text", x0: 18, y0: 16, text: new Date().toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" }),
-      colour: "#a43f37", size: 26, font: "sans" });
     render(); snapshot();
   }
   function syncDrawTools() {
@@ -962,8 +1033,11 @@
     try { canvasEl.setPointerCapture(e.pointerId); } catch (_) { /* synthetic or lost pointer */ }
     const p = point(e); draw.active = true; draw.start = draw.last = p; draw.moved = false;
     if (draw.tool === "move") {
-      const o = topHit(p); draw.selected = o; syncDrawTools();
-      draw.drag = o ? { o, from: p, orig: { x0: o.x0, y0: o.y0, x1: o.x1, y1: o.y1 } } : null; render(); return;
+      const handle = draw.selected && handleAt(draw.selected, p);
+      const o = handle ? draw.selected : topHit(p); draw.selected = o; syncDrawTools();
+      // Boxes keep x0/y0 as their top-left corner, so the resize handles know which corner is which.
+      if (o && (o.x1 !== undefined) && !isLine(o)) { const x0 = Math.min(o.x0, o.x1), x1 = Math.max(o.x0, o.x1), y0 = Math.min(o.y0, o.y1), y1 = Math.max(o.y0, o.y1); Object.assign(o, { x0, x1, y0, y1 }); }
+      draw.drag = o ? { o, from: p, handle, center: center(o), orig: { ...o } } : null; render(); return;
     }
     if (draw.selected) { draw.selected = null; }
     if (SHAPES.has(draw.tool)) draw.preview = { type: draw.tool, x0: p[0], y0: p[1], x1: p[0], y1: p[1], colour: draw.colour, size: draw.size, filled: draw.filled };
@@ -974,6 +1048,7 @@
     const p = point(e);
     if (draw.tool === "move") {
       if (!draw.drag) return;
+      if (draw.drag.handle) { applyHandle(draw.drag, p); draw.moved = true; render(); return; }
       const dx = p[0] - draw.drag.from[0], dy = p[1] - draw.drag.from[1], { o, orig } = draw.drag;
       o.x0 = orig.x0 + dx; o.y0 = orig.y0 + dy; if (o.x1 !== undefined) { o.x1 = orig.x1 + dx; o.y1 = orig.y1 + dy; }
       draw.moved = true; render(); return;

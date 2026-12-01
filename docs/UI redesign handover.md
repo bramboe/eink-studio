@@ -46,6 +46,7 @@ These came out of several rounds of feedback. Each one replaced an earlier attem
     - Without a source, the item opens with a sample (text, menu, list), never blank fields.
     - An empty library shows one line pointing to the create tiles; it does not repeat them as starter cards (tried in 0.0.34, removed in 0.0.42 because they duplicated the tiles).
     - Sources are chosen with an entity picker (search, area, current value), never by typing an entity ID. Fields that come from the source are read-only and marked *live*.
+    - Exception: a new drawing starts on a blank sheet (a date stamp was tried in 0.0.41–0.0.46 and removed on request).
 13. **Home Assistant-only content is hidden outside Home Assistant.** The sensor type needs the Supervisor; in standalone mode its tile, starter and source pickers do not appear.
 
 ## 3. Information architecture
