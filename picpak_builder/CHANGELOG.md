@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.33
+
+- Form fields now follow the Home Assistant (Material) filled style: the label sits inside the field and turns blue on focus, with a 2px blue bottom line. This replaces the 0.0.32 field tweaks.
+- Dropdowns open a Home Assistant-style menu instead of the browser's native list, with the current choice highlighted; template choices read as words ("Black / white", "Center").
+- Sliders, file pickers and checkboxes use the app's primary colour.
+
 ## 0.0.32
 
 - Refined form fields to match Home Assistant's filled controls, including hover, focus, placeholder, and disabled states.

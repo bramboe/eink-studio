@@ -101,7 +101,7 @@
             <div id="rule-trigger-fields" class="form-span trigger-fields"></div>
             <label class="fld"><span class="lbl">Show item</span><select class="in" id="rule-item" required></select></label>
             <label class="fld"><span class="lbl">Display duration</span><select class="in" id="rule-duration"><option value="60">1 minute</option><option value="120">2 minutes</option><option value="600" selected>10 minutes</option><option value="1800">30 minutes</option><option value="until_change">Until the state changes</option></select></label>
-            <div class="fld form-span"><span class="lbl">Target screens</span><div id="rule-targets" class="toggles"></div></div>
+            <div class="group form-span"><span class="lbl">Target screens</span><div id="rule-targets" class="toggles"></div></div>
             <details class="form-span"><summary>Quiet hours</summary><div class="quiet-hours"><label class="fld"><span class="lbl">From</span><input class="in" id="rule-quiet-start" type="time"></label><label class="fld"><span class="lbl">To</span><input class="in" id="rule-quiet-end" type="time"></label></div></details>
             <div class="form-span form-actions"><span id="rule-save-status" class="muted" role="status"></span><span class="grow"></span><button class="btn text close-rule" type="button">Cancel</button><button class="btn pri" type="submit">Save rule</button></div>
           </form>
@@ -126,7 +126,7 @@
         </div>
         <input id="item-id" type="hidden">
         <label class="fld"><span class="lbl">Name</span><input class="in" id="item-name" maxlength="80" required placeholder="Give this item a name"></label>
-        <label id="photo-field" class="fld" hidden><span class="lbl">Photo</span><input id="item-photo" type="file" accept="image/*"><small class="hint">Images are fitted to the 4:3 panel and converted to PicPak colours.</small></label>
+        <label id="photo-field" class="group" hidden><span class="lbl">Photo</span><input id="item-photo" type="file" accept="image/*"><small class="hint">Images are fitted to the 4:3 panel and converted to PicPak colours.</small></label>
         <div id="item-fields" class="item-fields"></div>
         <section id="live-options" class="live-options" hidden>
           <label class="check"><input id="live-refresh" type="checkbox" class="sw"> Refresh this item from Home Assistant</label>
@@ -146,8 +146,8 @@
         <input id="playlist-id" type="hidden">
         <label class="fld"><span class="lbl">Playlist name</span><input class="in" id="playlist-name" required maxlength="80" placeholder="Evening rotation"></label>
         <label class="fld"><span class="lbl">Change item every</span><select class="in" id="playlist-interval"><option value="60">1 minute</option><option value="300">5 minutes</option><option value="900">15 minutes</option><option value="3600" selected>1 hour</option><option value="21600">6 hours</option><option value="86400">Daily</option></select></label>
-        <div class="fld"><span class="lbl">Items in order</span><div id="playlist-items" class="choice-list"></div></div>
-        <div class="fld"><span class="lbl">Play on screens</span><div id="playlist-targets" class="toggles"></div></div>
+        <div class="group"><span class="lbl">Items in order</span><div id="playlist-items" class="choice-list"></div></div>
+        <div class="group"><span class="lbl">Play on screens</span><div id="playlist-targets" class="toggles"></div></div>
         <details><summary>Quiet hours</summary><div class="quiet-hours"><label class="fld"><span class="lbl">From</span><input class="in" id="playlist-quiet-start" type="time"></label><label class="fld"><span class="lbl">To</span><input class="in" id="playlist-quiet-end" type="time"></label></div></details>
       </div>
       <div class="sheet-foot"><span id="playlist-status" class="muted grow" role="status"></span><button class="btn text close-playlist" type="button">Cancel</button><button class="btn pri" type="submit">Save playlist</button></div>
@@ -158,7 +158,7 @@
     <form id="screen-form" class="small-sheet">
       <h2 id="screen-title">Add screen</h2>
       <label class="fld"><span class="lbl">Name</span><input class="in" id="screen-name" required maxlength="40" placeholder="For example, Hallway"></label>
-      <div class="fld"><span class="lbl">Case colour</span><div class="toggles" id="screen-colors"></div></div>
+      <div class="group"><span class="lbl">Case colour</span><div class="toggles" id="screen-colors"></div></div>
       <p class="hint">Adds a simulated screen. Real PicPak frames are discovered over Bluetooth later.</p>
       <div class="form-actions"><span id="screen-status" class="muted grow" role="status"></span><button class="btn text close-screen" type="button">Cancel</button><button class="btn pri" type="submit">Add</button></div>
     </form>

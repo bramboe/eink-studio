@@ -210,14 +210,42 @@ main{flex:1;min-height:0}
 .fab{position:fixed;right:calc(24px + env(safe-area-inset-right,0px));bottom:calc(24px + env(safe-area-inset-bottom,0px));min-height:48px;padding:0 20px;border-radius:24px;box-shadow:0 3px 10px rgba(0,0,0,.25);z-index:20}
 
 /* Forms */
-.fld{display:grid;gap:6px;min-width:0}
-.lbl{font-size:13px;font-weight:600}
-.in{font:inherit;background:var(--fill);border:0;border-bottom:1px solid var(--mute);border-radius:6px 6px 0 0;padding:9px 12px;color:var(--fg);width:100%;min-width:0;transition:background .15s,border-color .15s,box-shadow .15s}
-.in:hover:not(:disabled):not(:focus){border-bottom-color:var(--control)}
-.in::placeholder{color:var(--mute);opacity:.68}
-textarea.in{min-height:84px;resize:vertical}
-.in:focus{outline:none;border-bottom:2px solid var(--primary);padding-bottom:8px;box-shadow:0 0 0 2px var(--primary)}
-.in:disabled{color:var(--mute);opacity:.68;cursor:not-allowed}
+/* Filled fields in the Home Assistant (Material) style: label inside the field,
+   floating above the value, a bottom line that turns into a 2px primary line on focus. */
+.group{display:grid;gap:8px;min-width:0}
+.group>.lbl{font-size:13px;font-weight:600;color:var(--fg)}
+.fld{position:relative;display:block;min-width:0;background:var(--fill);border-radius:4px 4px 0 0;box-shadow:inset 0 -1px 0 var(--mute);padding:24px 16px 7px;cursor:text;transition:background .15s,box-shadow .15s}
+.fld:hover{background:color-mix(in srgb,var(--fg) 7%,var(--fill));box-shadow:inset 0 -1px 0 var(--fg)}
+.fld:focus-within{box-shadow:inset 0 -2px 0 var(--primary)}
+.fld>.lbl{position:absolute;left:16px;right:16px;top:7px;font-size:12px;line-height:16px;font-weight:400;color:var(--mute);pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:color .15s}
+.fld:focus-within>.lbl{color:var(--primary)}
+.fld:has(.in:required)>.lbl::after{content:" *"}
+.in{display:block;font:inherit;font-size:16px;line-height:24px;background:none;border:0;border-radius:0;padding:0;margin:0;color:var(--fg);width:100%;min-width:0;outline:none}
+.in::placeholder{color:var(--mute);opacity:.7}
+textarea.in{min-height:72px;resize:vertical}
+input.in[type=time]{min-height:24px}
+input.in[type=time]::-webkit-calendar-picker-indicator{opacity:.6;cursor:pointer}
+.fld:has(.in:disabled){opacity:.5;cursor:default}
+select.in{appearance:none;cursor:pointer}
+.fld.select{cursor:pointer;padding-right:44px}
+.fld.select select.in{position:absolute;inset:0;opacity:0;pointer-events:none}
+.sel-btn{all:unset;display:block;width:100%;min-height:24px;font-size:16px;line-height:24px;color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.fld.select::after{content:"";position:absolute;right:16px;top:50%;width:0;height:0;margin-top:-2px;border-left:5px solid transparent;border-right:5px solid transparent;border-top:5px solid var(--mute);transition:transform .15s}
+.fld.select:focus-within::after{border-top-color:var(--primary)}
+.fld.select.open::after{transform:rotate(180deg)}
+.menu .mi[aria-selected="true"]{color:var(--primary);background:var(--chip)}
+.menu .mi:disabled{opacity:.45;cursor:default}
+.menu.select-menu{max-height:min(320px,calc(100vh - 16px));overflow-y:auto}
+input[type=file]{font:inherit;font-size:13.5px;color:var(--mute)}
+input[type=file]::file-selector-button{font:inherit;font-weight:500;border:0;border-radius:18px;background:var(--chip);color:var(--primary);min-height:36px;padding:0 14px;margin-right:10px;cursor:pointer}
+input[type=checkbox]:not(.sw){accent-color:var(--primary)}
+input[type=range]{appearance:none;width:100%;height:20px;background:none;margin:0;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:color-mix(in srgb,var(--primary) 28%,transparent)}
+input[type=range]::-webkit-slider-thumb{appearance:none;width:20px;height:20px;border-radius:50%;background:var(--primary);margin-top:-8px;border:0;transition:box-shadow .15s}
+input[type=range]:hover::-webkit-slider-thumb,input[type=range]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 8px color-mix(in srgb,var(--primary) 16%,transparent)}
+input[type=range]::-moz-range-track{height:4px;border-radius:2px;background:color-mix(in srgb,var(--primary) 28%,transparent)}
+input[type=range]::-moz-range-progress{height:4px;border-radius:2px;background:var(--primary)}
+input[type=range]::-moz-range-thumb{width:20px;height:20px;border-radius:50%;background:var(--primary);border:0}
 .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .form-span{grid-column:1/-1}
 .trigger-fields{display:grid;grid-template-columns:1fr 1fr;gap:14px}
@@ -242,7 +270,7 @@ details summary{cursor:pointer;font-size:13.5px;font-weight:500;color:var(--prim
 .item-fields .wide{grid-column:1/-1}
 .item-fields:empty{display:none}
 .live-options{display:grid;gap:12px;padding:12px;border-radius:var(--radius);background:var(--fill)}
-.live-options .in{background:var(--card)}
+.live-options .fld{background:var(--card)}
 
 /* Side sheet (editor, playlist) */
 dialog{color:var(--fg)}
@@ -259,7 +287,7 @@ dialog::backdrop{background:rgba(0,0,0,.34)}
 .preview-tools{display:flex;gap:8px;margin-top:10px}
 .adjust{display:grid;gap:8px;margin-top:10px;padding:12px;border-radius:var(--radius);background:var(--fill)}
 .adjust label{display:grid;gap:2px;font-size:12.5px;color:var(--mute)}
-.adjust input{width:100%;accent-color:var(--primary)}
+.adjust input{width:100%}
 .sheet-foot{display:flex;align-items:center;gap:8px;padding:12px 20px;border-top:1px solid var(--line)}
 .small-dialog{border:0;padding:0;border-radius:16px;background:var(--card);width:min(420px,calc(100vw - 32px));box-shadow:var(--shadow)}
 .small-sheet{display:grid;gap:16px;padding:20px}
