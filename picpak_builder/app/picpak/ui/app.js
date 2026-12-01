@@ -728,6 +728,7 @@
     try {
       let saved;
       if (state.editorTemplate === "drawing") {
+        commitText();
         const canvas = $("#draw-canvas");
         if (state.edit) saved = await api(`designs/${state.edit.id}`, json("PUT", { name, config: {}, image: canvas.toDataURL("image/png") }));
         else {
@@ -755,7 +756,12 @@
 
   /* ---------- drawing ----------
      A 400×300 canvas in the panel's own colours, for a finger, a mouse or a pen (HA companion app). */
-  const draw = { colour: "#121412", size: 6, erase: false, background: "#e9e9e3", history: [], last: null, active: false };
+  const draw = { colour: "#121412", size: 6, erase: false, background: "#e9e9e3", history: [], last: null, active: false,
+    mode: "pen", font: "sans", textAt: null };
+  const FONT_STACKS = { sans: "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif", serif: "Georgia, 'Times New Roman', serif",
+    mono: "ui-monospace, Menlo, Consolas, monospace" };
+  const TEXT_SIZES = { 3: 22, 6: 34, 14: 54 };
+  const textSize = () => TEXT_SIZES[draw.size] || 34;
   const drawCtx = () => $("#draw-canvas").getContext("2d");
   function snapshot() { const ctx = drawCtx(); draw.history.push(ctx.getImageData(0, 0, 400, 300)); if (draw.history.length > 40) draw.history.shift(); }
   function paintBackground(colour) { const ctx = drawCtx(); ctx.fillStyle = colour; ctx.fillRect(0, 0, 400, 300); }
@@ -767,16 +773,20 @@
     button.setAttribute("aria-pressed", String(on));
     button.title = on ? "Exit fullscreen" : "Fullscreen"; button.setAttribute("aria-label", button.title);
     button.querySelector("use").setAttribute("href", on ? "#i-shrink" : "#i-expand");
+    requestAnimationFrame(positionText);
   }
   $("#draw-full").addEventListener("click", () => setDrawFull(!$("#editor").classList.contains("draw-full")));
-  $("#editor").addEventListener("cancel", e => { if ($("#editor").classList.contains("draw-full")) { e.preventDefault(); setDrawFull(false); } });
+  $("#editor").addEventListener("cancel", e => {
+    if (!$("#draw-text").hidden) { e.preventDefault(); cancelText(); return; }
+    if ($("#editor").classList.contains("draw-full")) { e.preventDefault(); setDrawFull(false); }
+  });
 
   function setupDrawing(item) {
     const on = !!item, canvas = $("#draw-canvas");
     canvas.hidden = !on; $("#draw-tools").hidden = !on; $("#item-preview").hidden = on;
-    setDrawFull(false);
+    cancelText(); setDrawFull(false);
     if (!on) return;
-    draw.history = []; draw.erase = false; draw.background = "#e9e9e3"; syncDrawTools();
+    draw.history = []; draw.erase = false; draw.mode = "pen"; draw.background = "#e9e9e3"; syncDrawTools();
     const ctx = drawCtx(); ctx.lineCap = "round"; ctx.lineJoin = "round";
     if (item !== "new") {
       const img = new Image();
@@ -794,24 +804,66 @@
   function syncDrawTools() {
     $$("#draw-tools [data-colour]").forEach(b => b.setAttribute("aria-checked", String(!draw.erase && b.dataset.colour === draw.colour)));
     $$("#draw-tools [data-size]").forEach(b => b.setAttribute("aria-checked", String(Number(b.dataset.size) === draw.size)));
+    $$("#draw-tools [data-font]").forEach(b => b.setAttribute("aria-checked", String(b.dataset.font === draw.font)));
     $("#draw-erase").setAttribute("aria-pressed", String(draw.erase));
+    $("#draw-textmode").setAttribute("aria-pressed", String(draw.mode === "text"));
+    $("#draw-fonts").hidden = draw.mode !== "text";
+    $("#draw-canvas").classList.toggle("text-mode", draw.mode === "text");
+    positionText();
   }
   const point = e => { const r = $("#draw-canvas").getBoundingClientRect(); return [(e.clientX - r.left) * 400 / r.width, (e.clientY - r.top) * 300 / r.height]; };
   function stroke(from, to) {
     const ctx = drawCtx(); ctx.strokeStyle = draw.erase ? draw.background : draw.colour; ctx.lineWidth = draw.erase ? draw.size * 3 : draw.size;
     ctx.beginPath(); ctx.moveTo(from[0], from[1]); ctx.lineTo(to[0], to[1]); ctx.stroke();
   }
+
+  /* Text tool: tap the canvas, type, and press Enter (Shift+Enter for a new line). Tapping elsewhere places
+     the text and starts a new one; Esc cancels. Colour, size and lettering apply while you type. */
+  const textEl = $("#draw-text");
+  function positionText() {
+    if (textEl.hidden || !draw.textAt) return;
+    const k = $("#draw-canvas").getBoundingClientRect().width / 400;
+    Object.assign(textEl.style, { left: `${draw.textAt[0] * k}px`, top: `${draw.textAt[1] * k}px`, fontSize: `${textSize() * k}px`,
+      fontFamily: FONT_STACKS[draw.font], color: draw.colour });
+    textEl.style.width = "1px"; textEl.style.width = `${Math.max(40, textEl.scrollWidth + 6)}px`;
+    textEl.style.height = "1px"; textEl.style.height = `${textEl.scrollHeight}px`;
+  }
+  function placeText(p) { draw.textAt = p; textEl.value = ""; textEl.hidden = false; positionText(); textEl.focus(); }
+  function cancelText() { textEl.hidden = true; textEl.value = ""; }
+  function commitText() {
+    if (textEl.hidden) return;
+    const text = textEl.value.replace(/\s+$/, ""); textEl.hidden = true;
+    if (!text.trim()) return;
+    const ctx = drawCtx(), size = textSize();
+    ctx.fillStyle = draw.colour; ctx.font = `600 ${size}px ${FONT_STACKS[draw.font]}`; ctx.textBaseline = "top";
+    text.split("\n").forEach((line, i) => ctx.fillText(line, draw.textAt[0], draw.textAt[1] + i * size * 1.2));
+    snapshot();
+  }
+  textEl.addEventListener("input", positionText);
+  textEl.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); commitText(); } });
+
   const canvasEl = $("#draw-canvas");
-  canvasEl.addEventListener("pointerdown", e => { e.preventDefault(); try { canvasEl.setPointerCapture(e.pointerId); } catch (_) { /* synthetic or lost pointer */ } draw.active = true; draw.last = point(e); stroke(draw.last, draw.last); });
+  canvasEl.addEventListener("pointerdown", e => {
+    e.preventDefault();
+    if (draw.mode === "text") return;
+    try { canvasEl.setPointerCapture(e.pointerId); } catch (_) { /* synthetic or lost pointer */ }
+    draw.active = true; draw.last = point(e); stroke(draw.last, draw.last);
+  });
   canvasEl.addEventListener("pointermove", e => { if (!draw.active) return; e.preventDefault(); const p = point(e); stroke(draw.last, p); draw.last = p; });
   const endStroke = () => { if (!draw.active) return; draw.active = false; snapshot(); };
-  canvasEl.addEventListener("pointerup", endStroke); canvasEl.addEventListener("pointercancel", endStroke);
-  $$("#draw-tools [data-colour]").forEach(b => b.addEventListener("click", () => { draw.colour = b.dataset.colour; draw.erase = false; syncDrawTools(); }));
-  $$("#draw-tools [data-size]").forEach(b => b.addEventListener("click", () => { draw.size = Number(b.dataset.size); syncDrawTools(); }));
-  $("#draw-erase").addEventListener("click", () => { draw.erase = !draw.erase; syncDrawTools(); });
-  $("#draw-fill").addEventListener("click", () => { draw.background = draw.colour; paintBackground(draw.colour); snapshot(); });
-  $("#draw-undo").addEventListener("click", () => { if (draw.history.length < 2) return; draw.history.pop(); drawCtx().putImageData(draw.history[draw.history.length - 1], 0, 0); });
-  $("#draw-clear").addEventListener("click", () => { paintBackground(draw.background); snapshot(); });
+  // Text is placed on pointer-up so the on-screen keyboard may open (it needs a finished tap).
+  canvasEl.addEventListener("pointerup", e => { if (draw.mode === "text") { commitText(); placeText(point(e)); return; } endStroke(); });
+  canvasEl.addEventListener("pointercancel", endStroke);
+  $$("#draw-tools [data-colour]").forEach(b => b.addEventListener("click", () => { draw.colour = b.dataset.colour; draw.erase = false; syncDrawTools(); if (!textEl.hidden) textEl.focus(); }));
+  $$("#draw-tools [data-size]").forEach(b => b.addEventListener("click", () => { draw.size = Number(b.dataset.size); syncDrawTools(); if (!textEl.hidden) textEl.focus(); }));
+  $$("#draw-tools [data-font]").forEach(b => b.addEventListener("click", () => { draw.font = b.dataset.font; syncDrawTools(); if (!textEl.hidden) textEl.focus(); }));
+  $("#draw-textmode").addEventListener("click", () => { commitText(); draw.mode = draw.mode === "text" ? "pen" : "text"; draw.erase = false; syncDrawTools(); });
+  $("#draw-erase").addEventListener("click", () => { commitText(); draw.mode = "pen"; draw.erase = !draw.erase; syncDrawTools(); });
+  $("#draw-fill").addEventListener("click", () => { commitText(); draw.background = draw.colour; paintBackground(draw.colour); snapshot(); });
+  $("#draw-undo").addEventListener("click", () => { if (!textEl.hidden) { cancelText(); return; } if (draw.history.length < 2) return; draw.history.pop(); drawCtx().putImageData(draw.history[draw.history.length - 1], 0, 0); });
+  $("#draw-clear").addEventListener("click", () => { cancelText(); paintBackground(draw.background); snapshot(); });
+  // Keep the text box on the same spot when the canvas changes size (fullscreen, rotating a phone).
+  if ("ResizeObserver" in window) new ResizeObserver(() => positionText()).observe(canvasEl); else addEventListener("resize", positionText);
 
   /* ---------- rules ---------- */
   function populateRuleForm(rule = null) {

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.44
+
+- Drawing has a text tool. Tap Text, tap the canvas and type; Enter places the text (Shift+Enter for a new line), tapping elsewhere places it and starts a new one, Esc cancels. The pen colour and the three sizes apply, with Sans, Serif or Mono lettering. Undo removes placed text. The text box stays on its spot when the canvas changes size, for example in fullscreen.
+
 ## 0.0.43
 
 - Drawing has a fullscreen mode: the canvas fills the screen on a dark stage with the tools along the bottom. It works inside the Home Assistant companion app too (no browser fullscreen permission needed). Leave it with the button or Esc; on a phone, turn it sideways for the largest canvas.
