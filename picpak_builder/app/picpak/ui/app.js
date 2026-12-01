@@ -1,224 +1,544 @@
-/* PicPak Builder. All requests use relative paths for Home Assistant ingress. */
+/* PicPak Builder UI. All requests use relative paths so Home Assistant ingress works.
+   Layout and interaction follow design/ui-redesign/demo.html. */
 (() => {
-  const $ = (selector, root = document) => root.querySelector(selector);
-  const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
-  const state = { devices: [], designs: [], playlists: [], rules: [], templates: [], selectedScreens: new Set(), selectedContent: null, activeLibrary: "items", info: null, edit: null, previewTimer: null };
-  const COLORS = { black: "#15191d", white: "#fdfdfd", blue: "#2c68a7", red: "#c8474a" };
-  const toast = (message) => { const el = $("#toast"); el.textContent = message; el.classList.add("visible"); clearTimeout(el._timer); el._timer = setTimeout(() => el.classList.remove("visible"), 3000); };
-  const api = async (path, options = {}) => {
+  "use strict";
+  const $ = (s, root = document) => root.querySelector(s);
+  const $$ = (s, root = document) => [...root.querySelectorAll(s)];
+  const icon = id => `<svg class="i"><use href="#i-${id}"/></svg>`;
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  const enc = encodeURIComponent;
+
+  const state = {
+    info: null, devices: [], designs: [], playlists: [], rules: [], templates: [],
+    sel: new Set(), preview: null, filter: "all", view: "items", showOriginal: new Set(),
+    edit: null, editorTemplate: "photo", previewTimer: null,
+  };
+
+  const HOUSINGS = {
+    black: { h: "#1d1e20", lab: "#f4f5f3", name: "Black" },
+    white: { h: "#e9e9e5", lab: "#3a3c3a", name: "White" },
+    blue: { h: "#2c5891", lab: "#f4f5f3", name: "Blue" },
+    red: { h: "#b3352c", lab: "#fff", name: "Red" },
+  };
+  const TYPES = {
+    photo: { label: "Photo", plural: "Photos", icon: "image" },
+    photo_clock: { label: "Photo and clock", plural: "Photo and clock", icon: "image" },
+    text: { label: "Text", plural: "Text", icon: "type", sub: "Typography" },
+    agenda: { label: "Agenda", plural: "Agendas", icon: "cal", sub: "Live from HA" },
+    weather_calendar: { label: "Weather and calendar", plural: "Weather and calendar", icon: "cal" },
+    weekly_menu: { label: "Weekly menu", plural: "Weekly menus", icon: "food", sub: "What we eat" },
+    reminders: { label: "Reminders", plural: "Reminders", icon: "checks", sub: "Lists" },
+    sensor: { label: "Sensor", plural: "Sensors", icon: "gauge", sub: "Value from HA" },
+    energy: { label: "Energy", plural: "Energy", icon: "gauge" },
+    notification: { label: "Notification", plural: "Notifications", icon: "bell" },
+  };
+  const TILE_TYPES = ["text", "agenda", "weekly_menu", "reminders", "sensor"];
+  const typeOf = item => item.template || item.type || "photo";
+  const typeInfo = id => TYPES[id] || { label: id.replace(/_/g, " "), plural: id.replace(/_/g, " "), icon: "image" };
+  const isPhoto = item => typeOf(item) === "photo" || item.type === "photo";
+
+  /* ---------- helpers ---------- */
+  const toast = message => { const el = $("#toast"); el.textContent = message; el.classList.add("show"); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove("show"), 3200); };
+  async function api(path, options = {}) {
     const response = await fetch(`api/${path}`, options);
-    if (!response.ok) { let detail = response.statusText; try { detail = (await response.json()).detail || detail; } catch (_) {} throw new Error(detail); }
+    if (!response.ok) { let detail = response.statusText; try { detail = (await response.json()).detail || detail; } catch (_) { /* not JSON */ } throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail)); }
     if (response.status === 204) return null;
     return response.headers.get("content-type")?.includes("application/json") ? response.json() : response;
-  };
-  const json = (method, body) => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  const safe = (value) => String(value ?? "");
-  const button = (label, action, cls = "quiet-button") => { const el = document.createElement("button"); el.type = "button"; el.className = cls; el.textContent = label; el.addEventListener("click", action); return el; };
-  const setStatus = (text) => { $("#app-status").textContent = text; };
-
-  function switchTab(id) {
-    $$(".nav-tab").forEach(tab => { const active = tab.dataset.tab === id; tab.classList.toggle("is-active", active); tab.setAttribute("aria-selected", String(active)); });
-    $$(".page").forEach(page => { const active = page.id === id; page.hidden = !active; page.classList.toggle("is-active", active); });
   }
-  $$(".nav-tab").forEach(tab => tab.addEventListener("click", () => switchTab(tab.dataset.tab)));
-  $$(".segment").forEach(tab => tab.addEventListener("click", () => { state.activeLibrary = tab.dataset.library; $$(".segment").forEach(item => { const active = item === tab; item.classList.toggle("is-active", active); item.setAttribute("aria-selected", String(active)); }); $("#library-items").hidden = state.activeLibrary !== "items"; $("#library-playlists").hidden = state.activeLibrary !== "playlists"; }));
+  const json = (method, body) => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const designById = id => state.designs.find(d => d.id === id);
+  const playlistById = id => state.playlists.find(p => p.id === id);
+  const intervalLabel = s => s >= 86400 ? (s === 86400 ? "daily" : `every ${Math.round(s / 86400)} days`) : s >= 3600 ? `every ${plural(Math.round(s / 3600), "hour", "hours")}` : `every ${plural(Math.max(1, Math.round(s / 60)), "minute", "minutes")}`;
+
+  /* ---------- menu (ha-button-menu pattern) ---------- */
+  let openMenu = null;
+  function closeMenu() { if (!openMenu) return; const { m, anchor, onClose } = openMenu; openMenu = null; m.remove(); anchor.setAttribute("aria-expanded", "false"); if (onClose) onClose(); }
+  function showMenu(anchor, list, { title, onClose } = {}) {
+    closeMenu(); const m = document.createElement("div"); m.className = "menu"; m.setAttribute("role", "menu");
+    if (title) { const h = document.createElement("div"); h.className = "mh"; h.textContent = title; m.append(h); }
+    list.forEach(it => {
+      if (it === "-") { const d = document.createElement("div"); d.className = "sep"; m.append(d); return; }
+      const b = document.createElement("button"), chk = it.check !== undefined; b.type = "button"; b.className = "mi" + (it.accent ? " accent" : ""); b.setAttribute("role", chk ? "menuitemcheckbox" : "menuitem"); if (chk) b.setAttribute("aria-checked", String(it.check));
+      b.innerHTML = (chk ? `<span class="cb">${icon("check")}</span>` : it.icon ? icon(it.icon) : "") + `<span class="t">${esc(it.label)}</span>` + (it.meta ? `<span class="m">${esc(it.meta)}</span>` : "");
+      b.onclick = e => { e.stopPropagation(); if (chk) { const v = b.getAttribute("aria-checked") !== "true"; b.setAttribute("aria-checked", String(v)); it.run(v); } else { closeMenu(); it.run(); } };
+      m.append(b);
+    });
+    document.body.append(m); const r = anchor.getBoundingClientRect(), mw = m.offsetWidth, mh = m.offsetHeight; let top = r.bottom + 6; if (top + mh > innerHeight - 8) top = Math.max(8, r.top - mh - 6);
+    m.style.top = top + "px"; m.style.left = Math.max(8, Math.min(r.right - mw, innerWidth - mw - 8)) + "px"; anchor.setAttribute("aria-expanded", "true"); openMenu = { m, anchor, onClose }; (m.querySelector(".mi") || m).focus();
+  }
+  document.addEventListener("click", e => { if (openMenu && !openMenu.m.contains(e.target) && !openMenu.anchor.contains(e.target)) closeMenu(); });
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape" && openMenu) { const a = openMenu.anchor; closeMenu(); a.focus(); }
+    if (openMenu && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); const its = [...openMenu.m.querySelectorAll(".mi")], i = its.indexOf(document.activeElement); its[(i + (e.key === "ArrowDown" ? 1 : -1) + its.length) % its.length].focus(); }
+  });
+  $$(".col,#page-rules").forEach(c => c.addEventListener("scroll", closeMenu, { passive: true }));
+  addEventListener("resize", closeMenu);
+
+  /* ---------- navigation ---------- */
+  function setPage(page) {
+    $$("nav button").forEach(b => { const on = b.dataset.page === page; b.classList.toggle("on", on); if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
+    $("#page-home").hidden = page !== "home"; $("#page-rules").hidden = page !== "rules"; $("#new-rule").hidden = page !== "rules" || !$("#rule-editor").hidden;
+    $(".search").style.visibility = page === "home" ? "" : "hidden";
+  }
+  $$("nav button").forEach(b => b.addEventListener("click", () => setPage(b.dataset.page)));
+  function setView(view) {
+    state.view = view;
+    $$(".seg button").forEach(b => { const on = b.dataset.view === view; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); });
+    $("#view-items").hidden = view !== "items"; $("#view-playlists").hidden = view !== "playlists";
+  }
+  $$(".seg button").forEach(b => b.addEventListener("click", () => setView(b.dataset.view)));
+  $("#search").addEventListener("input", () => { renderGallery(); renderPlaylists(); });
 
   async function loadAll() {
     try {
       [state.info, state.devices, state.designs, state.playlists, state.rules, state.templates] = await Promise.all([
-        api("info"), api("devices"), api("designs"), api("playlists"), api("rules"), api("templates")
+        api("info"), api("devices"), api("designs"), api("playlists"), api("rules"), api("templates"),
       ]);
-      setStatus(`${state.info.mode === "ha_app" ? "Home Assistant" : "Standalone"} · v${state.info.version}`);
-      renderScreens(); renderItems(); renderPlaylists(); renderRules(); renderCreateTiles(); populateRuleForm(); updateSelection();
-    } catch (error) { setStatus(`Could not connect · ${error.message}`); }
+      $("#app-status").textContent = `${state.info.mode === "ha_app" ? "Home Assistant" : "Standalone"} · v${state.info.version}`;
+      renderTiles(); renderAll();
+    } catch (error) { $("#app-status").textContent = `Could not connect · ${error.message}`; }
   }
+  async function refresh(...keys) {
+    const values = await Promise.all(keys.map(k => api(k)));
+    keys.forEach((k, i) => { state[k] = values[i]; });
+    renderAll();
+  }
+  function renderAll() { renderScreens(); renderSelbar(); renderGallery(); renderPlaylists(); renderRules(); $("#pl-count").textContent = state.playlists.length ? `(${state.playlists.length})` : ""; }
 
+  /* ---------- screens ---------- */
+  const rowMQ = matchMedia("(max-width:880px)"), isRow = () => rowMQ.matches, reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  const lastKey = {};
+  function screenView(device) {
+    const a = device.assignment || null;
+    if (state.preview && state.sel.has(device.id)) {
+      const item = state.preview.item, order = selectedOrder(), index = order.indexOf(device.id);
+      if (state.preview.split && order.length >= 2 && order.length <= 4) return { src: `api/designs/${enc(item.id)}/preview-slice?index=${index}&count=${order.length}`, key: `p${item.id}/${index}/${order.length}`, tags: `<span class="tag prev">Preview</span><span class="tag">${index + 1}/${order.length}</span>` };
+      return { src: `api/designs/${enc(item.id)}/preview`, key: `p${item.id}`, tags: '<span class="tag prev">Preview</span>' };
+    }
+    let tags = "";
+    if (a?.rule_id) tags = `<span class="tag alert">${icon("bell")}Rule</span>`;
+    else if (a?.type === "playlist") { const pl = playlistById(a.playlist_id); if (pl) tags = `<span class="tag">${icon(pl.enabled ? "play" : "pause")}${esc(pl.name)}</span>`; }
+    if (a?.slice && a.slice.count > 1) tags += `<span class="tag">${a.slice.index + 1}/${a.slice.count}</span>`;
+    if (!device.current_item && !device.updated_at) return { src: "", key: "", tags };
+    return { src: `api/devices/${enc(device.id)}/preview?updated=${enc(device.updated_at || "")}`, key: `d${device.updated_at || ""}`, tags };
+  }
   function renderScreens() {
-    const list = $("#screen-list"), query = $("#screen-search").value.trim().toLowerCase(); list.replaceChildren();
-    state.devices.filter(device => `${device.name} ${device.case_color}`.toLowerCase().includes(query)).forEach(device => {
-      const card = document.createElement("article"); card.className = `screen-card case-${device.case_color}${state.selectedScreens.has(device.id) ? " is-selected" : ""}`; card.dataset.device = device.id;
-      const check = document.createElement("input"); check.type = "checkbox"; check.checked = state.selectedScreens.has(device.id); check.setAttribute("aria-label", `Select ${device.name}`);
-      const previewWrap = document.createElement("div"); previewWrap.className = "screen-panel";
-      const img = document.createElement("img"); img.alt = device.current_item?.name ? `Displayed item: ${device.current_item.name}` : "Empty PicPak screen";
-      const splitTargets = selectedDeviceOrder(); const splitPreview = state.previewSplit && state.selectedContent?.type === "photo" && splitTargets.length >= 2 && splitTargets.length <= 4;
-      const splitIndex = splitTargets.indexOf(device.id);
-      img.src = splitPreview && splitIndex >= 0 ? `api/designs/${state.selectedContent.id}/preview-slice?index=${splitIndex}&count=${splitTargets.length}` : `api/devices/${encodeURIComponent(device.id)}/preview?updated=${encodeURIComponent(device.updated_at || "")}`;
-      img.onerror = () => { img.removeAttribute("src"); previewWrap.classList.add("is-empty"); };
-      const empty = document.createElement("span"); empty.className = "empty-display"; empty.textContent = "PICPAK"; previewWrap.append(img, empty);
-      const content = document.createElement("div"); content.className = "screen-card-copy"; const name = document.createElement("strong"); name.textContent = device.name;
-      const details = document.createElement("span"); details.textContent = device.current_item?.name || "Ready for content"; content.append(name, details);
-      const stateChip = document.createElement("span"); stateChip.className = "screen-status"; stateChip.textContent = device.assignment?.type === "playlist" ? "Playlist" : device.state === "displaying" ? "On screen" : "Ready";
-      card.append(check, previewWrap, content, stateChip); list.append(card);
-      const toggle = () => { if (state.selectedScreens.has(device.id)) state.selectedScreens.delete(device.id); else state.selectedScreens.add(device.id); check.checked = state.selectedScreens.has(device.id); card.classList.toggle("is-selected", check.checked); updateSelection(); };
-      check.addEventListener("change", toggle); card.addEventListener("click", (event) => { if (event.target !== check) toggle(); });
+    const list = $("#screen-list"), keep = isRow() ? list.scrollLeft : list.scrollTop; list.replaceChildren();
+    state.devices.forEach(device => {
+      const hs = HOUSINGS[device.case_color] || HOUSINGS.black, view = screenView(device), selected = state.sel.has(device.id);
+      const el = document.createElement("button"); el.type = "button"; el.className = "device" + (selected ? " sel" : ""); el.setAttribute("aria-pressed", String(selected));
+      el.setAttribute("aria-label", `${device.name}, ${hs.name.toLowerCase()} case${device.current_item ? `, showing ${device.current_item.name}` : ""}`);
+      el.innerHTML = `<div class="housing${device.case_color === "white" ? " light" : ""}" style="--h:${hs.h};--lab:${hs.lab}"><div class="panel"><div class="empty">Nothing on this screen yet</div></div>
+        <div class="label"><span class="nm">${esc(device.name)}</span><span class="sub">${hs.name}</span><span class="tags">${view.tags}</span></div></div>`;
+      const panel = el.querySelector(".panel");
+      if (view.src) {
+        const img = document.createElement("img"); img.alt = ""; img.src = view.src; img.onload = () => panel.classList.add("has-image"); img.onerror = () => img.remove(); panel.prepend(img);
+        if (lastKey[device.id] !== undefined && lastKey[device.id] !== view.key) requestAnimationFrame(() => panel.classList.add("refresh"));
+      }
+      lastKey[device.id] = view.key;
+      el.onclick = () => { if (selected) state.sel.delete(device.id); else state.sel.add(device.id); if (!state.sel.size) state.preview = null; renderScreens(); renderSelbar(); renderGallery(); };
+      list.append(el);
     });
+    const add = document.createElement("button"); add.type = "button"; add.className = "add-screen"; add.innerHTML = icon("plus") + "Add screen"; add.onclick = openScreenDialog; list.append(add);
+    $("#dev-count").textContent = String(state.devices.length);
+    if (isRow()) list.scrollLeft = keep; else list.scrollTop = keep;
   }
-  $("#screen-search").addEventListener("input", renderScreens);
-  function updateSelection() {
-    const n = state.selectedScreens.size; $("#selection-count").textContent = `${n} screen${n === 1 ? "" : "s"} selected`;
-    const canSplit = state.selectedContent?.type === "photo" && n >= 2 && n <= 4;
-    $("#split-option").hidden = !canSplit;
-    if (!canSplit) { state.previewSplit = false; $("#split-photo").checked = false; }
-    renderScreens();
-    $("#selection-bar").classList.toggle("has-content", !!state.selectedContent);
-    $("#selection-bar").querySelector("span").textContent = state.selectedContent ? `Ready to show “${state.selectedContent.name}”.` : "Choose content to preview it on your screens.";
-    $("#put-on-screens").disabled = !n || !state.selectedContent;
-  }
-  function selectedDeviceOrder() { return state.devices.filter(device => state.selectedScreens.has(device.id)).map(device => device.id); }
-  $("#split-photo").addEventListener("change", () => { state.previewSplit = $("#split-photo").checked; renderScreens(); });
+  const selectedOrder = () => state.devices.filter(d => state.sel.has(d.id)).map(d => d.id);
 
-  function renderItems() {
-    const container = $("#library-items"); container.replaceChildren();
-    if (!state.designs.length) { const empty = document.createElement("p"); empty.className = "empty-state"; empty.textContent = "Your library is empty. Upload a photo or create an item to get started."; container.append(empty); return; }
-    state.designs.forEach(item => {
-      const card = document.createElement("article"); card.className = `library-card${state.selectedContent?.id === item.id ? " is-picked" : ""}`;
-      const img = document.createElement("img"); img.loading = "lazy"; img.src = `api/designs/${item.id}/preview`; img.alt = `${item.name} preview`;
-      const title = document.createElement("strong"); title.textContent = item.name; const type = document.createElement("span"); type.className = "item-type"; type.textContent = item.type || "Photo";
-      const pick = button(state.selectedContent?.id === item.id ? "Selected" : "Select", () => { state.selectedContent = item; renderItems(); updateSelection(); }, "small-button");
-      const edit = button("Edit", () => openItemEditor(item), "text-button");
-      const actions = document.createElement("div"); actions.className = "card-actions"; actions.append(pick, edit);
-      const copy = document.createElement("div"); copy.className = "library-card-copy"; copy.append(title, type, actions); card.append(img, copy); container.append(card);
-    });
-  }
+  /* Magnetic scroll: you pull the cards against a spring; past the threshold the next one falls into place. */
+  (function magnet() {
+    const list = $("#screen-list"); let idx = 0, pull = 0, anim = 0, animating = false, cool = 0, idle = 0;
+    const row = () => isRow(), get = () => row() ? list.scrollLeft : list.scrollTop, set = v => { if (row()) list.scrollLeft = v; else list.scrollTop = v; };
+    function stops() {
+      const els = [...list.querySelectorAll(".device,.add-screen")], max = row() ? list.scrollWidth - list.clientWidth : list.scrollHeight - list.clientHeight;
+      const raw = els.map(el => Math.min(max, Math.max(0, (row() ? el.offsetLeft - list.offsetLeft : el.offsetTop - list.offsetTop) - 6)));
+      const out = raw.filter((v, i) => i === 0 || v - raw[i - 1] > 1); return out.length ? out : [0];
+    }
+    const T = () => { const f = list.querySelector(".device"); return Math.max(48, Math.min(110, (f ? (row() ? f.offsetWidth : f.offsetHeight) : 300) * 0.2)); };
+    const resist = x => Math.sign(x) * T() * 0.9 * (1 - Math.exp(-Math.abs(x) / T()));
+    const nearestStop = () => { const st = stops(), c = get(); let b = 0; st.forEach((v, i) => { if (Math.abs(v - c) < Math.abs(st[b] - c)) b = i; }); return b; };
+    const stop = () => { cancelAnimationFrame(anim); animating = false; };
+    function fallTo(i, bounce) {
+      const st = stops(); idx = Math.max(0, Math.min(st.length - 1, i)); pull = 0; stop(); const from = get(), to = st[idx];
+      if (reduceMotion.matches || Math.abs(to - from) < 1) { set(to); return 0; }
+      const dur = Math.min(440, 240 + Math.abs(to - from) * 0.45), t0 = performance.now(), c = bounce ? 1.05 : 0, ease = k => { const q = k - 1; return 1 + (c + 1) * q * q * q + c * q * q; }; animating = true;
+      const tick = t => { const k = Math.min(1, (t - t0) / dur); set(from + (to - from) * ease(k)); if (k < 1) anim = requestAnimationFrame(tick); else animating = false; }; anim = requestAnimationFrame(tick); return dur;
+    }
+    function push(delta, touch) {
+      const now = performance.now(); if (!touch && now < cool) return; if (pull === 0 && !animating) idx = nearestStop(); stop();
+      const st = stops(), atStart = idx === 0 && pull + delta < 0, atEnd = idx === st.length - 1 && pull + delta > 0; pull += (atStart || atEnd) ? delta * 0.45 : delta;
+      if (!atEnd && pull > T() && idx < st.length - 1) { cool = now + fallTo(idx + 1, true) * 0.8; return; }
+      if (!atStart && pull < -T() && idx > 0) { cool = now + fallTo(idx - 1, true) * 0.8; return; }
+      set(st[idx] + resist(pull)); clearTimeout(idle); if (!touch) idle = setTimeout(() => { if (pull) fallTo(idx, false); }, 150);
+    }
+    list.addEventListener("wheel", e => {
+      let d = e.deltaY; if (row()) { if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return; d = e.deltaX; } else if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) d = e.deltaX;
+      e.preventDefault(); if (e.deltaMode === 1) d *= 16; else if (e.deltaMode === 2) d *= list.clientHeight; push(d, false);
+    }, { passive: false });
+    let tp = null, tLast = 0, tT = 0, tVel = 0;
+    list.addEventListener("touchstart", e => { const t = e.touches[0]; tp = tLast = row() ? t.clientX : t.clientY; tVel = 0; tT = performance.now(); stop(); idx = nearestStop(); pull = 0; set(stops()[idx]); }, { passive: true });
+    list.addEventListener("touchmove", e => { if (tp === null) return; const t = e.touches[0], p = row() ? t.clientX : t.clientY, now = performance.now(), d = tLast - p; tVel = 0.7 * tVel + 0.3 * (d / Math.max(1, now - tT)); tLast = p; tT = now; if (e.cancelable) e.preventDefault(); push(d, true); }, { passive: false });
+    list.addEventListener("touchend", () => { if (tp === null) return; tp = null; if (tVel > 0.45 && idx < stops().length - 1 && pull >= 0) fallTo(idx + 1, true); else if (tVel < -0.45 && idx > 0 && pull <= 0) fallTo(idx - 1, true); else fallTo(idx, false); }, { passive: true });
+    list.addEventListener("keydown", e => { if (e.target !== list) return; const f = ["ArrowDown", "ArrowRight", "PageDown"].includes(e.key) ? 1 : ["ArrowUp", "ArrowLeft", "PageUp"].includes(e.key) ? -1 : 0; if (!f) return; e.preventDefault(); if (pull === 0 && !animating) idx = nearestStop(); fallTo(idx + f, true); });
+    addEventListener("resize", () => { stop(); pull = 0; const st = stops(); idx = Math.min(idx, st.length - 1); set(st[idx] || 0); });
+  })();
 
-  const tileTypes = ["photo", "text", "agenda", "weekly_menu", "reminders", "sensor"];
-  function renderCreateTiles() {
-    const container = $("#create-tiles"); container.replaceChildren();
-    const icons = { photo: "▧", text: "T", agenda: "▦", weekly_menu: "☷", reminders: "✓", sensor: "⌁" };
-    const titles = { photo: "Photo", text: "Text", agenda: "Agenda", weekly_menu: "Weekly menu", reminders: "Reminders", sensor: "Sensor" };
-    tileTypes.forEach(type => { const tile = button("", () => openItemEditor(null, type), "create-tile"); const glyph = document.createElement("span"); glyph.className = "tile-icon"; glyph.textContent = icons[type]; const label = document.createElement("strong"); label.textContent = titles[type]; const desc = document.createElement("small"); desc.textContent = type === "photo" ? "Dithered photo" : type === "sensor" || type === "agenda" || type === "reminders" ? "Home Assistant data" : "Design an item"; tile.append(glyph, label, desc); container.append(tile); });
-  }
-
-  function fieldsFor(type, values = {}) {
-    const spec = state.templates.find(template => template.id === type); const wrap = $("#item-fields"); wrap.replaceChildren();
-    if (!spec) return;
-    spec.fields.forEach(field => {
-      const label = document.createElement("label"); label.className = "field-label"; label.textContent = field.label;
-      let input;
-      if (field.multiline) { input = document.createElement("textarea"); input.rows = 3; }
-      else if (["size", "alignment", "typeface", "colour_scheme", "header_colour", "show", "source", "highlight_today", "alert", "show_max"].includes(field.key)) {
-        input = document.createElement("select"); const choices = { size: ["S", "M", "L", "XL"], alignment: ["left", "center", "right"], typeface: ["sans", "serif", "mono"], colour_scheme: ["black-white", "red-white", "white-black", "white-red", "black-yellow", "yellow-black"], header_colour: ["black", "red"], show: ["today", "3 days", "week"], source: ["manual", "Home Assistant todo", "Home Assistant calendar"], highlight_today: ["true", "false"], alert: ["false", "true"], show_max: ["3", "4", "5", "6", "7", "8"] }[field.key] || [safe(field.default)];
-        choices.forEach(value => { const option = document.createElement("option"); option.value = value; option.textContent = value; input.append(option); });
-      } else { input = document.createElement("input"); input.type = "text"; }
-      input.name = field.key; input.value = values[field.key] ?? field.default ?? ""; label.append(input); wrap.append(label);
-    });
-  }
-  function collectFields() { return Object.fromEntries($$("#item-fields [name]").map(input => [input.name, input.value])); }
-  function openItemEditor(item = null, type = "photo") {
-    state.edit = item; type = item?.template || (item?.type === "photo" ? "photo" : item?.type) || type;
-    const spec = state.templates.find(template => template.id === type) || state.templates.find(template => template.type === type) || state.templates[0];
-    if (!spec) return;
-    $("#item-id").value = item?.id || ""; $("#item-name").value = item?.name || ""; $("#editor-kind").textContent = item ? "EDIT ITEM" : "NEW ITEM"; $("#editor-title").textContent = item ? "Edit item" : `Create ${spec.name.toLowerCase()}`;
-    fieldsFor(spec.id, item?.config || item?.template_values || {});
-    $("#photo-field").hidden = !spec.needs_image || !!item; $("#photo-adjust").hidden = !item || item.type !== "photo"; $("#original-toggle").hidden = !item || item.type !== "photo"; $("#show-original").checked = false;
-    $("#live-options").hidden = !spec.live || state.info?.mode !== "ha_app"; $("#live-refresh").checked = !!item?.source_refresh?.enabled;
-    $("#live-interval").value = String(item?.source_refresh?.interval_minutes || 60);
-    const config = item?.config || item?.template_values || {};
-    const liveEntity = item?.source_refresh?.calendar_entity || item?.source_refresh?.todo_entity || item?.source_refresh?.sensor_entity || item?.source_refresh?.weather_entity || (spec.id === "weekly_menu" ? config.calendar_entity_id || config.todo_entity_id : "") || "";
-    $("#live-entity").value = liveEntity;
-    const domain = liveDomainFor(spec.id);
-    $("#live-entity").placeholder = `${domain}.example`;
-    $("#live-refresh").disabled = domain === "manual";
-    if ($("#live-refresh").disabled) $("#live-refresh").checked = false;
-    $("#photo-brightness").value = item?.adjust?.brightness || 0; $("#photo-contrast").value = item?.adjust?.contrast || 0;
-    $("#item-preview").src = item ? `api/designs/${item.id}/preview?t=${Date.now()}` : ""; $("#item-status").textContent = ""; $("#editor").showModal();
-    if (!item && spec.id !== "photo") previewTemplate();
-  }
-  $("#close-editor").addEventListener("click", () => $("#editor").close());
-  $("#item-photo").addEventListener("change", previewTemplate);
-  $("#item-fields").addEventListener("input", () => { clearTimeout(state.previewTimer); state.previewTimer = setTimeout(previewTemplate, 300); });
-  async function previewTemplate() {
-    const type = state.edit?.template || state.templates.find(t => t.id === $("#editor-title").textContent.replace("Create ", ""))?.id;
-    const currentType = state.edit?.template || (state.edit?.type === "photo" ? "photo" : null) || (state.templates.find(t => `Create ${t.name.toLowerCase()}` === $("#editor-title").textContent)?.id);
-    const template = currentType || state.templates.find(t => t.id === "photo")?.id;
-    if (!template || template === "photo" && !$("#item-photo").files[0]) return;
-    const body = new FormData(); body.append("values", JSON.stringify(collectFields())); if ($("#item-photo").files[0]) body.append("file", $("#item-photo").files[0]);
-    try { const response = await fetch(`api/templates/${template}/preview`, { method: "POST", body }); if (!response.ok) throw new Error((await response.json()).detail); $("#item-preview").src = URL.createObjectURL(await response.blob()); } catch (error) { $("#item-status").textContent = error.message; }
-  }
-  // Keep the selected template stable across input events.
-  let editorTemplate = "photo";
-  const originalOpen = openItemEditor;
-  openItemEditor = function(item = null, type = "photo") { editorTemplate = item?.template || (item?.type === "photo" ? "photo" : item?.type) || type; originalOpen(item, type); };
-  previewTemplate = async function() {
-    if (state.edit) return;
-    if (editorTemplate === "photo") {
-      const file = $("#item-photo").files[0]; if (!file) return;
-      const body = new FormData(); body.append("file", file);
-      try { const response = await fetch("api/render/preview", { method: "POST", body }); if (!response.ok) throw new Error((await response.json()).detail); $("#item-preview").src = URL.createObjectURL(await response.blob()); } catch (error) { $("#item-status").textContent = error.message; }
+  /* ---------- selection bar ---------- */
+  function renderSelbar() {
+    const bar = $("#selbar"), n = state.sel.size, picked = state.devices.filter(d => state.sel.has(d.id)); bar.classList.toggle("live", !!state.preview);
+    if (!state.preview) {
+      bar.innerHTML = `<span class="chip">${n} selected</span><span class="names">${esc(picked.map(d => d.name).join(", ") || "No screen")}</span><span class="grow"></span>` +
+        (n ? `<button class="btn tint" id="sel-play" type="button" aria-haspopup="menu" aria-expanded="false">${icon("play")}Play playlist${icon("chev")}</button><button class="btn text" id="sel-clear" type="button">Clear</button>` : '<span class="muted">Tap screens on the left to show something.</span>');
+      if (n) {
+        $("#sel-clear").onclick = () => { state.sel.clear(); renderAll(); };
+        const btn = $("#sel-play");
+        btn.onclick = () => {
+          if (openMenu && openMenu.anchor === btn) return closeMenu();
+          const items = state.playlists.map(pl => {
+            const on = picked.filter(d => d.assignment?.type === "playlist" && d.assignment.playlist_id === pl.id).length;
+            return { label: pl.name, icon: "play", meta: on === picked.length && on ? "playing" : plural(pl.design_ids.length, "item", "items"), run: () => playPlaylist(pl, selectedOrder()) };
+          });
+          showMenu(btn, [...items, ...(items.length ? ["-"] : []), { label: "New playlist", icon: "plus", accent: true, run: () => openPlaylist(null, { targets: selectedOrder() }) }], { title: `Play on ${plural(n, "screen", "screens")}` });
+        };
+      }
       return;
     }
-    const body = new FormData(); body.append("values", JSON.stringify(collectFields()));
-    try { const response = await fetch(`api/templates/${editorTemplate}/preview`, { method: "POST", body }); if (!response.ok) throw new Error((await response.json()).detail); $("#item-preview").src = URL.createObjectURL(await response.blob()); } catch (error) { $("#item-status").textContent = error.message; }
-  };
-  $("#show-original").addEventListener("change", () => { if (state.edit) $("#item-preview").src = `api/designs/${state.edit.id}/${$("#show-original").checked ? "original" : "preview"}?t=${Date.now()}`; });
-  ["#photo-brightness", "#photo-contrast"].forEach(selector => $(selector).addEventListener("input", () => { if (state.edit) api(`designs/${state.edit.id}`, json("PUT", { adjust: { brightness: Number($("#photo-brightness").value), contrast: Number($("#photo-contrast").value) } })).then(() => { $("#item-preview").src = `api/designs/${state.edit.id}/preview?t=${Date.now()}`; }).catch(error => toast(error.message)); }));
-  $("#item-form").addEventListener("submit", async event => {
-    event.preventDefault(); const name = $("#item-name").value.trim(); $("#item-status").textContent = "Saving…";
+    const split = state.preview.split && n > 1;
+    bar.innerHTML = `<span class="chip accent">Preview</span><span class="names"><b>${esc(state.preview.item.name)}</b> on ${plural(n, "screen", "screens")}${split ? ", split" : ""}</span><span class="grow"></span>
+      <button class="btn text" id="cancel-preview" type="button">Cancel</button><button class="btn pri" id="apply-preview" type="button">Put on ${n === 1 ? "screen" : "screens"}</button>`;
+    $("#cancel-preview").onclick = () => { state.preview = null; renderAll(); };
+    $("#apply-preview").onclick = applyPreview;
+  }
+  async function applyPreview() {
+    const targets = selectedOrder(), p = state.preview; if (!p || !targets.length) return;
+    const assignment = { type: "item", item_id: p.item.id }; if (p.split && targets.length > 1) assignment.slice = { count: targets.length };
     try {
-      let saved;
-      if (state.edit) saved = await api(`designs/${state.edit.id}`, json("PUT", { name, config: collectFields(), adjust: { brightness: Number($("#photo-brightness").value), contrast: Number($("#photo-contrast").value) }, source_refresh: liveRefreshConfig() }));
-      else if (editorTemplate === "photo") { const body = new FormData(); body.append("name", name); body.append("file", $("#item-photo").files[0]); saved = await api("designs", { method: "POST", body }); }
-      else { const body = new FormData(); body.append("name", name); body.append("template_id", editorTemplate); body.append("values", JSON.stringify(collectFields())); body.append("source_refresh", JSON.stringify(liveRefreshConfig())); saved = await api("designs/template", { method: "POST", body }); }
-      state.designs = await api("designs"); state.selectedContent = saved; renderItems(); populateRuleForm(); updateSelection(); $("#editor").close(); toast("Item saved to your library.");
-    } catch (error) { $("#item-status").textContent = error.message; }
+      await api("devices/assign", json("POST", { device_ids: targets, assignment }));
+      state.preview = null; await refresh("devices", "playlists");
+      toast(`${p.item.name} is on ${plural(targets.length, "screen", "screens")}${assignment.slice ? ", split" : ""}.`);
+    } catch (error) { toast(error.message); }
+  }
+  async function playPlaylist(pl, targets) {
+    if (!pl.design_ids.length) return toast(`${pl.name} is empty.`);
+    try { await api("devices/assign", json("POST", { device_ids: targets, assignment: { type: "playlist", playlist_id: pl.id } })); if (!pl.enabled) await api(`playlists/${pl.id}`, json("PUT", { ...pl, enabled: true })); state.preview = null; await refresh("devices", "playlists"); toast(`${pl.name} plays on ${plural(targets.length, "screen", "screens")}.`); }
+    catch (error) { toast(error.message); }
+  }
+
+  /* ---------- create ---------- */
+  function renderTiles() {
+    const box = $("#create-tiles"); box.replaceChildren();
+    TILE_TYPES.filter(t => state.templates.some(s => s.id === t)).forEach(t => {
+      const info = typeInfo(t), b = document.createElement("button"); b.type = "button"; b.className = "tile";
+      b.innerHTML = `<span class="ic">${icon(info.icon)}</span>${esc(info.label)}<small>${esc(info.sub || "")}</small>`; b.onclick = () => openItemEditor(null, t); box.append(b);
+    });
+  }
+  const drop = $("#drop");
+  ["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
+  ["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
+  drop.addEventListener("drop", e => { const f = e.dataTransfer?.files?.[0]; if (f) uploadPhoto(f); });
+  $("#quick-upload").addEventListener("change", e => { const f = e.target.files[0]; if (f) uploadPhoto(f); e.target.value = ""; });
+  async function uploadPhoto(file) {
+    if (!file.type.startsWith("image/")) return toast("Choose an image file.");
+    try {
+      const body = new FormData(); body.append("name", file.name.replace(/\.[^.]+$/, "").slice(0, 80) || "Photo"); body.append("file", file);
+      const item = await api("designs", { method: "POST", body }); state.designs = await api("designs");
+      if (state.sel.size) state.preview = { item, split: false };
+      renderAll(); toast(state.sel.size ? "Photo added. Check the preview, then put it on the screens." : "Photo added to your library.");
+    } catch (error) { toast(error.message); }
+  }
+
+  /* ---------- library ---------- */
+  function renderFilters() {
+    const box = $("#filters"), counts = {};
+    state.designs.forEach(d => { const t = typeOf(d); counts[t] = (counts[t] || 0) + 1; });
+    const order = Object.keys(TYPES).filter(t => counts[t]).concat(Object.keys(counts).filter(t => !TYPES[t]));
+    const opts = [{ id: "all", label: "All", n: state.designs.length }, ...order.map(t => ({ id: t, label: typeInfo(t).plural, n: counts[t], ic: typeInfo(t).icon }))];
+    if (!opts.some(o => o.id === state.filter)) state.filter = "all";
+    box.hidden = state.designs.length === 0;
+    box.innerHTML = opts.map(o => `<button type="button" class="fchip${o.id === state.filter ? " on" : ""}" data-f="${esc(o.id)}" aria-pressed="${o.id === state.filter}">${o.id === state.filter ? icon("check") : o.ic ? icon(o.ic) : ""}${esc(o.label)} <span class="n">${o.n}</span></button>`).join("");
+    $$(".fchip", box).forEach(b => b.onclick = () => { state.filter = b.dataset.f; renderGallery(); });
+  }
+  function renderGallery() {
+    renderFilters();
+    const g = $("#library-items"), q = $("#search").value.trim().toLowerCase(); g.replaceChildren();
+    const shown = state.designs.filter(it => (!q || it.name.toLowerCase().includes(q)) && (state.filter === "all" || typeOf(it) === state.filter));
+    if (!shown.length) { g.innerHTML = `<div class="card empty-card">${q ? `Nothing found for “${esc(q)}”.` : "Your library is empty. Upload a photo or create something above."}</div>`; return; }
+    shown.forEach(it => {
+      const info = typeInfo(typeOf(it)), photo = isPhoto(it), orig = photo && state.showOriginal.has(it.id);
+      const inLists = state.playlists.filter(pl => pl.design_ids.includes(it.id));
+      const fixed = state.devices.filter(d => d.assignment?.type === "item" && d.assignment.item_id === it.id && !d.assignment.rule_id).length;
+      const usedRules = state.rules.filter(r => r.design_id === it.id).length;
+      const live = it.source_refresh?.enabled;
+      const c = document.createElement("article"); c.className = "card item" + (state.preview?.item.id === it.id ? " previewing" : "");
+      c.innerHTML = `<div class="thumb"><img loading="lazy" alt="" class="${orig ? "orig" : ""}" src="api/designs/${enc(it.id)}/${orig ? "original" : "preview"}?v=${enc(it.updated_at || "")}">${photo ? `${orig ? '<span class="mode-flag">Original</span>' : ""}<button type="button" class="ov${orig ? " on" : ""}" title="${orig ? "Show panel version" : "Show original"}" aria-label="${orig ? "Show panel version" : "Show original"}">${icon("eye")}</button>` : ""}</div>
+        <div class="i-head"><h3>${esc(it.name)}</h3>${fixed ? `<span class="chip accent">On ${fixed}</span>` : ""}</div>
+        <div class="i-chips"><span class="chip">${icon(info.icon)}${esc(info.label)}</span>${live ? `<span class="chip ok">${icon("refresh")}Live · ${esc(intervalLabel((it.source_refresh.interval_minutes || 60) * 60))}</span>` : ""}${usedRules ? `<span class="chip bad">${icon("bell")}In ${plural(usedRules, "rule", "rules")}</span>` : ""}</div>
+        <div></div>
+        <div class="i-lists">${inLists.length ? inLists.map(pl => `<span class="chip accent">${esc(pl.name)}</span>`).join("") : '<span class="none">In no playlist</span>'}
+          <button type="button" class="btn add a-lists" aria-haspopup="menu" aria-expanded="false">${icon("plus")}Playlist</button></div>
+        <div class="i-foot"><button type="button" class="btn tint a-show">${icon("show")}Show</button>${photo ? `<button type="button" class="btn a-split">${icon("split")}Split</button>` : ""}
+          <button type="button" class="btn icon a-edit" title="Edit" aria-label="Edit ${esc(it.name)}">${icon("edit")}</button><button type="button" class="btn icon a-del" title="Delete" aria-label="Delete ${esc(it.name)}">${icon("trash")}</button></div>`;
+      const ov = c.querySelector(".ov"); if (ov) ov.onclick = () => { if (orig) state.showOriginal.delete(it.id); else state.showOriginal.add(it.id); renderGallery(); };
+      const lb = c.querySelector(".a-lists");
+      lb.onclick = () => {
+        if (openMenu && openMenu.anchor === lb) return closeMenu();
+        const changes = new Map();
+        showMenu(lb, [...state.playlists.map(pl => ({ label: pl.name, check: pl.design_ids.includes(it.id), meta: String(pl.design_ids.length), run: v => changes.set(pl.id, v) })), ...(state.playlists.length ? ["-"] : []),
+          { label: "New playlist with this item", icon: "plus", accent: true, run: () => openPlaylist(null, { items: [it.id], targets: selectedOrder() }) }],
+          { title: "In playlists", onClose: () => { if (changes.size) savePlaylistMembership(it, changes); } });
+      };
+      c.querySelector(".a-show").onclick = () => { if (!state.sel.size) return toast("Tap a screen on the left first."); state.preview = { item: it, split: false }; renderAll(); };
+      const sp = c.querySelector(".a-split"); if (sp) sp.onclick = () => { if (state.sel.size < 2 || state.sel.size > 4) return toast("Tap two to four screens on the left to split a photo."); state.preview = { item: it, split: true }; renderAll(); };
+      c.querySelector(".a-edit").onclick = () => openItemEditor(it);
+      c.querySelector(".a-del").onclick = () => deleteItem(it);
+      g.append(c);
+    });
+  }
+  async function savePlaylistMembership(item, changes) {
+    try {
+      for (const [id, on] of changes) {
+        const pl = playlistById(id); if (!pl) continue;
+        const ids = on ? [...new Set([...pl.design_ids, item.id])] : pl.design_ids.filter(x => x !== item.id);
+        if (!ids.length) { toast(`${pl.name} needs at least one item. Delete the playlist instead.`); continue; }
+        await api(`playlists/${id}`, json("PUT", { ...pl, design_ids: ids }));
+      }
+      await refresh("playlists");
+    } catch (error) { toast(error.message); await refresh("playlists"); }
+  }
+  async function deleteItem(item) {
+    if (!confirm(`Delete “${item.name}” from your library?`)) return;
+    try { await api(`designs/${item.id}`, { method: "DELETE" }); if (state.preview?.item.id === item.id) state.preview = null; await refresh("designs", "playlists", "rules", "devices"); toast("Item deleted."); }
+    catch (error) { toast(error.message); }
+  }
+
+  /* ---------- playlists ---------- */
+  function renderPlaylists() {
+    const box = $("#library-playlists"), q = $("#search").value.trim().toLowerCase(); box.replaceChildren();
+    state.playlists.filter(pl => !q || pl.name.toLowerCase().includes(q)).forEach(pl => {
+      const screens = state.devices.filter(d => (pl.target_device_ids || []).includes(d.id));
+      const c = document.createElement("article"); c.className = "card pl" + (pl.enabled ? "" : " off");
+      c.innerHTML = `<div class="pl-head"><h3>${esc(pl.name)}</h3><span class="chip ${pl.enabled ? "ok" : ""}">${icon(pl.enabled ? "play" : "pause")}${pl.enabled ? "Playing" : "Paused"}</span></div>
+        <div class="pl-meta"><span>${plural(pl.design_ids.length, "item", "items")}</span><span>·</span><span>Changes ${esc(intervalLabel(pl.interval_seconds))}</span><span>·</span><span>${screens.length ? esc(screens.map(d => d.name).join(", ")) : "No screens"}</span>${pl.quiet_start && pl.quiet_end ? `<span>·</span><span>Quiet ${esc(pl.quiet_start)}–${esc(pl.quiet_end)}</span>` : ""}</div>
+        <div class="strip"></div>
+        <div class="pl-foot"><button type="button" class="btn tint a-play">${icon("play")}Play on selected</button><button type="button" class="btn a-pause">${icon(pl.enabled ? "pause" : "play")}${pl.enabled ? "Pause" : "Resume"}</button><span class="grow"></span><button type="button" class="btn text a-edit">Edit</button><button type="button" class="btn warn a-del">Delete</button></div>`;
+      const strip = c.querySelector(".strip");
+      pl.design_ids.forEach((id, i) => { const d = designById(id); if (!d) return; const s = document.createElement("div"); s.className = "st"; s.innerHTML = `<img alt="" loading="lazy" src="api/designs/${enc(id)}/preview?v=${enc(d.updated_at || "")}"><span class="ord">${i + 1}</span><span class="n">${esc(d.name)}</span>`; strip.append(s); });
+      if (!strip.children.length) strip.outerHTML = '<p class="pl-empty">This playlist is empty.</p>';
+      c.querySelector(".a-play").onclick = () => { if (!state.sel.size) return toast("Tap screens on the left first."); playPlaylist(pl, selectedOrder()); };
+      c.querySelector(".a-pause").onclick = async () => { try { await api(`playlists/${pl.id}`, json("PUT", { ...pl, enabled: !pl.enabled })); await refresh("playlists"); } catch (error) { toast(error.message); } };
+      c.querySelector(".a-edit").onclick = () => openPlaylist(pl);
+      c.querySelector(".a-del").onclick = async () => { if (!confirm(`Delete playlist “${pl.name}”?`)) return; try { await api(`playlists/${pl.id}`, { method: "DELETE" }); await refresh("playlists", "devices"); } catch (error) { toast(error.message); } };
+      box.append(c);
+    });
+    const add = document.createElement("button"); add.type = "button"; add.className = "new-pl"; add.innerHTML = icon("plus") + "New playlist"; add.onclick = () => openPlaylist(null, { targets: selectedOrder() }); box.append(add);
+  }
+  function screenToggles(container, checkedIds, name, type = "checkbox") {
+    container.replaceChildren();
+    state.devices.forEach(d => {
+      const hs = HOUSINGS[d.case_color] || HOUSINGS.black, label = document.createElement("label"); label.className = "tg"; label.style.setProperty("--h", hs.h);
+      label.innerHTML = `<input type="${type}" name="${name}" value="${esc(d.id)}"${checkedIds.includes(d.id) ? " checked" : ""}><i></i>${esc(d.name)}`; container.append(label);
+    });
+  }
+  function openPlaylist(pl = null, preset = {}) {
+    $("#playlist-id").value = pl?.id || ""; $("#playlist-name").value = pl?.name || `Playlist ${state.playlists.length + 1}`; $("#playlist-interval").value = String(pl?.interval_seconds || 3600);
+    if (![...$("#playlist-interval").options].some(o => o.selected)) $("#playlist-interval").value = "3600";
+    $("#playlist-quiet-start").value = pl?.quiet_start || ""; $("#playlist-quiet-end").value = pl?.quiet_end || ""; $("#playlist-title").textContent = pl ? "Edit playlist" : "New playlist";
+    const chosen = pl?.design_ids || preset.items || [];
+    const ordered = [...chosen.map(designById).filter(Boolean), ...state.designs.filter(d => !chosen.includes(d.id))];
+    const box = $("#playlist-items"); box.replaceChildren();
+    if (!ordered.length) box.innerHTML = '<p class="hint">Your library is empty. Add items first.</p>';
+    ordered.forEach(item => {
+      const row = document.createElement("label"); row.className = "choice";
+      row.innerHTML = `<input type="checkbox" value="${esc(item.id)}"${chosen.includes(item.id) ? " checked" : ""}><img alt="" loading="lazy" src="api/designs/${enc(item.id)}/preview"><span class="t">${esc(item.name)}</span><span class="mv"><button type="button" class="btn icon" aria-label="Move ${esc(item.name)} up">↑</button><button type="button" class="btn icon" aria-label="Move ${esc(item.name)} down">↓</button></span>`;
+      const [up, down] = $$(".mv button", row);
+      up.onclick = e => { e.preventDefault(); const prev = row.previousElementSibling; if (prev) box.insertBefore(row, prev); };
+      down.onclick = e => { e.preventDefault(); const next = row.nextElementSibling; if (next) box.insertBefore(next, row); };
+      box.append(row);
+    });
+    screenToggles($("#playlist-targets"), pl?.target_device_ids || preset.targets || [], "pl-target");
+    $("#playlist-status").textContent = ""; $("#playlist-dialog").showModal();
+  }
+  $$(".close-playlist").forEach(el => el.addEventListener("click", () => $("#playlist-dialog").close()));
+  $("#playlist-form").addEventListener("submit", async e => {
+    e.preventDefault(); const id = $("#playlist-id").value, existing = id ? playlistById(id) : null;
+    const body = { name: $("#playlist-name").value.trim(), interval_seconds: Number($("#playlist-interval").value), design_ids: $$("#playlist-items input:checked").map(i => i.value), target_device_ids: $$("#playlist-targets input:checked").map(i => i.value), quiet_start: $("#playlist-quiet-start").value || null, quiet_end: $("#playlist-quiet-end").value || null, enabled: existing ? existing.enabled : true };
+    try { await api(`playlists${id ? `/${id}` : ""}`, json(id ? "PUT" : "POST", body)); await refresh("playlists", "devices"); $("#playlist-dialog").close(); setView("playlists"); toast("Playlist saved."); }
+    catch (error) { $("#playlist-status").textContent = error.message; }
   });
+
+  /* ---------- item editor ---------- */
+  const CHOICES = { size: ["S", "M", "L", "XL"], alignment: ["left", "center", "right"], typeface: ["sans", "serif", "mono"], colour_scheme: ["black-white", "red-white", "white-black", "white-red", "black-yellow", "yellow-black"], header_colour: ["black", "red"], show: ["today", "3 days", "week"], source: ["manual", "Home Assistant todo", "Home Assistant calendar"], highlight_today: ["true", "false"], alert: ["false", "true"], show_max: ["3", "4", "5", "6", "7", "8"] };
+  function fieldsFor(templateId, values = {}) {
+    const spec = state.templates.find(t => t.id === templateId), wrap = $("#item-fields"); wrap.replaceChildren(); if (!spec) return;
+    spec.fields.forEach(field => {
+      const label = document.createElement("label"); label.className = "fld"; const title = document.createElement("span"); title.className = "lbl"; title.textContent = field.label; label.append(title);
+      let input;
+      if (field.multiline) { input = document.createElement("textarea"); input.rows = 3; label.classList.add("wide"); }
+      else if (CHOICES[field.key]) { input = document.createElement("select"); CHOICES[field.key].forEach(v => { const o = document.createElement("option"); o.value = v; o.textContent = v; input.append(o); }); }
+      else { input = document.createElement("input"); input.type = "text"; }
+      input.className = "in"; input.name = field.key; input.value = values[field.key] ?? field.default ?? ""; label.append(input); wrap.append(label);
+    });
+  }
+  const collectFields = () => Object.fromEntries($$("#item-fields [name]").map(i => [i.name, i.value]));
   function liveDomainFor(type) {
     if (type === "agenda" || type === "weather_calendar") return "calendar";
-    if (type === "weekly_menu") return collectFields().source === "Home Assistant calendar" ? "calendar" : collectFields().source === "Home Assistant todo" ? "todo" : "manual";
+    if (type === "weekly_menu") { const s = collectFields().source; return s === "Home Assistant calendar" ? "calendar" : s === "Home Assistant todo" ? "todo" : "manual"; }
     if (type === "reminders") return "todo";
     return "sensor";
   }
-  $("#item-fields").addEventListener("change", event => {
-    if (editorTemplate !== "weekly_menu" || event.target.name !== "source") return;
-    const domain = liveDomainFor(editorTemplate); $("#live-entity").placeholder = domain === "manual" ? "Manual entry" : `${domain}.example`;
-    $("#live-refresh").disabled = domain === "manual";
-    if (domain === "manual") $("#live-refresh").checked = false;
-    else { const key = domain === "calendar" ? "calendar_entity_id" : "todo_entity_id"; $("#live-entity").value = $(`#item-fields [name="${key}"]`)?.value || ""; }
+  function syncLiveDomain() {
+    const domain = liveDomainFor(state.editorTemplate); $("#live-entity").placeholder = domain === "manual" ? "Manual entry" : `${domain}.example`;
+    $("#live-refresh").disabled = domain === "manual"; if (domain === "manual") $("#live-refresh").checked = false;
+  }
+  function openItemEditor(item = null, type = "photo") {
+    state.edit = item; state.editorTemplate = item ? (item.template || (item.type === "photo" ? "photo" : item.type)) : type;
+    const spec = state.templates.find(t => t.id === state.editorTemplate) || state.templates.find(t => t.type === state.editorTemplate);
+    if (!spec) return toast("This item type is not available.");
+    state.editorTemplate = spec.id;
+    $("#item-id").value = item?.id || ""; $("#item-name").value = item?.name || ""; $("#editor-kind").textContent = item ? "EDIT ITEM" : "NEW ITEM";
+    $("#editor-title").textContent = item ? item.name : `New ${spec.name.toLowerCase()}`;
+    const config = item?.config || item?.template_values || {};
+    fieldsFor(spec.id, config);
+    const photo = spec.id === "photo";
+    $("#photo-field").hidden = !spec.needs_image || !!item; $("#item-photo").value = "";
+    $("#photo-adjust").hidden = !item || !photo; $("#original-toggle").hidden = !item || !photo; $("#show-original").checked = false;
+    $("#live-options").hidden = !spec.live || state.info?.mode !== "ha_app"; $("#live-refresh").checked = !!item?.source_refresh?.enabled;
+    $("#live-interval").value = String(item?.source_refresh?.interval_minutes || 60);
+    const sr = item?.source_refresh || {};
+    $("#live-entity").value = sr.calendar_entity || sr.todo_entity || sr.sensor_entity || sr.weather_entity || (spec.id === "weekly_menu" ? config.calendar_entity_id || config.todo_entity_id || "" : "");
+    syncLiveDomain();
+    $("#photo-brightness").value = item?.adjust?.brightness || 0; $("#photo-contrast").value = item?.adjust?.contrast || 0;
+    const img = $("#item-preview"); if (item) img.src = `api/designs/${enc(item.id)}/preview?t=${Date.now()}`; else img.removeAttribute("src");
+    $("#item-status").textContent = ""; $("#editor").showModal();
+    if (!item && !photo) previewTemplate();
+  }
+  async function previewTemplate() {
+    if (state.edit) return;
+    const body = new FormData(); let path;
+    if (state.editorTemplate === "photo") { const f = $("#item-photo").files[0]; if (!f) return; body.append("file", f); path = "api/render/preview"; }
+    else { body.append("values", JSON.stringify(collectFields())); const f = $("#item-photo").files[0]; if (f) body.append("file", f); path = `api/templates/${state.editorTemplate}/preview`; }
+    try { const r = await fetch(path, { method: "POST", body }); if (!r.ok) throw new Error((await r.json()).detail); $("#item-preview").src = URL.createObjectURL(await r.blob()); $("#item-status").textContent = ""; }
+    catch (error) { $("#item-status").textContent = error.message; }
+  }
+  const closeEditor = () => $("#editor").close();
+  $("#close-editor").addEventListener("click", closeEditor); $("#cancel-editor").addEventListener("click", closeEditor);
+  $("#item-photo").addEventListener("change", () => { const f = $("#item-photo").files[0]; if (f && !$("#item-name").value) $("#item-name").value = f.name.replace(/\.[^.]+$/, "").slice(0, 80); previewTemplate(); });
+  $("#item-fields").addEventListener("input", () => { clearTimeout(state.previewTimer); state.previewTimer = setTimeout(previewTemplate, 300); });
+  $("#item-fields").addEventListener("change", e => {
+    if (state.editorTemplate !== "weekly_menu" || e.target.name !== "source") return; syncLiveDomain();
+    const domain = liveDomainFor("weekly_menu"); if (domain !== "manual") $("#live-entity").value = $(`#item-fields [name="${domain === "calendar" ? "calendar_entity_id" : "todo_entity_id"}"]`)?.value || "";
   });
+  $("#show-original").addEventListener("change", () => { if (state.edit) $("#item-preview").src = `api/designs/${enc(state.edit.id)}/${$("#show-original").checked ? "original" : "preview"}?t=${Date.now()}`; });
+  let adjustTimer = null;
+  ["#photo-brightness", "#photo-contrast"].forEach(s => $(s).addEventListener("input", () => {
+    if (!state.edit) return; clearTimeout(adjustTimer);
+    adjustTimer = setTimeout(() => api(`designs/${state.edit.id}`, json("PUT", { adjust: { brightness: Number($("#photo-brightness").value), contrast: Number($("#photo-contrast").value) } }))
+      .then(() => { $("#show-original").checked = false; $("#item-preview").src = `api/designs/${enc(state.edit.id)}/preview?t=${Date.now()}`; }).catch(error => toast(error.message)), 200);
+  }));
   function liveRefreshConfig() {
     if (!$("#live-refresh").checked) return { enabled: false };
-    const entity = $("#live-entity").value.trim(); const domain = liveDomainFor(editorTemplate);
-    if (domain === "manual") return { enabled: false };
-    return { enabled: true, interval_minutes: Number($("#live-interval").value), [`${domain}_entity`]: entity };
+    const domain = liveDomainFor(state.editorTemplate); if (domain === "manual") return { enabled: false };
+    return { enabled: true, interval_minutes: Number($("#live-interval").value), [`${domain}_entity`]: $("#live-entity").value.trim() };
+  }
+  $("#item-form").addEventListener("submit", async e => {
+    e.preventDefault(); const name = $("#item-name").value.trim(); $("#item-status").textContent = "Saving…";
+    try {
+      let saved;
+      if (state.edit) {
+        const body = { name, config: collectFields(), source_refresh: liveRefreshConfig() };
+        if (isPhoto(state.edit)) body.adjust = { brightness: Number($("#photo-brightness").value), contrast: Number($("#photo-contrast").value) };
+        saved = await api(`designs/${state.edit.id}`, json("PUT", body));
+      } else if (state.editorTemplate === "photo") {
+        const f = $("#item-photo").files[0]; if (!f) throw new Error("Choose a photo first");
+        const body = new FormData(); body.append("name", name); body.append("file", f); saved = await api("designs", { method: "POST", body });
+      } else {
+        const body = new FormData(); body.append("name", name); body.append("template_id", state.editorTemplate); body.append("values", JSON.stringify(collectFields())); body.append("source_refresh", JSON.stringify(liveRefreshConfig()));
+        const f = $("#item-photo").files[0]; if (f) body.append("file", f);
+        saved = await api("designs/template", { method: "POST", body });
+      }
+      closeEditor(); await refresh("designs", "devices");
+      if (!state.edit && state.sel.size && saved?.id) { state.preview = { item: designById(saved.id) || saved, split: false }; renderAll(); }
+      toast(state.edit ? "Item saved." : "Item added to your library.");
+    } catch (error) { $("#item-status").textContent = error.message; }
+  });
+
+  /* ---------- rules ---------- */
+  function populateRuleForm(rule = null) {
+    const select = $("#rule-item"); select.replaceChildren();
+    state.designs.forEach(item => { const o = document.createElement("option"); o.value = item.id; o.textContent = item.name; select.append(o); });
+    screenToggles($("#rule-targets"), rule ? rule.target_device_ids || [] : selectedOrder().length ? selectedOrder() : state.devices.slice(0, 1).map(d => d.id), "rule-target");
+    renderTriggerFields();
+  }
+  function renderTriggerFields() {
+    const trigger = $("#rule-trigger-type").value, fields = $("#rule-trigger-fields"); fields.replaceChildren();
+    const until = $("#rule-duration").querySelector('option[value="until_change"]'); until.disabled = trigger === "time"; if (trigger === "time" && $("#rule-duration").value === "until_change") $("#rule-duration").value = "600";
+    const field = (label, id, attrs) => { const l = document.createElement("label"); l.className = "fld"; l.innerHTML = `<span class="lbl">${label}</span>`; const i = document.createElement("input"); i.className = "in"; i.id = id; i.required = true; Object.assign(i, attrs); l.append(i); fields.append(l); };
+    if (trigger === "time") field("Time", "rule-at", { type: "time" });
+    else { field("Home Assistant entity", "rule-entity", { placeholder: "binary_sensor.front_door" }); field("When state becomes", "rule-to-state", { placeholder: "on" }); }
+  }
+  $("#rule-trigger-type").addEventListener("change", renderTriggerFields);
+  function openRule(rule = null) {
+    if (!state.designs.length) return toast("Add an item to your library first.");
+    $("#rule-id").value = rule?.id || ""; $("#rule-name").value = rule?.name || ""; $("#rule-trigger-type").value = rule?.trigger?.type || "state";
+    $("#rule-duration").value = String(rule?.duration || 600); $("#rule-quiet-start").value = rule?.quiet_start || ""; $("#rule-quiet-end").value = rule?.quiet_end || "";
+    $("#rule-editor-title").textContent = rule ? "Edit rule" : "New rule"; populateRuleForm(rule);
+    if (rule?.trigger?.type === "time") $("#rule-at").value = rule.trigger.at; else if (rule) { $("#rule-entity").value = rule.trigger.entity_id; $("#rule-to-state").value = rule.trigger.to_state; }
+    if (rule) $("#rule-item").value = rule.design_id;
+    $("#rule-save-status").textContent = ""; $("#rule-editor").hidden = false; $("#new-rule").hidden = true; $("#rule-editor").scrollIntoView({ block: "start", behavior: "smooth" }); $("#rule-name").focus();
+  }
+  const closeRule = () => { $("#rule-editor").hidden = true; $("#new-rule").hidden = $("#page-rules").hidden; };
+  $("#new-rule").addEventListener("click", () => openRule()); $$(".close-rule").forEach(el => el.addEventListener("click", closeRule));
+  $("#rule-form").addEventListener("submit", async e => {
+    e.preventDefault(); const type = $("#rule-trigger-type").value;
+    const trigger = type === "time" ? { type, at: $("#rule-at").value } : { type, entity_id: $("#rule-entity").value.trim(), to_state: $("#rule-to-state").value.trim() };
+    const id = $("#rule-id").value, existing = id ? state.rules.find(r => r.id === id) : null;
+    const body = { name: $("#rule-name").value.trim(), design_id: $("#rule-item").value, trigger, target_device_ids: $$("#rule-targets input:checked").map(i => i.value), duration: $("#rule-duration").value === "until_change" ? "until_change" : Number($("#rule-duration").value), quiet_start: $("#rule-quiet-start").value || null, quiet_end: $("#rule-quiet-end").value || null, enabled: existing ? existing.enabled !== false : true };
+    try { await api(`rules${id ? `/${id}` : ""}`, json(id ? "PUT" : "POST", body)); await refresh("rules"); closeRule(); toast("Rule saved."); }
+    catch (error) { $("#rule-save-status").textContent = error.message; }
+  });
+  const durationLabel = d => d === "until_change" ? "Until the state changes" : d >= 60 ? plural(Math.round(d / 60), "minute", "minutes") : plural(d, "second", "seconds");
+  function renderRules() {
+    const list = $("#rule-list"); list.replaceChildren(); $("#rule-count").textContent = state.rules.length ? String(state.rules.length) : "";
+    if (!state.rules.length) { list.innerHTML = '<div class="card empty-card">No rules yet. Add one to show an item when a time or Home Assistant state matches.</div>'; return; }
+    state.rules.forEach(rule => {
+      const item = designById(rule.design_id), on = rule.enabled !== false, time = rule.trigger.type === "time";
+      const screens = state.devices.filter(d => (rule.target_device_ids || []).includes(d.id));
+      const c = document.createElement("article"); c.className = "card rule" + (on ? "" : " off");
+      c.innerHTML = `<div class="r-head"><span class="r-ic">${icon(time ? "cal" : "bell")}</span><div class="grow"><h3>${esc(rule.name)}</h3><div class="r-sub">${time ? `Every day at ${esc(rule.trigger.at)}` : `When <code>${esc(rule.trigger.entity_id)}</code> becomes “${esc(rule.trigger.to_state)}”`}</div></div><input type="checkbox" class="sw" aria-label="Rule active"${on ? " checked" : ""}></div>
+        <div class="r-body">${item ? `<img alt="" loading="lazy" src="api/designs/${enc(item.id)}/preview?v=${enc(item.updated_at || "")}">` : "<div></div>"}<dl>
+          <dt>Shows</dt><dd>${esc(item?.name || "Missing item")}</dd>
+          <dt>On</dt><dd>${screens.length ? screens.map(d => `<span class="sdot" style="--h:${(HOUSINGS[d.case_color] || HOUSINGS.black).h}"><i></i>${esc(d.name)}</span>`).join("") : '<span class="muted">No screens</span>'}</dd>
+          <dt>For</dt><dd>${esc(durationLabel(rule.duration))}</dd>
+          ${rule.quiet_start && rule.quiet_end ? `<dt>Quiet</dt><dd>${esc(rule.quiet_start)}–${esc(rule.quiet_end)}</dd>` : ""}</dl></div>
+        <div class="r-foot"><button type="button" class="btn tint a-test">${icon("show")}Test now</button><span class="grow"></span><button type="button" class="btn text a-edit">Edit</button><button type="button" class="btn warn a-del">Delete</button></div>`;
+      c.querySelector(".sw").onchange = async e => { try { await api(`rules/${rule.id}`, json("PUT", { ...rule, enabled: e.target.checked })); await refresh("rules"); } catch (error) { toast(error.message); e.target.checked = !e.target.checked; } };
+      c.querySelector(".a-test").onclick = async () => { try { await api(`rules/${rule.id}/test`, { method: "POST" }); await refresh("devices"); toast(`Rule tested on ${plural(screens.length, "screen", "screens")}.`); } catch (error) { toast(error.message); } };
+      c.querySelector(".a-edit").onclick = () => openRule(rule);
+      c.querySelector(".a-del").onclick = async () => { if (!confirm(`Delete rule “${rule.name}”?`)) return; try { await api(`rules/${rule.id}`, { method: "DELETE" }); await refresh("rules"); } catch (error) { toast(error.message); } };
+      list.append(c);
+    });
   }
 
-  $("#browse-upload").addEventListener("click", () => $("#quick-upload").click());
-  $("#quick-upload").addEventListener("change", async event => { const file = event.target.files[0]; if (!file) return; try { const body = new FormData(); body.append("name", file.name.replace(/\.[^.]+$/, "")); body.append("file", file); const item = await api("designs", { method: "POST", body }); state.designs = await api("designs"); state.selectedContent = item; renderItems(); updateSelection(); toast("Photo added to your library. Select screens and put it on display when ready."); } catch (error) { toast(error.message); } event.target.value = ""; });
-  $("#put-on-screens").addEventListener("click", async () => { const targets = selectedDeviceOrder(); if (!targets.length || !state.selectedContent) return; const assignment = state.selectedContent.kind === "playlist" ? { type: "playlist", playlist_id: state.selectedContent.id } : { type: "item", item_id: state.selectedContent.id }; if (state.previewSplit && assignment.type === "item") assignment.slice = { count: targets.length }; const body = { device_ids: targets, assignment }; try { await api("devices/assign", json("POST", body)); state.devices = await api("devices"); state.playlists = await api("playlists"); renderScreens(); renderPlaylists(); toast(state.previewSplit ? `Photo split across ${targets.length} screens.` : "Content assigned to selected screens."); state.previewSplit = false; $("#split-photo").checked = false; updateSelection(); } catch (error) { toast(error.message); } });
-
-  function renderPlaylists() {
-    const box = $("#library-playlists"); box.replaceChildren();
-    if (!state.playlists.length) { const empty = document.createElement("p"); empty.className = "empty-state"; empty.textContent = "No playlists yet. Create one to rotate items on selected screens."; box.append(empty); return; }
-    state.playlists.forEach(playlist => { const card = document.createElement("article"); card.className = "playlist-card"; const copy = document.createElement("div"); const name = document.createElement("strong"); name.textContent = playlist.name; const summary = document.createElement("p"); summary.className = "muted"; summary.textContent = `${playlist.design_ids.length} items · changes every ${Math.round(playlist.interval_seconds / 60)} min · ${(playlist.target_device_ids || []).length} screens${playlist.enabled ? "" : " · Paused"}`; copy.append(name, summary); const select = button(state.selectedContent?.kind === "playlist" && state.selectedContent.id === playlist.id ? "Selected" : "Select", () => { state.selectedContent = { ...playlist, kind: "playlist" }; renderPlaylists(); updateSelection(); }, "small-button"); const edit = button("Edit", () => openPlaylist(playlist), "text-button"); const pause = button(playlist.enabled ? "Pause" : "Resume", async () => { try { await api(`playlists/${playlist.id}`, json("PUT", { ...playlist, enabled: !playlist.enabled })); state.playlists = await api("playlists"); renderPlaylists(); } catch (error) { toast(error.message); } }, "text-button"); const del = button("Delete", () => deletePlaylist(playlist), "text-button"); const actions = document.createElement("div"); actions.append(select, edit, pause, del); card.append(copy, actions); box.append(card); });
+  /* ---------- screens dialog, theme, settings ---------- */
+  function openScreenDialog() {
+    $("#screen-name").value = ""; $("#screen-status").textContent = "";
+    const box = $("#screen-colors"); box.replaceChildren();
+    Object.entries(HOUSINGS).forEach(([id, hs], i) => { const l = document.createElement("label"); l.className = "tg"; l.style.setProperty("--h", hs.h); l.innerHTML = `<input type="radio" name="case" value="${id}"${i === 0 ? " checked" : ""}><i></i>${hs.name}`; box.append(l); });
+    $("#screen-dialog").showModal(); $("#screen-name").focus();
   }
-  function openPlaylist(playlist = null) {
-    $("#playlist-id").value = playlist?.id || ""; $("#playlist-name").value = playlist?.name || ""; $("#playlist-interval").value = String(playlist?.interval_seconds || 3600); $("#playlist-quiet-start").value = playlist?.quiet_start || ""; $("#playlist-quiet-end").value = playlist?.quiet_end || ""; $("#playlist-title").textContent = playlist ? "Edit playlist" : "New playlist";
-    const items = $("#playlist-items"); items.replaceChildren(); state.designs.forEach(item => { const label = document.createElement("label"); label.className = "playlist-item-option"; const input = document.createElement("input"); input.type = "checkbox"; input.value = item.id; input.checked = (playlist?.design_ids || []).includes(item.id); const title = document.createElement("span"); title.textContent = item.name; const move = document.createElement("span"); move.className = "move-controls"; [["↑", -1], ["↓", 1]].forEach(([glyph, delta]) => { const control = document.createElement("button"); control.type = "button"; control.textContent = glyph; control.setAttribute("aria-label", `${delta < 0 ? "Move up" : "Move down"} ${item.name}`); control.addEventListener("click", event => { event.preventDefault(); const options = $$(".playlist-item-option", items); const index = options.indexOf(label); const other = options[index + delta]; if (!other) return; if (delta < 0) items.insertBefore(label, other); else items.insertBefore(other, label); }); move.append(control); }); label.append(input, title, move); items.append(label); });
-    const targets = $("#playlist-targets"); targets.replaceChildren(); state.devices.forEach(device => { const label = document.createElement("label"); const input = document.createElement("input"); input.type = "checkbox"; input.value = device.id; input.checked = (playlist?.target_device_ids || []).includes(device.id); label.append(input, document.createTextNode(device.name)); targets.append(label); }); $("#playlist-status").textContent = ""; $("#playlist-dialog").showModal();
-  }
-  $("#new-playlist").addEventListener("click", () => openPlaylist()); $$(".close-playlist").forEach(el => el.addEventListener("click", () => $("#playlist-dialog").close()));
-  $("#playlist-form").addEventListener("submit", async event => { event.preventDefault(); const body = { name: $("#playlist-name").value.trim(), interval_seconds: Number($("#playlist-interval").value), design_ids: $$("#playlist-items input:checked").map(i => i.value), target_device_ids: $$("#playlist-targets input:checked").map(i => i.value), quiet_start: $("#playlist-quiet-start").value || null, quiet_end: $("#playlist-quiet-end").value || null, enabled: true }; const id = $("#playlist-id").value; try { await api(`playlists${id ? `/${id}` : ""}`, json(id ? "PUT" : "POST", body)); state.playlists = await api("playlists"); renderPlaylists(); $("#playlist-dialog").close(); toast("Playlist saved."); } catch (error) { $("#playlist-status").textContent = error.message; } });
-  async function deletePlaylist(playlist) { if (!confirm(`Delete playlist “${playlist.name}”?`)) return; try { await api(`playlists/${playlist.id}`, { method: "DELETE" }); state.playlists = await api("playlists"); renderPlaylists(); } catch (error) { toast(error.message); } }
-
-  function populateRuleForm() {
-    const select = $("#rule-item"); select.replaceChildren(); state.designs.forEach(item => { const option = document.createElement("option"); option.value = item.id; option.textContent = item.name; select.append(option); });
-    const targets = $("#rule-targets"); targets.replaceChildren(); state.devices.forEach(device => { const label = document.createElement("label"); const input = document.createElement("input"); input.type = "checkbox"; input.value = device.id; label.append(input, document.createTextNode(device.name)); targets.append(label); });
-    const trigger = $("#rule-trigger-type").value; const fields = $("#rule-trigger-fields"); fields.replaceChildren();
-    const untilChange = $("#rule-duration").querySelector('option[value="until_change"]'); untilChange.disabled = trigger === "time"; if (trigger === "time" && $("#rule-duration").value === "until_change") $("#rule-duration").value = "600";
-    if (trigger === "time") { const label = document.createElement("label"); label.textContent = "Time"; const input = document.createElement("input"); input.type = "time"; input.id = "rule-at"; input.required = true; label.append(input); fields.append(label); }
-    else { const label = document.createElement("label"); label.textContent = "Home Assistant entity"; const input = document.createElement("input"); input.id = "rule-entity"; input.placeholder = "binary_sensor.front_door"; input.required = true; label.append(input); const stateLabel = document.createElement("label"); stateLabel.textContent = "When state becomes"; const stateInput = document.createElement("input"); stateInput.id = "rule-to-state"; stateInput.placeholder = "on"; stateInput.required = true; stateLabel.append(stateInput); fields.append(label, stateLabel); }
-  }
-  $("#rule-trigger-type").addEventListener("change", populateRuleForm);
-  function openRule(rule = null) { $("#rule-id").value = rule?.id || ""; $("#rule-name").value = rule?.name || ""; $("#rule-trigger-type").value = rule?.trigger?.type || "state"; $("#rule-duration").value = String(rule?.duration || 600); $("#rule-quiet-start").value = rule?.quiet_start || ""; $("#rule-quiet-end").value = rule?.quiet_end || ""; $("#rule-editor-title").textContent = rule ? "Edit rule" : "New rule"; populateRuleForm(); if (rule?.trigger?.type === "time") $("#rule-at").value = rule.trigger.at; else if (rule) { $("#rule-entity").value = rule.trigger.entity_id; $("#rule-to-state").value = rule.trigger.to_state; } $("#rule-item").value = rule?.design_id || ""; $$("#rule-targets input").forEach(input => input.checked = rule ? rule.target_device_ids.includes(input.value) : input.value === "simulator"); $("#rule-save-status").textContent = ""; $("#rule-editor").hidden = false; $("#rule-name").focus(); }
-  $("#new-rule").addEventListener("click", () => openRule()); $$(".close-rule").forEach(el => el.addEventListener("click", () => $("#rule-editor").hidden = true));
-  $("#rule-form").addEventListener("submit", async event => { event.preventDefault(); const type = $("#rule-trigger-type").value; const trigger = type === "time" ? { type, at: $("#rule-at").value } : { type, entity_id: $("#rule-entity").value.trim(), to_state: $("#rule-to-state").value.trim() }; const body = { name: $("#rule-name").value.trim(), design_id: $("#rule-item").value, trigger, target_device_ids: $$("#rule-targets input:checked").map(input => input.value), duration: $("#rule-duration").value === "until_change" ? "until_change" : Number($("#rule-duration").value), quiet_start: $("#rule-quiet-start").value || null, quiet_end: $("#rule-quiet-end").value || null, enabled: true }; const id = $("#rule-id").value; try { await api(`rules${id ? `/${id}` : ""}`, json(id ? "PUT" : "POST", body)); state.rules = await api("rules"); renderRules(); $("#rule-editor").hidden = true; toast("Rule saved."); } catch (error) { $("#rule-save-status").textContent = error.message; } });
-  function renderRules() { const list = $("#rule-list"); list.replaceChildren(); if (!state.rules.length) { const empty = document.createElement("div"); empty.className = "empty-state"; empty.textContent = "No rules yet. Add one to show an item when a time or Home Assistant state matches."; list.append(empty); return; } state.rules.forEach(rule => { const card = document.createElement("article"); card.className = "rule-card"; const copy = document.createElement("div"); const title = document.createElement("strong"); title.textContent = rule.name; const trigger = document.createElement("p"); trigger.className = "muted"; trigger.textContent = rule.trigger.type === "time" ? `Every day at ${rule.trigger.at}` : `${rule.trigger.entity_id} becomes ${rule.trigger.to_state}`; const meta = document.createElement("small"); meta.textContent = `Show ${state.designs.find(d => d.id === rule.design_id)?.name || "item"} · ${(rule.target_device_ids || []).length} screens`; copy.append(title, trigger, meta); const actions = document.createElement("div"); actions.className = "rule-actions"; actions.append(button("Test now", async () => { try { await api(`rules/${rule.id}/test`, { method: "POST" }); state.devices = await api("devices"); renderScreens(); toast("Rule tested on selected screens."); } catch (error) { toast(error.message); } }, "small-button"), button("Edit", () => openRule(rule), "text-button"), button("Delete", async () => { if (!confirm(`Delete rule “${rule.name}”?`)) return; try { await api(`rules/${rule.id}`, { method: "DELETE" }); state.rules = await api("rules"); renderRules(); } catch (error) { toast(error.message); } }, "text-button")); card.append(copy, actions); list.append(card); }); }
-
-  $("#add-screen").addEventListener("click", async () => { const name = prompt("Screen name"); if (!name) return; const color = prompt("Case colour: black, white, blue, or red", "black"); try { await api("devices", json("POST", { name, case_color: color })); state.devices = await api("devices"); renderScreens(); } catch (error) { toast(error.message); } });
+  $$(".close-screen").forEach(el => el.addEventListener("click", () => $("#screen-dialog").close()));
+  $("#screen-form").addEventListener("submit", async e => {
+    e.preventDefault();
+    try { await api("devices", json("POST", { name: $("#screen-name").value.trim(), case_color: $('#screen-colors input:checked').value })); await refresh("devices"); $("#screen-dialog").close(); toast("Screen added."); }
+    catch (error) { $("#screen-status").textContent = error.message; }
+  });
   $("#theme-toggle").addEventListener("click", () => { const dark = document.documentElement.dataset.theme !== "dark"; document.documentElement.dataset.theme = dark ? "dark" : "light"; localStorage.setItem("picpak-theme", dark ? "dark" : "light"); });
   document.documentElement.dataset.theme = localStorage.getItem("picpak-theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
   $("#settings-toggle").addEventListener("click", () => $("#settings-dialog").showModal()); $$(".close-settings").forEach(el => el.addEventListener("click", () => $("#settings-dialog").close()));
-  $("#settings-content").textContent = "Appearance is saved in this browser. Home Assistant credentials and source URLs remain in the private app data directory.";
+  $("#settings-content").textContent = "Light or dark is saved in this browser. Home Assistant credentials and source URLs stay in the private app data folder.";
+  $$("dialog").forEach(d => d.addEventListener("click", e => { if (e.target === d) d.close(); }));
+
   loadAll();
-  setInterval(async () => { try { state.devices = await api("devices"); renderScreens(); } catch (_) {} }, 30000);
+  setInterval(async () => { if (document.hidden) return; try { state.devices = await api("devices"); renderScreens(); } catch (_) { /* offline */ } }, 30000);
 })();

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.30
+
+- Rebuilt the interface after the approved design in `design/ui-redesign/demo.html`:
+  - Screens are shown large, in their case colour, in a column with magnetic scroll (pull against a spring, the next screen falls into place); a row on phones.
+  - Tap screens, then Show or Split an item: the selected screens preview it before you put it on them. Play a playlist on selected screens from the selection bar.
+  - Compact photo upload with drag and drop, five create tiles, filter chips by type, library cards with an original-photo toggle, playlist membership menu and delete.
+  - Playlists show their items as a numbered strip; rules show a card with preview, target screens and an on/off switch. Adding a screen uses a dialog with case colours.
+
 ## 0.0.29
 
 - Restored the 0.0.24 app and integration (screens-and-rules interface with the first mobile layouts). Releases 0.0.25 to 0.0.28 are withdrawn.

@@ -8,45 +8,170 @@
   <link rel="stylesheet" href="ui/app.css">
 </head>
 <body>
-  <header class="topbar">
-    <a class="brand" href="#screens" aria-label="PicPak Builder home"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>PicPak</span></a>
-    <nav class="primary-tabs" role="tablist" aria-label="Main sections">
-      <button class="nav-tab is-active" id="tab-screens" role="tab" aria-selected="true" aria-controls="screens-panel" data-tab="screens-panel">Screens</button>
-      <button class="nav-tab" id="tab-rules" role="tab" aria-selected="false" aria-controls="rules-panel" data-tab="rules-panel">Rules</button>
-    </nav>
-    <div class="top-actions"><span id="app-status" class="app-status">Connecting…</span><button id="theme-toggle" class="icon-button" type="button" aria-label="Toggle colour theme" title="Toggle theme">◐</button><button id="settings-toggle" class="icon-button" type="button" aria-label="Settings" title="Settings">⚙</button></div>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4m0 0-5 5m5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></symbol>
+    <symbol id="i-split" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 5v14"/></symbol>
+    <symbol id="i-show" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7 4h3v16H7zM14 4h3v16h-3z"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5L20 7"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5L5 20"/></symbol>
+    <symbol id="i-type" viewBox="0 0 24 24"><path d="M4 7V5h16v2M9 19h6M12 5v14"/></symbol>
+    <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></symbol>
+    <symbol id="i-food" viewBox="0 0 24 24"><path d="M7 3v8a2 2 0 0 0 2 2v8M5 3v6M9 3v6M17 21V3c-2 1-3 3-3 6v4h3"/></symbol>
+    <symbol id="i-checks" viewBox="0 0 24 24"><path d="m4 7 2 2 4-4M4 16l2 2 4-4M14 7h6M14 16h6"/></symbol>
+    <symbol id="i-gauge" viewBox="0 0 24 24"><path d="m12 14 4-4"/><path d="M3.3 17a9 9 0 1 1 17.4 0"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/></symbol>
+    <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  </svg>
+
+  <header class="gut">
+    <div class="bar">
+      <div class="brand"><span class="logo" aria-hidden="true"><i></i></span><span>PicPak Builder</span></div>
+      <nav aria-label="Sections">
+        <button class="on" aria-current="page" data-page="home">Screens</button>
+        <button data-page="rules">Rules <span class="chip" id="rule-count"></span></button>
+      </nav>
+      <label class="search"><svg class="i"><use href="#i-search"/></svg><input id="search" type="search" placeholder="Search content" aria-label="Search content"></label>
+      <span class="app-status" id="app-status">Connecting…</span>
+      <button class="hbtn" id="theme-toggle" type="button" title="Light or dark" aria-label="Light or dark"><svg class="i"><use href="#i-moon"/></svg></button>
+      <button class="hbtn" id="settings-toggle" type="button" title="Settings" aria-label="Settings"><svg class="i"><use href="#i-gear"/></svg></button>
+    </div>
   </header>
 
-  <main>
-    <section id="screens-panel" class="page is-active" role="tabpanel" aria-labelledby="tab-screens">
-      <div class="page-heading"><div><p class="eyebrow">YOUR PHOTO DISPLAYS</p><h1>Screens</h1></div><label class="search-box"><span aria-hidden="true">⌕</span><input id="screen-search" type="search" placeholder="Search screens" aria-label="Search screens"></label></div>
-      <div class="screen-workspace">
-        <aside class="screen-rail" aria-label="Screens"><div class="section-heading"><h2>My screens</h2><button id="add-screen" class="quiet-button" type="button">+ Add</button></div><div id="screen-list" class="screen-list" tabindex="0" aria-label="Screen list"><p class="muted">Loading screens…</p></div></aside>
-        <section class="screen-content" aria-label="Screen content">
-          <div class="upload-banner"><label class="upload-drop" for="quick-upload"><span class="upload-icon" aria-hidden="true">↑</span><span><strong>Upload a photo</strong><small>JPG or PNG · up to 20 MB</small></span><input id="quick-upload" type="file" accept="image/*" hidden></label><button class="upload-browse" type="button" id="browse-upload">Choose photo</button></div>
-          <div class="create-heading"><div><p class="eyebrow">MAKE SOMETHING NEW</p><h2>Create</h2></div></div>
-          <div id="create-tiles" class="create-grid" aria-label="Create content"></div>
-          <div class="selection-bar" id="selection-bar"><div><strong id="selection-count">0 screens selected</strong><span>Choose content to preview it on your screens.</span></div><label id="split-option" class="split-option" hidden><input id="split-photo" type="checkbox"> Split photo across screens</label><button id="put-on-screens" class="primary-button" type="button" disabled>Put on screens</button></div>
-          <div class="library-head"><div class="segmented" role="tablist" aria-label="Content library"><button class="segment is-active" role="tab" aria-selected="true" data-library="items">Library</button><button class="segment" role="tab" aria-selected="false" data-library="playlists">Playlists</button></div><button id="new-playlist" class="quiet-button" type="button">+ New playlist</button></div>
-          <div id="library-items" class="library-grid"></div><div id="library-playlists" class="playlist-list" hidden></div>
+  <main class="gut">
+    <div class="home" id="page-home">
+      <section class="col left" aria-labelledby="h-screens">
+        <div class="section-head"><h2 id="h-screens">Screens</h2><span class="chip" id="dev-count"></span></div>
+        <p class="lead">Tap a screen to select it. Selected screens show the preview straight away.</p>
+        <div class="screen-wrap"><div class="screen-list" id="screen-list" tabindex="0" aria-label="Screens, use the arrow keys to move one screen at a time"></div></div>
+      </section>
+
+      <section class="col right" aria-labelledby="h-content">
+        <div class="create">
+          <label class="card upload" id="drop">
+            <input type="file" accept="image/*" hidden id="quick-upload">
+            <span class="ic" aria-hidden="true"><svg class="i"><use href="#i-upload"/></svg></span>
+            <span><b>Upload a photo</b><span>Drop a photo here. It is converted to black, white, yellow and red.</span></span>
+            <span class="btn pri" aria-hidden="true">Choose photo</span>
+          </label>
+          <div class="tiles" id="create-tiles" role="group" aria-label="Create new content"></div>
+        </div>
+
+        <div class="selbar" id="selbar"></div>
+
+        <div class="section-head content-head">
+          <h2 id="h-content">Content</h2><span class="grow"></span>
+          <div class="seg" role="tablist" aria-label="View">
+            <button class="on" data-view="items" role="tab" aria-selected="true">Library</button>
+            <button data-view="playlists" role="tab" aria-selected="false">Playlists <span id="pl-count"></span></button>
+          </div>
+        </div>
+        <div id="view-items">
+          <div class="filters" id="filters" role="toolbar" aria-label="Filter by type"></div>
+          <div class="gallery" id="library-items"></div>
+        </div>
+        <div id="view-playlists" hidden><div class="pl-list" id="library-playlists"></div></div>
+      </section>
+    </div>
+
+    <div id="page-rules" hidden>
+      <div class="rules-wrap">
+        <div class="page-head">
+          <h1>Rules</h1>
+          <p>A rule shows an item on screens for a while when a time or Home Assistant state matches. Afterwards the screen returns to its photo or playlist.</p>
+        </div>
+        <section id="rule-editor" class="card rule-editor" hidden>
+          <div class="section-head"><h2 id="rule-editor-title">New rule</h2><span class="grow"></span><button class="hbtn close-rule" type="button" aria-label="Close rule editor"><svg class="i"><use href="#i-x"/></svg></button></div>
+          <form id="rule-form" class="form-grid">
+            <input id="rule-id" type="hidden">
+            <label class="fld"><span class="lbl">Rule name</span><input class="in" id="rule-name" maxlength="80" required placeholder="For example, morning agenda"></label>
+            <label class="fld"><span class="lbl">Trigger</span><select class="in" id="rule-trigger-type"><option value="state">Home Assistant state</option><option value="time">At a time</option></select></label>
+            <div id="rule-trigger-fields" class="form-span trigger-fields"></div>
+            <label class="fld"><span class="lbl">Show item</span><select class="in" id="rule-item" required></select></label>
+            <label class="fld"><span class="lbl">Display duration</span><select class="in" id="rule-duration"><option value="60">1 minute</option><option value="120">2 minutes</option><option value="600" selected>10 minutes</option><option value="1800">30 minutes</option><option value="until_change">Until the state changes</option></select></label>
+            <div class="fld form-span"><span class="lbl">Target screens</span><div id="rule-targets" class="toggles"></div></div>
+            <details class="form-span"><summary>Quiet hours</summary><div class="quiet-hours"><label class="fld"><span class="lbl">From</span><input class="in" id="rule-quiet-start" type="time"></label><label class="fld"><span class="lbl">To</span><input class="in" id="rule-quiet-end" type="time"></label></div></details>
+            <div class="form-span form-actions"><span id="rule-save-status" class="muted" role="status"></span><span class="grow"></span><button class="btn text close-rule" type="button">Cancel</button><button class="btn pri" type="submit">Save rule</button></div>
+          </form>
+        </section>
+        <div id="rule-list" class="rule-list"></div>
+      </div>
+    </div>
+  </main>
+  <button class="btn pri fab" id="new-rule" type="button" hidden><svg class="i"><use href="#i-plus"/></svg>New rule</button>
+
+  <dialog id="editor" class="sheet-dialog" aria-labelledby="editor-title">
+    <form id="item-form" class="sheet">
+      <div class="sheet-head"><div class="grow"><p class="eyebrow" id="editor-kind">NEW ITEM</p><h2 id="editor-title">Create item</h2></div><button id="close-editor" class="hbtn" type="button" aria-label="Close editor"><svg class="i"><use href="#i-x"/></svg></button></div>
+      <div class="sheet-body">
+        <div>
+          <div class="frame"><div class="panel"><img id="item-preview" alt="PicPak panel preview"></div></div>
+          <div class="preview-tools"><label id="original-toggle" class="check" hidden><input type="checkbox" id="show-original"> Show original</label></div>
+          <div id="photo-adjust" class="adjust" hidden>
+            <label><span>Brightness</span><input type="range" id="photo-brightness" min="-80" max="80" value="0"></label>
+            <label><span>Contrast</span><input type="range" id="photo-contrast" min="-60" max="90" value="0"></label>
+          </div>
+        </div>
+        <input id="item-id" type="hidden">
+        <label class="fld"><span class="lbl">Name</span><input class="in" id="item-name" maxlength="80" required placeholder="Give this item a name"></label>
+        <label id="photo-field" class="fld" hidden><span class="lbl">Photo</span><input id="item-photo" type="file" accept="image/*"><small class="hint">Images are fitted to the 4:3 panel and converted to PicPak colours.</small></label>
+        <div id="item-fields" class="item-fields"></div>
+        <section id="live-options" class="live-options" hidden>
+          <label class="check"><input id="live-refresh" type="checkbox" class="sw"> Refresh this item from Home Assistant</label>
+          <label class="fld"><span class="lbl">Data source entity</span><input class="in" id="live-entity" placeholder="calendar.family" autocomplete="off"></label>
+          <label class="fld"><span class="lbl">Refresh interval</span><select class="in" id="live-interval"><option value="15">Every 15 minutes</option><option value="30">Every 30 minutes</option><option value="60" selected>Every hour</option><option value="180">Every 3 hours</option><option value="1440">Daily</option></select></label>
+          <small class="hint">If a source is temporarily unavailable, the last image stays on the screen.</small>
         </section>
       </div>
-    </section>
+      <div class="sheet-foot"><span id="item-status" role="status" class="muted grow"></span><button class="btn text" type="button" id="cancel-editor">Cancel</button><button class="btn pri" type="submit">Save</button></div>
+    </form>
+  </dialog>
 
-    <section id="rules-panel" class="page" role="tabpanel" aria-labelledby="tab-rules" hidden>
-      <div class="page-heading"><div><p class="eyebrow">AUTOMATE YOUR DISPLAYS</p><h1>Rules</h1><p class="muted">Temporarily show an item when a time or Home Assistant state trigger matches.</p></div><button id="new-rule" class="primary-button" type="button">+ New rule</button></div>
-      <div id="rule-list" class="rule-list"></div>
-      <section id="rule-editor" class="editor-card" hidden><div class="section-heading"><div><p class="eyebrow">RULE SETUP</p><h2 id="rule-editor-title">New rule</h2></div><button class="icon-button close-rule" aria-label="Close rule editor">×</button></div>
-        <form id="rule-form" class="form-grid"><input id="rule-id" type="hidden"><label>Rule name<input id="rule-name" maxlength="80" required placeholder="For example, morning agenda"></label><label>Trigger<select id="rule-trigger-type"><option value="state">Home Assistant state</option><option value="time">At a time</option></select></label><div id="rule-trigger-fields" class="form-span"></div><label>Show item<select id="rule-item" required></select></label><fieldset class="form-span"><legend>Target screens</legend><div id="rule-targets" class="choice-row"></div></fieldset><label>Display duration<select id="rule-duration"><option value="60">1 minute</option><option value="120">2 minutes</option><option value="600" selected>10 minutes</option><option value="1800">30 minutes</option><option value="until_change">Until the state changes</option></select></label><div class="form-span"><details><summary>Quiet hours</summary><div class="quiet-hours"><label>From<input id="rule-quiet-start" type="time"></label><label>To<input id="rule-quiet-end" type="time"></label></div></details></div><div class="form-span form-actions"><button class="primary-button" type="submit">Save rule</button><span id="rule-save-status" class="muted" role="status"></span></div></form>
-      </section>
-    </section>
-  </main>
+  <dialog id="playlist-dialog" class="sheet-dialog" aria-labelledby="playlist-title">
+    <form id="playlist-form" class="sheet">
+      <div class="sheet-head"><div class="grow"><p class="eyebrow">CONTENT ROTATION</p><h2 id="playlist-title">New playlist</h2></div><button class="hbtn close-playlist" type="button" aria-label="Close playlist editor"><svg class="i"><use href="#i-x"/></svg></button></div>
+      <div class="sheet-body">
+        <input id="playlist-id" type="hidden">
+        <label class="fld"><span class="lbl">Playlist name</span><input class="in" id="playlist-name" required maxlength="80" placeholder="Evening rotation"></label>
+        <label class="fld"><span class="lbl">Change item every</span><select class="in" id="playlist-interval"><option value="60">1 minute</option><option value="300">5 minutes</option><option value="900">15 minutes</option><option value="3600" selected>1 hour</option><option value="21600">6 hours</option><option value="86400">Daily</option></select></label>
+        <div class="fld"><span class="lbl">Items in order</span><div id="playlist-items" class="choice-list"></div></div>
+        <div class="fld"><span class="lbl">Play on screens</span><div id="playlist-targets" class="toggles"></div></div>
+        <details><summary>Quiet hours</summary><div class="quiet-hours"><label class="fld"><span class="lbl">From</span><input class="in" id="playlist-quiet-start" type="time"></label><label class="fld"><span class="lbl">To</span><input class="in" id="playlist-quiet-end" type="time"></label></div></details>
+      </div>
+      <div class="sheet-foot"><span id="playlist-status" class="muted grow" role="status"></span><button class="btn text close-playlist" type="button">Cancel</button><button class="btn pri" type="submit">Save playlist</button></div>
+    </form>
+  </dialog>
 
-  <dialog id="editor" class="editor-dialog" aria-labelledby="editor-title"><form method="dialog" class="dialog-dismiss"><button class="scrim" aria-label="Close editor"></button></form><section class="editor-sheet"><div class="sheet-head"><div><p class="eyebrow" id="editor-kind">NEW ITEM</p><h2 id="editor-title">Create item</h2></div><button id="close-editor" class="icon-button" type="button" aria-label="Close editor">×</button></div><form id="item-form"><input id="item-id" type="hidden"><label class="field-label">Name<input id="item-name" maxlength="80" required placeholder="Give this item a name"></label><div id="item-fields" class="item-fields"></div><section id="live-options" class="live-options" hidden><label class="check-label"><input id="live-refresh" type="checkbox"> Refresh this item from Home Assistant</label><label class="field-label">Data source entity<input id="live-entity" placeholder="calendar.family" autocomplete="off"></label><label class="field-label">Refresh interval<select id="live-interval"><option value="15">Every 15 minutes</option><option value="30">Every 30 minutes</option><option value="60" selected>Every hour</option><option value="180">Every 3 hours</option><option value="1440">Daily</option></select></label><small>For a manual design, turn this off. Temporary source failures keep the last displayed image.</small></section><label id="photo-field" class="photo-field" hidden>Photo<input id="item-photo" type="file" accept="image/*"><small>Images are fitted to the 4:3 panel and converted to PicPak colours.</small></label><div class="preview-wrap"><div class="preview-tools"><span>Panel preview</span><label id="original-toggle" hidden><input type="checkbox" id="show-original"> Show original</label></div><img id="item-preview" alt="PicPak panel preview"><div id="photo-adjust" class="adjust-controls" hidden><label>Brightness <input type="range" id="photo-brightness" min="-80" max="80" value="0"></label><label>Contrast <input type="range" id="photo-contrast" min="-60" max="90" value="0"></label></div></div><div class="sheet-foot"><span id="item-status" role="status" class="muted"></span><button class="primary-button" type="submit">Save item</button></div></form></section></dialog>
+  <dialog id="screen-dialog" class="small-dialog" aria-labelledby="screen-title">
+    <form id="screen-form" class="small-sheet">
+      <h2 id="screen-title">Add screen</h2>
+      <label class="fld"><span class="lbl">Name</span><input class="in" id="screen-name" required maxlength="40" placeholder="For example, Hallway"></label>
+      <div class="fld"><span class="lbl">Case colour</span><div class="toggles" id="screen-colors"></div></div>
+      <p class="hint">Adds a simulated screen. Real PicPak frames are discovered over Bluetooth later.</p>
+      <div class="form-actions"><span id="screen-status" class="muted grow" role="status"></span><button class="btn text close-screen" type="button">Cancel</button><button class="btn pri" type="submit">Add</button></div>
+    </form>
+  </dialog>
 
-  <dialog id="playlist-dialog" class="editor-dialog" aria-labelledby="playlist-title"><form method="dialog" class="dialog-dismiss"><button class="scrim" aria-label="Close playlist editor"></button></form><section class="editor-sheet"><div class="sheet-head"><div><p class="eyebrow">CONTENT ROTATION</p><h2 id="playlist-title">New playlist</h2></div><button class="icon-button close-playlist" type="button" aria-label="Close playlist editor">×</button></div><form id="playlist-form" class="form-grid"><input id="playlist-id" type="hidden"><label>Playlist name<input id="playlist-name" required maxlength="80" placeholder="Evening rotation"></label><label>Change item every<select id="playlist-interval"><option value="60">1 minute</option><option value="300">5 minutes</option><option value="900">15 minutes</option><option value="3600" selected>1 hour</option><option value="21600">6 hours</option><option value="86400">Daily</option></select></label><fieldset class="form-span"><legend>Items in order</legend><div id="playlist-items" class="choice-list"></div></fieldset><fieldset class="form-span"><legend>Play on screens</legend><div id="playlist-targets" class="choice-row"></div></fieldset><div class="form-span"><details><summary>Quiet hours</summary><div class="quiet-hours"><label>From<input id="playlist-quiet-start" type="time"></label><label>To<input id="playlist-quiet-end" type="time"></label></div></details></div><div class="form-span form-actions"><span id="playlist-status" class="muted" role="status"></span><button class="primary-button" type="submit">Save playlist</button></div></form></section></dialog>
+  <dialog id="settings-dialog" class="small-dialog">
+    <div class="small-sheet">
+      <h2>Settings</h2>
+      <p id="settings-content" class="hint"></p>
+      <div class="form-actions"><span class="grow"></span><button class="btn pri close-settings" type="button">Close</button></div>
+    </div>
+  </dialog>
 
-  <dialog id="settings-dialog" class="small-dialog"><form method="dialog" class="dialog-dismiss"><button class="scrim" aria-label="Close settings"></button></form><section class="settings-sheet"><div class="sheet-head"><h2>Settings</h2><button class="icon-button close-settings" type="button" aria-label="Close settings">×</button></div><div id="settings-content" class="settings-content"><p>PicPak Builder settings</p></div></section></dialog>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="ui/app.js" defer></script>
 </body>
