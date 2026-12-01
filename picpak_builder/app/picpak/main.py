@@ -22,7 +22,7 @@ from urllib.parse import quote, urlencode
 from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
-from PIL import Image
+from PIL import Image, ImageEnhance
 
 from . import __version__
 from .config import Settings, load_settings
@@ -30,7 +30,7 @@ from .battery import BatteryProfileError, estimate as estimate_battery, validate
 from .ha_installer import bundled_version, ensure_integration
 from .ics import IcsError, fetch as fetch_ics, load_url as load_ics_url, parse_events as parse_ics_events, save_url as save_ics_url, validate_url as validate_ics_url
 from .immich import ImmichError, load_config as load_immich_config, parse_assets, request as immich_request, save_config as save_immich_config
-from .render import FRAME_BYTES, HEIGHT, WIDTH, fit_image, render_image, render_rgb
+from .render import FRAME_BYTES, HEIGHT, WIDTH, fit_image, render_flat, render_image, render_rgb
 from .render.templates import TEMPLATE_SPECS, create_template
 from .schedule import (
     _write as _write_schedule,
@@ -40,6 +40,16 @@ from .schedule import (
     list_rules,
     save_playlist,
     save_rule,
+)
+from .devices import (
+    display_item,
+    get_device,
+    get_device_state,
+    image_path as device_image_path,
+    list_devices as get_devices,
+    create_simulated_device,
+    set_assignment,
+    set_assignments,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -63,13 +73,8 @@ def _read_design(path: Path) -> dict:
 
 
 def _simulator_state(settings: Settings) -> dict:
-    path = settings.data_dir / "simulator" / "state.json"
-    try:
-        state = json.loads(path.read_text(encoding="utf-8"))
-        return {"id": "simulator", "name": "PicPak-simulator", "available": True, **state}
-    except (OSError, ValueError):
-        return {"id": "simulator", "name": "PicPak-simulator", "available": True,
-                "state": "idle", "current_design": None, "updated_at": None}
+    """Backward-compatible simulator status used by older API callers."""
+    return next(item for item in get_devices(settings) if item["id"] == "simulator")
 
 
 def _parse_values(raw: str) -> dict:
@@ -101,8 +106,9 @@ def _parse_source_refresh(raw: str, template_id: str) -> dict | None:
         raise HTTPException(422, "enabled must be true or false")
     if not enabled:
         return None
-    if template_id != "weather_calendar":
-        raise HTTPException(422, "Automatic refresh is only available for weather + calendar templates")
+    template = next((item for item in TEMPLATE_SPECS if item["id"] == template_id), None)
+    if not template or not template.get("live"):
+        raise HTTPException(422, "Automatic refresh is not available for this item type")
     raw_interval = value.get("interval_minutes", 60)
     if isinstance(raw_interval, bool) or not (
         isinstance(raw_interval, int)
@@ -114,7 +120,9 @@ def _parse_source_refresh(raw: str, template_id: str) -> dict | None:
         raise HTTPException(422, "Refresh interval must be between 15 minutes and 24 hours")
     refresh = {"enabled": True, "interval_minutes": interval}
     selected = False
-    for key, domain in (("weather_entity", "weather"), ("calendar_entity", "calendar")):
+    keys = (("weather_entity", "weather"), ("calendar_entity", "calendar"),
+            ("sensor_entity", "sensor"), ("todo_entity", "todo"))
+    for key, domain in keys:
         entity_id = value.get(key)
         if entity_id in (None, ""):
             refresh[key] = None
@@ -144,18 +152,32 @@ def _store_design(
     template_id: str | None = None,
     template_values: dict | None = None,
     source_refresh: dict | None = None,
+    source_image: Image.Image | None = None,
+    original_image: Image.Image | None = None,
+    design_type: str | None = None,
+    adjust: dict | None = None,
 ) -> dict:
     design_id = uuid.uuid4().hex
     root = settings.data_dir / "designs" / design_id
     root.mkdir(parents=True, exist_ok=False)
     (root / "frame.bin").write_bytes(result.frame)
     (root / "preview.png").write_bytes(result.preview_png())
+    if source_image is not None:
+        source_image.convert("RGB").save(root / "source.png", format="PNG", optimize=True)
+    if original_image is not None:
+        original_image.convert("RGB").save(root / "original.png", format="PNG", optimize=True)
+    type_by_template = {item["id"]: item.get("type", "photo") for item in TEMPLATE_SPECS}
+    resolved_type = design_type or type_by_template.get(template_id or "", "photo")
+    normalized_adjust = adjust or {"brightness": 0, "contrast": 0}
     metadata = {
         "id": design_id,
         "name": name,
         "source_filename": Path(source_filename).name[:255] if source_filename else None,
         "template": template_id,
         "template_values": template_values,
+        "type": resolved_type,
+        "config": template_values or {},
+        "adjust": normalized_adjust,
         "source_refresh": source_refresh,
         "width": WIDTH,
         "height": HEIGHT,
@@ -168,20 +190,10 @@ def _store_design(
 
 def _save_simulator_state(settings: Settings, design: dict) -> dict:
     """Persist the active design and byte stream for the software device."""
-    source = settings.data_dir / "designs" / design["id"]
-    if not (source / "frame.bin").is_file() or not (source / "preview.png").is_file():
-        raise HTTPException(404, "Rendered design files are missing")
-    target = settings.data_dir / "simulator"
-    target.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(source / "frame.bin", target / "frame.bin")
-    shutil.copyfile(source / "preview.png", target / "preview.png")
-    state = {
-        "state": "displaying",
-        "current_design": {"id": design["id"], "name": design["name"]},
-        "updated_at": datetime.now(timezone.utc).isoformat(),
-    }
-    (target / "state.json").write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
-    return {"id": "simulator", "name": "PicPak-simulator", "available": True, **state}
+    return display_item(
+        settings, "simulator", design,
+        assignment={"type": "item", "item_id": design["id"], "slice": None},
+    )
 
 
 def _in_quiet_window(now: datetime, start: str | None, end: str | None) -> bool:
@@ -235,6 +247,30 @@ async def _ha_api_get(settings: Settings, endpoint: str, query: dict | None = No
     return await asyncio.to_thread(fetch)
 
 
+async def _ha_api_post(settings: Settings, endpoint: str, payload: dict, *, return_response: bool = False):
+    """Call a Home Assistant service through the Supervisor API."""
+    if not settings.supervisor_token:
+        raise HTTPException(409, "This data source is available only in Home Assistant app mode")
+
+    def fetch():
+        suffix = "?return_response" if return_response else ""
+        request = urllib.request.Request(
+            f"http://supervisor/core/api/{endpoint}{suffix}",
+            data=json.dumps(payload).encode("utf-8"), method="POST",
+            headers={"Authorization": f"Bearer {settings.supervisor_token}", "Content-Type": "application/json"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=10) as response:
+                raw = response.read()
+                return json.loads(raw) if raw else None
+        except urllib.error.HTTPError as err:
+            raise HTTPException(err.code, "Home Assistant rejected the request") from err
+        except (urllib.error.URLError, TimeoutError, ValueError) as err:
+            raise HTTPException(502, "Home Assistant is temporarily unavailable") from err
+
+    return await asyncio.to_thread(fetch)
+
+
 def _calendar_text(events: list[dict], limit: int = 4) -> str:
     lines = []
     for event in events[:limit]:
@@ -264,7 +300,7 @@ def _atomic_bytes(path: Path, data: bytes) -> None:
 
 
 async def _refresh_dynamic_designs(settings: Settings, now: datetime | None = None) -> None:
-    """Refresh opted-in weather/calendar designs, preserving their last good image on errors."""
+    """Refresh live items from HA or ICS, keeping their last good frame on errors."""
     root = settings.data_dir / "designs"
     if not root.is_dir():
         return
@@ -274,7 +310,7 @@ async def _refresh_dynamic_designs(settings: Settings, now: datetime | None = No
             continue
         metadata_path = folder / "design.json"
         metadata = _read_json(metadata_path, None)
-        if not isinstance(metadata, dict) or metadata.get("template") != "weather_calendar":
+        if not isinstance(metadata, dict):
             continue
         refresh = metadata.get("source_refresh")
         if not isinstance(refresh, dict) or not refresh.get("enabled"):
@@ -287,7 +323,10 @@ async def _refresh_dynamic_designs(settings: Settings, now: datetime | None = No
         if elapsed < int(refresh.get("interval_minutes", 60)) * 60:
             continue
 
-        values = dict(metadata.get("template_values") or {})
+        template_id = metadata.get("template")
+        if not template_id or not any(item["id"] == template_id and item.get("live") for item in TEMPLATE_SPECS):
+            continue
+        values = dict(metadata.get("config") or metadata.get("template_values") or {})
         try:
             weather_entity = refresh.get("weather_entity")
             if weather_entity:
@@ -308,6 +347,8 @@ async def _refresh_dynamic_designs(settings: Settings, now: datetime | None = No
                     {"start": start.isoformat(), "end": end.isoformat()},
                 )
                 values["events"] = _calendar_text(events)
+                if template_id == "weekly_menu":
+                    values["days"] = _calendar_text(events, limit=7)
 
             if refresh.get("ics"):
                 ics_url = load_ics_url(settings.data_dir)
@@ -315,18 +356,40 @@ async def _refresh_dynamic_designs(settings: Settings, now: datetime | None = No
                     raise IcsError("No ICS feed is connected")
                 payload = await asyncio.to_thread(fetch_ics, ics_url)
                 values["events"] = _calendar_text(parse_ics_events(payload, days=3, now=current))
-
-            result = render_rgb(create_template("weather_calendar", values).tobytes())
+            if refresh.get("sensor_entity"):
+                entity_id = refresh["sensor_entity"]
+                entity = await _ha_api_get(settings, f"states/{quote(entity_id, safe='.')}")
+                attrs = entity.get("attributes", {})
+                values.update({"entity_id": entity_id, "friendly_name": attrs.get("friendly_name", entity_id),
+                               "value": entity.get("state", ""), "unit": attrs.get("unit_of_measurement", ""),
+                               "subline": attrs.get("device_class", ""),
+                               "alert": "true" if entity.get("state") in {"unavailable", "unknown", "problem", "on"} and attrs.get("device_class") == "problem" else "false"})
+            if refresh.get("todo_entity"):
+                entity_id = refresh["todo_entity"]
+                response = await _ha_api_post(settings, "services/todo/get_items", {"entity_id": entity_id}, return_response=True)
+                response = response.get("service_response", response) if isinstance(response, dict) else {}
+                list_data = response.get(entity_id, {}) if isinstance(response, dict) else {}
+                tasks = [item.get("summary", "") for item in list_data.get("items", []) if isinstance(item, dict)]
+                if template_id == "reminders":
+                    values.update({"list": values.get("list") or entity_id, "items": "\n".join(tasks)})
+                elif template_id == "weekly_menu":
+                    values["days"] = "\n".join(tasks[:7])
+            result = render_rgb(create_template(template_id, values).tobytes()) if metadata.get("type") == "photo" else render_flat(create_template(template_id, values).tobytes())
             metadata["template_values"] = values
+            metadata["config"] = values
             metadata["updated_at"] = current.astimezone(timezone.utc).isoformat()
             metadata["source_refresh_attempt_at"] = current.isoformat()
             metadata["source_refresh_error"] = None
             _atomic_bytes(folder / "frame.bin", result.frame)
             _atomic_bytes(folder / "preview.png", result.preview_png())
             _atomic_bytes(metadata_path, json.dumps(metadata, ensure_ascii=False, indent=2).encode())
-            current_design = _simulator_state(settings).get("current_design") or {}
-            if current_design.get("id") == metadata.get("id"):
-                _save_simulator_state(settings, metadata)
+            for device in get_devices(settings):
+                state = get_device_state(settings, device["id"])
+                current_item = state.get("current_item") or state.get("current_design") or {}
+                if current_item.get("id") == metadata.get("id"):
+                    assignment = device.get("assignment") or {"type": "item", "item_id": metadata["id"]}
+                    display_item(settings, device["id"], metadata, assignment=assignment,
+                                 slice_info=assignment.get("slice"))
         except Exception as err:  # noqa: BLE001 - preserve current design if one data source fails
             metadata["source_refresh_attempt_at"] = current.isoformat()
             metadata["source_refresh_error"] = str(err)[:200]
@@ -335,53 +398,175 @@ async def _refresh_dynamic_designs(settings: Settings, now: datetime | None = No
 
 
 async def _schedule_tick(settings: Settings) -> None:
-    """Advance the virtual frame and fire time/state rules when eligible."""
+    """Advance each assigned playlist and apply/restore targeted rule overrides."""
     now = datetime.now().astimezone()
     await _refresh_dynamic_designs(settings, now)
+    playlists = {item.get("id"): item for item in list_playlists(settings)}
     playback_file = settings.data_dir / "playback.json"
-    playback_state = _read_json(playback_file, {})
-    active = next((item for item in list_playlists(settings) if item.get("enabled")), None)
-    if active and not _in_quiet_window(now, active.get("quiet_start"), active.get("quiet_end")):
-        last_at = playback_state.get("last_at")
-        try:
-            elapsed = (now - datetime.fromisoformat(last_at)).total_seconds() if last_at else float("inf")
-        except ValueError:
-            elapsed = float("inf")
-        if playback_state.get("playlist_id") != active["id"] or elapsed >= active["interval_seconds"]:
-            index = (playback_state.get("index", -1) + 1) % len(active["design_ids"])
-            design_path = settings.data_dir / "designs" / active["design_ids"][index]
-            design = _read_json(design_path / "design.json", None)
-            if design:
-                _save_simulator_state(settings, design)
-                _write_schedule(playback_file, {
-                    "playlist_id": active["id"], "index": index, "last_at": now.isoformat()
-                })
-
+    playback = _read_json(playback_file, {})
+    if not isinstance(playback, dict):
+        playback = {}
     runtime_path = settings.data_dir / "rule-runtime.json"
     runtime = _read_json(runtime_path, {})
+    if not isinstance(runtime, dict):
+        runtime = {}
     changed = False
+
+    # Expire temporary overrides and restore each screen's previous assignment.
+    for device in get_devices(settings):
+        state = runtime.get("overrides", {}).get(device["id"])
+        if not state:
+            continue
+        expires = state.get("expires_at")
+        try:
+            expired = expires is not None and now >= datetime.fromisoformat(expires)
+        except (TypeError, ValueError):
+            expired = True
+        if expires is None and state.get("until_change"):
+            source_rule = next((item for item in list_rules(settings) if item.get("id") == state.get("rule_id")), None)
+            trigger = source_rule.get("trigger", {}) if source_rule else {}
+            if trigger.get("type") == "state":
+                observed = await _ha_entity_state(settings, trigger["entity_id"])
+                expired = observed is not None and observed != trigger["to_state"]
+        if expired:
+            prior = state.get("assignment")
+            if prior and prior.get("type") == "item":
+                design = _read_json(settings.data_dir / "designs" / prior.get("item_id", "") / "design.json", None)
+                if design:
+                    display_item(settings, device["id"], design, assignment=prior,
+                                 slice_info=prior.get("slice"))
+                else:
+                    set_assignment(settings, device["id"], None)
+            else:
+                set_assignment(settings, device["id"], prior)
+            runtime["overrides"].pop(device["id"], None)
+            changed = True
+
+    # Each playlist advances independently; all assigned screens see that same item.
+    inventory = get_devices(settings)
+    for playlist in playlists.values():
+        if not playlist.get("enabled") or not playlist.get("design_ids"):
+            continue
+        assigned = [device for device in inventory
+                    if (device.get("assignment") or {}).get("type") == "playlist"
+                    and (device.get("assignment") or {}).get("playlist_id") == playlist["id"]
+                    and device["id"] not in runtime.get("overrides", {})]
+        targets = set(playlist.get("target_device_ids") or [device["id"] for device in assigned])
+        assigned = [device for device in assigned if device["id"] in targets]
+        if not assigned or _in_quiet_window(now, playlist.get("quiet_start"), playlist.get("quiet_end")):
+            continue
+        record = playback.get(playlist["id"], {})
+        try:
+            elapsed = (now - datetime.fromisoformat(record.get("last_at", ""))).total_seconds()
+        except (ValueError, TypeError):
+            elapsed = float("inf")
+        if record.get("last_at") and elapsed < int(playlist.get("interval_seconds", 3600)):
+            continue
+        index = int(record.get("index", -1) + 1) % len(playlist["design_ids"])
+        design = _read_json(settings.data_dir / "designs" / playlist["design_ids"][index] / "design.json", None)
+        if design:
+            for device in assigned:
+                display_item(settings, device["id"], design,
+                             assignment={"type": "playlist", "playlist_id": playlist["id"]})
+            playback[playlist["id"]] = {"index": index, "last_at": now.isoformat()}
+            changed = True
+
+    def apply_override(rule: dict) -> None:
+        design = _read_json(settings.data_dir / "designs" / rule["design_id"] / "design.json", None)
+        if not design:
+            return
+        expires_at = None if rule.get("duration") == "until_change" else (
+            now + timedelta(seconds=int(rule.get("duration", 600)))
+        ).isoformat()
+        overrides = runtime.setdefault("overrides", {})
+        for device_id in rule.get("target_device_ids", ["simulator"]):
+            try:
+                device = get_device(settings, device_id)
+            except HTTPException:
+                continue
+            previous = overrides.get(device_id, {}).get("assignment", device.get("assignment"))
+            display_item(settings, device_id, design,
+                         assignment={"type": "item", "item_id": design["id"], "rule_id": rule["id"]})
+            overrides[device_id] = {"assignment": previous, "expires_at": expires_at,
+                                    "rule_id": rule["id"], "until_change": expires_at is None}
+        runtime.setdefault("rules", {})[rule["id"]] = {"fired": now.isoformat()}
+
     for rule in list_rules(settings):
-        if not rule.get("enabled") or _in_quiet_window(now, rule.get("quiet_start"), rule.get("quiet_end")):
+        if not rule.get("enabled"):
             continue
         trigger = rule["trigger"]
         fire_key = None
         if trigger["type"] == "time":
             fire_key = f"{now.date().isoformat()} {trigger['at']}"
-            should_fire = now.strftime("%H:%M") == trigger["at"] and runtime.get(rule["id"], {}).get("fired") != fire_key
+            previous = runtime.get("rules", {}).get(rule["id"], {}).get("fired")
+            should_fire = now.strftime("%H:%M") == trigger["at"] and previous != fire_key
         else:
             observed = await _ha_entity_state(settings, trigger["entity_id"])
-            previous = runtime.get(rule["id"], {}).get("state")
+            previous = runtime.setdefault("rules", {}).get(rule["id"], {}).get("state")
             should_fire = observed == trigger["to_state"] and previous != observed
-            runtime[rule["id"]] = {"state": observed}
+            runtime["rules"].setdefault(rule["id"], {})["state"] = observed
             changed = True
-        if should_fire:
-            design = _read_json(settings.data_dir / "designs" / rule["design_id"] / "design.json", None)
-            if design:
-                _save_simulator_state(settings, design)
-            runtime.setdefault(rule["id"], {})["fired"] = fire_key or now.isoformat()
+        targets = rule.get("target_device_ids", ["simulator"])
+        if should_fire and not _in_quiet_window(now, rule.get("quiet_start"), rule.get("quiet_end")) and targets:
+            apply_override(rule)
+            if fire_key:
+                runtime["rules"][rule["id"]]["fired"] = fire_key
             changed = True
     if changed:
+        _write_schedule(playback_file, playback)
         _write_schedule(runtime_path, runtime)
+
+
+async def _test_rule(settings: Settings, rule: dict) -> None:
+    """Run a saved rule immediately using the same temporary override path."""
+    now = datetime.now().astimezone()
+    runtime_path = settings.data_dir / "rule-runtime.json"
+    runtime = _read_json(runtime_path, {})
+    if not isinstance(runtime, dict):
+        runtime = {}
+    design = _read_json(settings.data_dir / "designs" / rule["design_id"] / "design.json", None)
+    if not design:
+        raise HTTPException(404, "Rule item not found")
+    overrides = runtime.setdefault("overrides", {})
+    for device_id in rule.get("target_device_ids", ["simulator"]):
+        device = get_device(settings, device_id)
+        previous = overrides.get(device_id, {}).get("assignment", device.get("assignment"))
+        display_item(settings, device_id, design,
+                     assignment={"type": "item", "item_id": design["id"], "rule_id": rule["id"]})
+        duration = rule.get("duration", 600)
+        expires = None if duration == "until_change" else (now + timedelta(seconds=int(duration))).isoformat()
+        overrides[device_id] = {"assignment": previous, "expires_at": expires,
+                                "rule_id": rule["id"], "until_change": expires is None}
+    _write_schedule(runtime_path, runtime)
+
+
+def _sync_playlist_devices(settings: Settings, playlist: dict) -> None:
+    """Keep screen assignments and the playlist target list in sync."""
+    targets = set(playlist.get("target_device_ids", []))
+    for device in get_devices(settings):
+        assignment = device.get("assignment") or {}
+        if assignment.get("type") == "playlist" and assignment.get("playlist_id") == playlist["id"] and device["id"] not in targets:
+            set_assignment(settings, device["id"], None)
+        elif device["id"] in targets:
+            set_assignment(settings, device["id"], {"type": "playlist", "playlist_id": playlist["id"]})
+
+
+def _detach_devices_from_playlists(settings: Settings, device_ids: list[str], keep_playlist: str | None = None) -> list[dict]:
+    """Remove moved screens from stale playlist target lists."""
+    selected = set(device_ids)
+    playlists = list_playlists(settings)
+    changed = False
+    for playlist in playlists:
+        if playlist.get("id") == keep_playlist:
+            continue
+        targets = playlist.get("target_device_ids", [])
+        updated = [device_id for device_id in targets if device_id not in selected]
+        if updated != targets:
+            playlist["target_device_ids"] = updated
+            changed = True
+    if changed:
+        _write_schedule(settings.data_dir / "playlists.json", playlists)
+    return playlists
 
 
 def _read_json(path: Path, fallback):
@@ -441,7 +626,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "status": integration.status if integration else "pending",
                 "detail": integration.detail if integration else None,
             },
-            "devices": [_simulator_state(settings)],
+            "devices": get_devices(settings),
         }
 
     @app.post("/api/render/preview")
@@ -451,7 +636,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if len(data) > MAX_UPLOAD:
             raise HTTPException(413, "Image exceeds 20 MB")
         try:
-            result = render_image(io.BytesIO(data))
+            original = fit_image(Image.open(io.BytesIO(data)))
+            result = render_rgb(original.tobytes())
         except Exception as err:  # noqa: BLE001 - onbekende of kapotte image
             raise HTTPException(400, f"Could not read image: {err}") from err
         return Response(content=result.preview_png(), media_type="image/png")
@@ -478,9 +664,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/home-assistant/entities")
     async def home_assistant_entities(domain: str = "weather") -> list[dict]:
-        """List weather, sensor, or calendar entities for template data binding."""
-        if domain not in {"weather", "sensor", "calendar"}:
-            raise HTTPException(422, "Supported Home Assistant domains: weather, sensor, calendar")
+        """List supported Home Assistant entities for live item data."""
+        if domain not in {"weather", "sensor", "calendar", "todo"}:
+            raise HTTPException(422, "Supported Home Assistant domains: weather, sensor, calendar, todo")
         states = await _ha_api_get(settings, "states")
         return [
             {"entity_id": item["entity_id"], "name": item.get("attributes", {}).get("friendly_name", item["entity_id"]),
@@ -635,14 +821,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
             if not isinstance(data, bytes) or not media_type.startswith("image/"):
                 raise ImmichError("Immich did not return an image preview")
-            result = render_image(io.BytesIO(data))
+            original = fit_image(Image.open(io.BytesIO(data)))
+            result = render_rgb(original.tobytes())
         except ImmichError as err:
             raise HTTPException(502, str(err)) from err
         except Exception as err:  # noqa: BLE001 - reject unsupported image data
             raise HTTPException(422, "Could not process the Immich image") from err
         return _store_design(settings, f"Immich {asset_id[:8]}", result,
                              source_filename=f"{asset_id}.jpg", template_id="photo",
-                             template_values={"immich_asset_id": asset_id})
+                             template_values={"immich_asset_id": asset_id}, source_image=original,
+                             original_image=original, design_type="photo")
 
     @app.get("/api/playlists")
     async def get_playlists() -> list[dict]:
@@ -650,11 +838,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/playlists", status_code=201)
     async def create_playlist(payload: dict = Body(...)) -> dict:
-        return save_playlist(settings, payload)
+        saved = save_playlist(settings, payload)
+        _sync_playlist_devices(settings, saved)
+        return saved
 
     @app.put("/api/playlists/{playlist_id}")
     async def update_playlist(playlist_id: str, payload: dict = Body(...)) -> dict:
-        return save_playlist(settings, payload, playlist_id)
+        saved = save_playlist(settings, payload, playlist_id)
+        _sync_playlist_devices(settings, saved)
+        return saved
 
     @app.delete("/api/playlists/{playlist_id}", status_code=204)
     async def remove_playlist(playlist_id: str) -> Response:
@@ -678,6 +870,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         delete_rule(settings, rule_id)
         return Response(status_code=204)
 
+    @app.post("/api/rules/{rule_id}/test")
+    async def test_rule(rule_id: str) -> dict:
+        rule = next((item for item in list_rules(settings) if item.get("id") == rule_id), None)
+        if rule is None:
+            raise HTTPException(404, "Rule not found")
+        await _test_rule(settings, rule)
+        return {"tested": True, "devices": get_devices(settings)}
+
     @app.post("/api/notify", status_code=201)
     async def notify(payload: dict = Body(...)) -> dict:
         """Render a notification card and show it on the current output target."""
@@ -687,14 +887,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(422, "Enter a title of up to 80 characters")
         if not isinstance(message, str) or not message.strip() or len(message) > 500:
             raise HTTPException(422, "Enter a message of up to 500 characters")
-        result = render_rgb(create_template("notification", {
-            "title": title.strip(), "message": message.strip()
+        result = render_flat(create_template("notification", {
+            "title": title.strip(), "subtitle": message.strip()
         }).tobytes())
         design = _store_design(settings, f"Notification: {title.strip()[:60]}", result,
                                template_id="notification",
-                               template_values={"title": title.strip(), "message": message.strip()})
-        device = _save_simulator_state(settings, design)
-        return {"design": design, "device": device}
+                               template_values={"title": title.strip(), "subtitle": message.strip()},
+                               source_image=create_template("notification", {
+                                   "title": title.strip(), "subtitle": message.strip()
+                               }), design_type="notification")
+        target_ids = payload.get("target_device_ids")
+        devices = get_devices(settings)
+        if target_ids is None:
+            target_ids = [device["id"] for device in devices]
+        if not isinstance(target_ids, list) or not target_ids or any(not isinstance(value, str) for value in target_ids):
+            raise HTTPException(422, "Choose one or more target screens")
+        shown = []
+        for device_id in dict.fromkeys(target_ids):
+            shown.append(display_item(settings, device_id, design,
+                                      assignment={"type": "item", "item_id": design["id"], "slice": None}))
+        return {"design": design, "devices": shown}
 
     @app.post("/api/templates/{template_id}/preview")
     async def template_preview(
@@ -713,7 +925,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             except Exception as err:  # noqa: BLE001 - bad upload
                 raise HTTPException(400, f"Could not read image: {err}") from err
         try:
-            result = render_rgb(create_template(template_id, _parse_values(values), source).tobytes())
+            template = create_template(template_id, _parse_values(values), source)
+            spec = next((item for item in TEMPLATE_SPECS if item["id"] == template_id), None)
+            result = (render_rgb if spec and spec.get("type") == "photo" else render_flat)(template.tobytes())
         except ValueError as err:
             raise HTTPException(422, str(err)) from err
         return Response(content=result.preview_png(), media_type="image/png")
@@ -748,7 +962,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 raise HTTPException(422, "Connect an ICS feed before enabling automatic refresh")
         try:
             image = create_template(template_id, template_values, source)
-            result = render_rgb(image.tobytes())
+            spec = next((item for item in TEMPLATE_SPECS if item["id"] == template_id), None)
+            design_type = spec.get("type", "photo") if spec else "photo"
+            result = (render_rgb if design_type == "photo" else render_flat)(image.tobytes())
         except ValueError as err:
             raise HTTPException(422, str(err)) from err
         return _store_design(
@@ -759,6 +975,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             template_id=template_id,
             template_values=template_values,
             source_refresh=dynamic_sources,
+            source_image=image,
+            original_image=source if design_type == "photo" else None,
+            design_type=design_type,
         )
 
     @app.post("/api/designs", status_code=201)
@@ -771,11 +990,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if len(data) > MAX_UPLOAD:
             raise HTTPException(413, "Image exceeds 20 MB")
         try:
-            result = render_image(io.BytesIO(data))
+            original = fit_image(Image.open(io.BytesIO(data)))
+            result = render_rgb(original.tobytes())
         except Exception as err:  # noqa: BLE001 - onbekende of kapotte image
             raise HTTPException(400, f"Could not read image: {err}") from err
 
-        return _store_design(settings, clean_name, result, source_filename=file.filename or "upload")
+        return _store_design(settings, clean_name, result, source_filename=file.filename or "upload",
+                             template_id="photo", template_values={}, source_image=original,
+                             original_image=original, design_type="photo")
 
     @app.post("/api/designs/import-folder", status_code=201)
     async def import_folder(files: list[UploadFile] = File(...)) -> dict:
@@ -794,12 +1016,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 rejected.append({"name": Path(file.filename or "image").name, "reason": "empty file"})
                 continue
             try:
-                result = render_image(io.BytesIO(data))
+                original = fit_image(Image.open(io.BytesIO(data)))
+                result = render_rgb(original.tobytes())
             except Exception as err:  # noqa: BLE001 - skip unsupported or damaged files
                 rejected.append({"name": Path(file.filename or "image").name, "reason": str(err)[:160]})
                 continue
             name = Path(file.filename or "Image").stem[:70] or "Image"
-            imported.append(_store_design(settings, name, result, source_filename=file.filename or "upload"))
+            imported.append(_store_design(settings, name, result, source_filename=file.filename or "upload",
+                                          template_id="photo", template_values={}, source_image=original,
+                                          original_image=original, design_type="photo"))
         return {"imported": imported, "rejected": rejected}
 
     @app.get("/api/designs/{design_id}")
@@ -819,6 +1044,96 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         _read_design(path)
         return FileResponse(path / "preview.png", media_type="image/png")
 
+    @app.get("/api/designs/{design_id}/original")
+    async def get_original(design_id: str) -> Response:
+        path = _design_path(settings, design_id)
+        metadata = _read_design(path)
+        original = path / "original.png"
+        if metadata.get("type") != "photo" or not original.is_file():
+            raise HTTPException(404, "This item has no original photo")
+        return FileResponse(original, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/designs/{design_id}/preview-slice")
+    async def preview_slice(design_id: str, index: int, count: int) -> Response:
+        path = _design_path(settings, design_id)
+        metadata = _read_design(path)
+        if count < 2 or count > 4 or index < 0 or index >= count:
+            raise HTTPException(422, "Choose a valid slice of 2 to 4 screens")
+        source_path = path / "source.png"
+        source = Image.open(source_path if source_path.is_file() else path / "preview.png").convert("RGB")
+        left, right = source.width * index // count, source.width * (index + 1) // count
+        sliced = source.crop((left, 0, right, source.height)).resize((WIDTH, HEIGHT), Image.Resampling.LANCZOS)
+        renderer = render_rgb if metadata.get("type") == "photo" else render_flat
+        return Response(renderer(sliced.tobytes()).preview_png(), media_type="image/png")
+
+    @app.put("/api/designs/{design_id}")
+    async def update_design(design_id: str, payload: dict = Body(...)) -> dict:
+        path = _design_path(settings, design_id)
+        metadata = _read_design(path)
+        name = payload.get("name", metadata.get("name"))
+        if not isinstance(name, str) or not name.strip() or len(name.strip()) > 80:
+            raise HTTPException(422, "Enter a name of up to 80 characters")
+        config = payload.get("config", metadata.get("config", metadata.get("template_values", {})))
+        if not isinstance(config, dict):
+            raise HTTPException(422, "Item configuration must be an object")
+        template_id = metadata.get("template")
+        raw_refresh = payload.get("source_refresh", metadata.get("source_refresh") or {"enabled": False})
+        try:
+            source_refresh = _parse_source_refresh(json.dumps(raw_refresh), template_id) if template_id else None
+        except (TypeError, ValueError) as err:
+            raise HTTPException(422, "Refresh settings must be valid JSON") from err
+        if source_refresh and (source_refresh.get("weather_entity") or source_refresh.get("calendar_entity") or source_refresh.get("sensor_entity") or source_refresh.get("todo_entity")) and not settings.supervisor_token:
+            raise HTTPException(422, "Home Assistant entities for refresh are available only in HA app mode")
+        if source_refresh and source_refresh.get("ics") and not load_ics_url(settings.data_dir):
+            raise HTTPException(422, "Connect an ICS feed before enabling automatic refresh")
+        source_path = path / "source.png"
+        source = Image.open(source_path).convert("RGB") if source_path.is_file() else None
+        item_type = metadata.get("type", "photo")
+        if item_type == "photo":
+            original_path = path / "original.png"
+            if not original_path.is_file():
+                raise HTTPException(409, "This photo predates original-image storage and cannot be re-edited")
+            adjustment = payload.get("adjust", metadata.get("adjust", {}))
+            if not isinstance(adjustment, dict):
+                raise HTTPException(422, "Photo adjustments must be an object")
+            try:
+                brightness = float(adjustment.get("brightness", 0))
+                contrast = float(adjustment.get("contrast", 0))
+            except (TypeError, ValueError) as err:
+                raise HTTPException(422, "Brightness and contrast must be numbers") from err
+            if not -80 <= brightness <= 80 or not -60 <= contrast <= 90:
+                raise HTTPException(422, "Brightness or contrast is outside the supported range")
+            original = Image.open(original_path).convert("RGB")
+            adjusted = ImageEnhance.Brightness(original).enhance(max(0.1, 1 + brightness / 100))
+            adjusted = ImageEnhance.Contrast(adjusted).enhance(max(0.1, 1 + contrast / 100))
+            source = adjusted
+            result = render_rgb(adjusted.tobytes())
+            metadata["adjust"] = {"brightness": brightness, "contrast": contrast}
+            metadata["source_filename"] = metadata.get("source_filename")
+            adjusted.save(source_path, format="PNG", optimize=True)
+        else:
+            try:
+                rendered = create_template(template_id, config, source)
+                result = render_rgb(rendered.tobytes()) if item_type == "photo" else render_flat(rendered.tobytes())
+            except ValueError as err:
+                raise HTTPException(422, str(err)) from err
+            rendered.save(source_path, format="PNG", optimize=True)
+            metadata["template_values"] = config
+            metadata["config"] = config
+        metadata["name"] = name.strip()
+        metadata["source_refresh"] = source_refresh
+        metadata["updated_at"] = datetime.now(timezone.utc).isoformat()
+        (path / "frame.bin").write_bytes(result.frame)
+        (path / "preview.png").write_bytes(result.preview_png())
+        (path / "design.json").write_text(json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8")
+        for device in get_devices(settings):
+            state = get_device_state(settings, device["id"])
+            current = state.get("current_item") or state.get("current_design") or {}
+            assignment = device.get("assignment") or {}
+            if current.get("id") == design_id and assignment.get("type") != "playlist":
+                display_item(settings, device["id"], metadata, assignment=assignment)
+        return metadata
+
     @app.delete("/api/designs/{design_id}", status_code=204)
     async def delete_design(design_id: str) -> Response:
         path = _design_path(settings, design_id)
@@ -832,8 +1147,96 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/devices")
     async def list_devices() -> list[dict]:
-        """Show available devices; currently this includes the local simulator."""
-        return [_simulator_state(settings)]
+        """Return the ordered screen inventory and last known display state."""
+        return get_devices(settings)
+
+    @app.post("/api/devices", status_code=201)
+    async def add_device(payload: dict = Body(...)) -> dict:
+        """Add a development simulator representing another PicPak screen."""
+        return create_simulated_device(settings, payload.get("name"), payload.get("case_color", "black"))
+
+    @app.post("/api/devices/assign")
+    async def assign_screens(payload: dict = Body(...)) -> dict:
+        device_ids = payload.get("device_ids")
+        assignment = payload.get("assignment")
+        if not isinstance(device_ids, list) or not device_ids or any(not isinstance(value, str) for value in device_ids):
+            raise HTTPException(422, "Choose one or more screens")
+        if len(set(device_ids)) != len(device_ids):
+            raise HTTPException(422, "Choose each screen only once")
+        for device_id in device_ids:
+            get_device(settings, device_id)
+        if assignment is not None:
+            if not isinstance(assignment, dict) or assignment.get("type") not in {"item", "playlist"}:
+                raise HTTPException(422, "Choose an item or playlist assignment")
+            if assignment["type"] == "item":
+                item_id = assignment.get("item_id")
+                if not isinstance(item_id, str):
+                    raise HTTPException(422, "An item assignment needs an item ID")
+                design = _read_design(_design_path(settings, item_id))
+                split = assignment.get("slice")
+                if split is not None and (not isinstance(split, dict) or isinstance(split.get("count"), bool)
+                                          or split.get("count") not in {2, 3, 4}
+                                          or len(device_ids) != split.get("count")
+                                          or len(set(device_ids)) != len(device_ids)):
+                    raise HTTPException(422, "Choose 2–4 unique screens, one for each image slice")
+                _detach_devices_from_playlists(settings, device_ids)
+                set_assignments(settings, device_ids, assignment)
+                devices = [get_device(settings, device_id) for device_id in device_ids]
+                for position, device in enumerate(devices):
+                    slice_info = {"index": position, "count": len(devices)} if split else None
+                    display_item(settings, device["id"], design,
+                                 assignment={"type": "item", "item_id": item_id, "slice": slice_info},
+                                 slice_info=slice_info)
+                return {"devices": get_devices(settings)}
+            playlist_id = assignment.get("playlist_id")
+            playlists = list_playlists(settings)
+            playlist = next((item for item in playlists if item.get("id") == playlist_id), None)
+            if playlist is None:
+                raise HTTPException(404, "Playlist not found")
+            playlists = _detach_devices_from_playlists(settings, device_ids, keep_playlist=playlist_id)
+            playlist = next(item for item in playlists if item.get("id") == playlist_id)
+            set_assignments(settings, device_ids, assignment)
+            playlist["target_device_ids"] = sorted(set(playlist.get("target_device_ids", [])) | set(device_ids))
+            _write_schedule(settings.data_dir / "playlists.json", playlists)
+        else:
+            _detach_devices_from_playlists(settings, device_ids)
+            set_assignments(settings, device_ids, None)
+        return {"devices": get_devices(settings)}
+
+    @app.patch("/api/devices/{device_id}")
+    async def rename_device(device_id: str, payload: dict = Body(...)) -> dict:
+        device = get_device(settings, device_id)
+        name = payload.get("name")
+        if not isinstance(name, str) or not name.strip() or len(name.strip()) > 60:
+            raise HTTPException(422, "Enter a screen name of up to 60 characters")
+        inventory = _read_json(settings.data_dir / "devices.json", [])
+        target = next(item for item in inventory if item["id"] == device_id)
+        target["name"] = name.strip()
+        _write_schedule(settings.data_dir / "devices.json", inventory)
+        return {**device, "name": name.strip()}
+
+    @app.get("/api/devices/{device_id}/preview")
+    async def device_preview(device_id: str) -> Response:
+        path = device_image_path(settings, device_id, "preview.png")
+        if not path.is_file():
+            raise HTTPException(404, "This screen has no displayed item yet")
+        return FileResponse(path, media_type="image/png")
+
+    @app.get("/api/devices/{device_id}/frame")
+    async def device_frame(device_id: str) -> Response:
+        path = device_image_path(settings, device_id, "frame.bin")
+        if not path.is_file():
+            raise HTTPException(404, "This screen has no displayed item yet")
+        return FileResponse(path, media_type="application/octet-stream", filename=f"{device_id}-frame.bin")
+
+    @app.post("/api/devices/{device_id}/show")
+    async def show_on_device(device_id: str, payload: dict = Body(...)) -> dict:
+        item_id = payload.get("item_id", payload.get("design_id"))
+        if not isinstance(item_id, str):
+            raise HTTPException(422, "item_id is required")
+        design = _read_design(_design_path(settings, item_id))
+        return display_item(settings, device_id, design,
+                            assignment={"type": "item", "item_id": item_id, "slice": None})
 
     @app.post("/api/devices/simulator/show")
     async def simulator_show(payload: dict = Body(...)) -> dict:

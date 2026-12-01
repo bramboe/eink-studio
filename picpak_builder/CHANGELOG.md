@@ -1,8 +1,24 @@
 # Changelog
 
-## 0.0.28
+## 0.0.29
 
-- Restored the 0.0.22 app and integration. Releases 0.0.23 to 0.0.27 (the first screens-and-rules redesign and its mobile fixes) are withdrawn; the approved redesign in `design/ui-redesign/` will be built again. Data saved by those releases stays in place.
+- Restored the 0.0.24 app and integration (screens-and-rules interface with the first mobile layouts). Releases 0.0.25 to 0.0.28 are withdrawn.
+
+## 0.0.24
+
+- Improved mobile layouts across navigation, screen selection, upload, content creation, library cards, playlists, rules, and editors.
+- Added safe-area spacing for notched phones, larger touch targets, mobile-sized form text, and a compact selection bar that stays within narrow screens.
+- Prevented the upload controls and screen carousel from forcing horizontal page overflow on small phones.
+
+## 0.0.23
+
+- Replaced the four-tab interface with a responsive Screens and Rules workspace, item editor, original-photo preview, adjustment controls, and a flat-colour renderer for text and graphics.
+- Added four simulator screen records, fixed-item and playlist assignments, split-photo preview and ordered assignment across up to four screens.
+- Added independently advancing playlists with screen targets, ordering, pause/resume, intervals, and quiet hours.
+- Added rule target screens, temporary display durations, immediate testing, and restoration of the previous screen assignment.
+- Added scheduled Home Assistant refresh for calendar, to-do, and sensor items while preserving the previous frame if a source fails.
+- Preserved `picpak.show` and `picpak.notify`, with optional target screen IDs and all-screen defaults.
+- Passed all 52 unit/API tests, including renderer-reference, screen split, playlist, and rule coverage.
 
 ## 0.0.22
 
@@ -136,4 +152,3 @@
 - Translate remaining application errors, UI fallbacks, and test fixtures into English.
 - Keep the Immich API test isolated from external network access.
 - Correct the recurrence error-message assertion. GitHub Actions now passes all 35 tests and builds the standalone Docker image.
-

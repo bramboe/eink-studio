@@ -154,12 +154,12 @@ The core runs without Home Assistant; HA is an optional layer, similar to ESPHom
 
 One service with a UI and API, distributed as Docker, LXC, or a Home Assistant app (same container through ingress). It handles discovery, flashing, backups and restore, BWRY rendering, firmware OTA, and pluggable sources such as folders, Immich, ICS, weather, and HA.
 
-The four UI tabs are:
+The current UI has two sections:
 
-1. **Devices:** discover, flash, restore, battery, last seen, and firmware per frame.
-2. **Designs:** compose templates and preview in four colours.
-3. **Playback:** schedule rotations and quiet hours per frame or group.
-4. **Rules:** “when X happens, show Y,” such as a doorbell snapshot on a hallway frame for ten minutes.
+1. **Screens:** select simulator screens, upload photos, create text, agenda, weekly-menu, reminder, or sensor items, edit previews, assign fixed items, and manage playlists. Photo assignments can be previewed as two to four ordered slices before sending.
+2. **Rules:** show an item on selected screens when a time or Home Assistant entity state matches. A rule can be tested immediately and restores the previous screen assignment after its duration.
+
+The software simulator currently has four seeded screens. Physical PicPak discovery, screen output, battery telemetry, flashing, and restore remain future hardware work.
 
 ### Home Assistant integration
 

@@ -4,6 +4,10 @@ show:
       required: true
       selector:
         text:
+    target_device_ids:
+      description: Screen IDs from PicPak Builder. Leave empty to show on every screen.
+      selector:
+        object:
 notify:
   fields:
     message:
@@ -14,6 +18,10 @@ notify:
     title:
       selector:
         text:
+    target_device_ids:
+      description: Screen IDs from PicPak Builder. Leave empty to show on every screen.
+      selector:
+        object:
 ble_read:
   fields:
     address:

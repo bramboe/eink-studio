@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT / "picpak_builder" / "app"))
 from PIL import Image  # noqa: E402
 
 from picpak.render import (  # noqa: E402
-    FRAME_BYTES, HEIGHT, WIDTH, pack, quantize_dither, render_image, render_rgb, unpack,
+    FRAME_BYTES, HEIGHT, WIDTH, pack, quantize_dither, quantize_flat, render_flat, render_image, render_rgb, unpack,
 )
 
 REF_JS = ROOT / "tools" / "reference_topicpak.js"
@@ -71,12 +71,18 @@ class RenderTests(unittest.TestCase):
         blue = bytes([0, 0, 255]) * (WIDTH * HEIGHT)
         self.assertEqual(set(render_rgb(blue).codes), {0})
 
+    def test_flat_renderer_does_not_spread_error(self):
+        # A crisp UI/text fill maps each pixel independently rather than dithering neighbours.
+        rgb = bytes([248, 248, 248]) * (WIDTH * HEIGHT)
+        self.assertEqual(set(quantize_flat(rgb)), {1})
+        self.assertEqual(set(render_flat(rgb).codes), {1})
+
     def test_flip_and_pack_roundtrip(self):
         codes = bytearray(random.Random(7).randrange(4) for _ in range(WIDTH * HEIGHT))
         frame = pack(codes)
         self.assertEqual(len(frame), 30000)
         self.assertEqual(unpack(frame), codes)
-        # eerste byte = linksonder (rij H-1), MSB = meest linkse pixel
+        # First byte maps to the bottom-left group; MSB is the leftmost pixel.
         last_row = (HEIGHT - 1) * WIDTH
         expect = (codes[last_row] << 6) | (codes[last_row + 1] << 4) | (codes[last_row + 2] << 2) | codes[last_row + 3]
         self.assertEqual(frame[0], expect)

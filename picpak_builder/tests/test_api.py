@@ -8,8 +8,8 @@ import tempfile
 import unittest
 from io import BytesIO
 import asyncio
-from datetime import datetime, timedelta, timezone
-from unittest.mock import patch
+from datetime import datetime, timezone
+from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
 from PIL import Image
@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "picpak_builder" / "app"))
 
 from picpak.config import Settings  # noqa: E402
-from picpak.main import _refresh_dynamic_designs, create_app  # noqa: E402
+from picpak.main import _refresh_dynamic_designs, _schedule_tick, create_app  # noqa: E402
 
 
 class BuilderApiTests(unittest.TestCase):
@@ -41,7 +41,8 @@ class BuilderApiTests(unittest.TestCase):
     def test_templates_designs_and_simulator_round_trip(self):
         templates = self.client.get("/api/templates").json()
         self.assertEqual({item["id"] for item in templates}, {
-            "photo", "photo_clock", "weather_calendar", "notification", "energy"
+            "photo", "photo_clock", "weather_calendar", "notification", "energy",
+            "text", "agenda", "weekly_menu", "reminders", "sensor",
         })
 
         values = {"title": "Test notification", "message": "Connection restored."}
@@ -104,6 +105,79 @@ class BuilderApiTests(unittest.TestCase):
         })
         self.assertEqual(wrong_enabled.status_code, 422)
 
+    def test_multiple_playlists_targets_and_rule_test(self):
+        item = self.client.post("/api/designs/template", data={
+            "name": "Rule card", "template_id": "notification",
+            "values": '{"title":"Test","subtitle":"Temporary item"}',
+        }).json()
+        devices = self.client.get("/api/devices").json()
+        target_ids = [devices[1]["id"], devices[2]["id"]]
+        for name in ("Kitchen loop", "Bedroom loop"):
+            created = self.client.post("/api/playlists", json={
+                "name": name, "design_ids": [item["id"]], "interval_seconds": 60,
+                "target_device_ids": target_ids[:1] if name.startswith("Kitchen") else target_ids[1:],
+            })
+            self.assertEqual(created.status_code, 201, created.text)
+        self.assertEqual(len(self.client.get("/api/playlists").json()), 2)
+        self.assertEqual([device["assignment"]["type"] for device in self.client.get("/api/devices").json()[1:3]], ["playlist", "playlist"])
+
+        rule = self.client.post("/api/rules", json={
+            "name": "Temporary screen", "design_id": item["id"],
+            "trigger": {"type": "time", "at": "08:30"},
+            "target_device_ids": [target_ids[0]], "duration": 120,
+        })
+        self.assertEqual(rule.status_code, 201, rule.text)
+        tested = self.client.post(f"/api/rules/{rule.json()['id']}/test")
+        self.assertEqual(tested.status_code, 200, tested.text)
+        state = self.client.get("/api/devices").json()
+        kitchen = next(device for device in state if device["id"] == target_ids[0])
+        self.assertEqual(kitchen["current_item"]["id"], item["id"])
+        self.assertEqual(kitchen["assignment"]["type"], "item")
+
+    def test_playlist_advances_in_sync_and_rule_restores_previous_assignment(self):
+        item = self.client.post("/api/designs/template", data={
+            "name": "Loop item", "template_id": "notification",
+            "values": '{"title":"Loop","subtitle":"Same on all screens"}',
+        }).json()
+        devices = self.client.get("/api/devices").json()
+        targets = [devices[1]["id"], devices[2]["id"]]
+        playlist = self.client.post("/api/playlists", json={
+            "name": "Shared loop", "design_ids": [item["id"]], "interval_seconds": 3600,
+            "target_device_ids": targets,
+        }).json()
+        asyncio.run(_schedule_tick(self.settings))
+        shown = self.client.get("/api/devices").json()
+        self.assertEqual([device["current_item"]["id"] for device in shown if device["id"] in targets], [item["id"], item["id"]])
+
+        rule = self.client.post("/api/rules", json={
+            "name": "Temporary override", "design_id": item["id"],
+            "trigger": {"type": "time", "at": "08:30"},
+            "target_device_ids": [targets[0]], "duration": 120,
+        }).json()
+        self.client.post(f"/api/rules/{rule['id']}/test")
+        runtime_path = self.settings.data_dir / "rule-runtime.json"
+        runtime = __import__("json").loads(runtime_path.read_text())
+        runtime["overrides"][targets[0]]["expires_at"] = "2000-01-01T00:00:00+00:00"
+        runtime_path.write_text(__import__("json").dumps(runtime))
+        asyncio.run(_schedule_tick(self.settings))
+        restored = next(device for device in self.client.get("/api/devices").json() if device["id"] == targets[0])
+        self.assertEqual(restored["assignment"], {"type": "playlist", "playlist_id": playlist["id"]})
+
+    def test_photo_split_preview_and_assignment(self):
+        image = BytesIO()
+        Image.new("RGB", (800, 300), (200, 30, 50)).save(image, format="PNG")
+        saved = self.client.post("/api/designs", data={"name": "Wide",}, files={"file": ("wide.png", image.getvalue(), "image/png")})
+        self.assertEqual(saved.status_code, 201, saved.text)
+        item = saved.json()
+        split_previews = [self.client.get(f"/api/designs/{item['id']}/preview-slice?index={i}&count=2") for i in range(2)]
+        self.assertTrue(all(response.status_code == 200 for response in split_previews))
+        targets = [device["id"] for device in self.client.get("/api/devices").json()[:2]]
+        assigned = self.client.post("/api/devices/assign", json={
+            "device_ids": targets, "assignment": {"type": "item", "item_id": item["id"], "slice": {"count": 2}},
+        })
+        self.assertEqual(assigned.status_code, 200, assigned.text)
+        self.assertEqual([device["assignment"]["slice"]["index"] for device in assigned.json()["devices"][:2]], [0, 1])
+
     def test_local_folder_import_creates_designs(self):
         image = BytesIO()
         Image.new("RGB", (40, 30), (220, 120, 60)).save(image, format="PNG")
@@ -149,8 +223,7 @@ class BuilderApiTests(unittest.TestCase):
         self.assertEqual(imported.json()["template"], "photo")
 
     def test_ics_feed_connect_refresh_and_disconnect(self):
-        start = (datetime.now(timezone.utc) + timedelta(days=1)).strftime("%Y%m%dT120000Z")
-        payload = f"BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:{start}\r\nSUMMARY:Home\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n".encode()
+        payload = b"BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:20261201T170000Z\r\nSUMMARY:Home\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
         with patch("picpak.main.fetch_ics", return_value=payload):
             connected = self.client.post("/api/sources/ics/connect", json={
                 "url": "https://calendar.example/private.ics?token=secret",
@@ -172,8 +245,7 @@ class BuilderApiTests(unittest.TestCase):
         })
         self.assertEqual(rejected.status_code, 422)
 
-        start = (datetime.now(timezone.utc) + timedelta(days=1)).strftime("%Y%m%dT120000Z")
-        payload = f"BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:{start}\r\nSUMMARY:Home\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n".encode()
+        payload = b"BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:20261130T170000Z\r\nSUMMARY:Home\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
         with patch("picpak.main.fetch_ics", return_value=payload):
             connected = self.client.post("/api/sources/ics/connect", json={"url": "https://calendar.example/feed.ics"})
         self.assertEqual(connected.status_code, 200, connected.text)
@@ -193,6 +265,32 @@ class BuilderApiTests(unittest.TestCase):
         self.assertEqual(
             self.client.get("/api/devices").json()[0]["current_design"]["id"], design["id"]
         )
+
+    def test_todo_refresh_updates_a_reminders_item(self):
+        settings = Settings(
+            data_dir=self.settings.data_dir, log_level="error", install_integration=False,
+            supervisor_token="test-supervisor-token", ha_config_dir=None,
+        )
+        client = TestClient(create_app(settings))
+        client.__enter__()
+        try:
+            saved = client.post("/api/designs/template", data={
+                "name": "Shopping reminders", "template_id": "reminders",
+                "values": '{"list":"Shopping","items":"Old item","show_max":"6"}',
+                "source_refresh": '{"enabled":true,"interval_minutes":15,"todo_entity":"todo.shopping_list"}',
+            })
+            self.assertEqual(saved.status_code, 201, saved.text)
+            result = {"service_response": {"todo.shopping_list": {"items": [
+                {"summary": "Milk", "status": "needs_action"},
+                {"summary": "Bread", "status": "needs_action"},
+            ]}}}
+            with patch("picpak.main._ha_api_post", new=AsyncMock(return_value=result)) as get_items:
+                asyncio.run(_refresh_dynamic_designs(settings, datetime.now(timezone.utc)))
+            get_items.assert_awaited_once()
+            refreshed = client.get(f"/api/designs/{saved.json()['id']}").json()
+            self.assertEqual(refreshed["config"]["items"], "Milk\nBread")
+        finally:
+            client.__exit__(None, None, None)
 
     def test_battery_profile_and_estimate_api(self):
         self.assertIsNone(self.client.get("/api/power-profile").json()["profile"])
