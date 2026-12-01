@@ -62,13 +62,13 @@ M0–M4 can progress without a physical PicPak. M5 requires frame 1.
 
 After M8: IMU events, local photo cache, triptych mode, MCP for dashboards, OpenDisplay output, and additional colours through custom waveforms.
 
-## Progress as of 1 December 2026 · version 0.0.26
+## Progress as of 1 December 2026 · version 0.0.27
 
 | Milestone | Status | Delivered | Remaining work |
 | --- | --- | --- | --- |
 | M0 | Implemented; CI and standalone image build pass | App/container skeleton, repository metadata, CI workflow; app installation verified on Home Assistant OS | Validate with an external Home Assistant user |
 | M1 | Implemented; reference parity verified | BWRY renderer, previews, photo and flat-colour templates; golden comparison with the JavaScript reference | Template appearance should be reviewed on the physical panel |
-| M2 | Software simulator implemented | Mobile-responsive Screens and Rules UI, four simulator screens, item library/editor, split preview, multi-playlists, quiet hours, temporary rules and restore | Simulator runs in software; it is not ESP32-C3 firmware |
+| M2 | Software simulator implemented | Responsive Screens and Rules UI, four simulator screens, item library/editor, split preview, multi-playlists, quiet hours, temporary rules and restore | Simulator runs in software; it is not ESP32-C3 firmware |
 | M3 | Implemented; validated on Home Assistant OS | Config flow, per-screen status entities, target-aware `picpak.show` and `picpak.notify`; 52 API/unit tests pass | Validate with an external Home Assistant user |
 | M4 | C6 BLE transport and V0.5.0 protocol simulator validated through HA | HA discovered the C6 through an ESPHome Bluetooth proxy; GATT reads/writes, notification echo, and a 30,000-byte frame round trip passed. | Validate real C3/PicPak behavior and current stock firmware compatibility; protocol simulation is not a frame implementation. |
 | M5 | Blocked | Research and test procedure documented | PicPak hardware, USB access, measurement equipment, and verified dump/eFuse results |

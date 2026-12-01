@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.27
+
+- Restored the pre-mobile CSS and viewport settings to bring back the original desktop sizing and layout.
+
 ## 0.0.26
 
 - Restricted touch-based compact layouts to phone and tablet-sized devices, preserving the original roomy desktop layout on larger touchscreens.
