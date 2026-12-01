@@ -250,7 +250,7 @@ async def _ha_api_get(settings: Settings, endpoint: str, query: dict | None = No
     return await asyncio.to_thread(fetch)
 
 
-async def _ha_api_post(settings: Settings, endpoint: str, payload: dict, *, return_response: bool = False):
+async def _ha_api_post(settings: Settings, endpoint: str, payload: dict, *, return_response: bool = False, timeout: int = 10):
     """Call a Home Assistant service through the Supervisor API."""
     if not settings.supervisor_token:
         raise HTTPException(409, "This data source is available only in Home Assistant app mode")
@@ -263,7 +263,7 @@ async def _ha_api_post(settings: Settings, endpoint: str, payload: dict, *, retu
             headers={"Authorization": f"Bearer {settings.supervisor_token}", "Content-Type": "application/json"},
         )
         try:
-            with urllib.request.urlopen(request, timeout=10) as response:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
                 raw = response.read()
                 return json.loads(raw) if raw else None
         except urllib.error.HTTPError as err:
@@ -1508,10 +1508,42 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         """Return the ordered screen inventory and last known display state."""
         return get_devices(settings)
 
+    async def c6_service(service, payload):
+        result = await _ha_api_post(settings, "services/picpak/" + service, payload,
+                                    return_response=True, timeout=110 if "frame" in payload else 25)
+        response = result.get("service_response") if isinstance(result, dict) else None
+        if not isinstance(response, dict):
+            raise HTTPException(502, "Update the PicPak integration and restart Home Assistant")
+        return response
+
+    @app.get("/api/devices/discovered")
+    async def discovered_screens():
+        if not settings.is_ha_app:
+            return []
+        rows = (await c6_service("nearby", {})).get("screens", [])
+        linked = {d.get("ble_address") for d in get_devices(settings)}
+        return [{**r, "already_added": r["address"] in linked} for r in rows]
+
+    @app.post("/api/devices/discovered/{address}/identify")
+    async def identify_nearby(address: str):
+        return await c6_service("contact_c6", {"address": address})
+
+    @app.post("/api/devices/{device_id}/send-frame")
+    async def send_c6_frame(device_id: str):
+        device = get_device(settings, device_id)
+        if not device.get("ble_address"):
+            raise HTTPException(422, "Choose a linked C6")
+        path = device_image_path(settings, device_id, "frame.bin")
+        if not path.is_file():
+            raise HTTPException(409, "Choose content for this screen first")
+        return await c6_service("contact_c6", {"address": device["ble_address"],
+                                "frame": base64.b64encode(path.read_bytes()).decode("ascii")})
+
     @app.post("/api/devices", status_code=201)
     async def add_device(payload: dict = Body(...)) -> dict:
         """Add a development simulator representing another PicPak screen."""
-        if payload.get("kind", "simulator") != "simulator":
+        kind = payload.get("kind", "simulator")
+        if kind not in ("simulator", "c6"):
             raise HTTPException(422, "Choose a simulated screen")
         assignment = payload.get("assignment")
         design = None
@@ -1528,7 +1560,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             else:
                 raise HTTPException(422, "Choose an item or playlist")
             design = _read_design(_design_path(settings, first_id))
+        address = None
+        if kind == "c6":
+            address = payload.get("discovery_token")
+            if not isinstance(address, str) or not any(r["address"] == address for r in await discovered_screens()):
+                raise HTTPException(422, "Choose a nearby C6")
+            identity = await identify_nearby(address)
+            if identity.get("hw_version") != "C6-SIM":
+                raise HTTPException(422, "Unexpected board identity")
+            if any(d.get("ble_address") == address for d in get_devices(settings)):
+                raise HTTPException(409, "Screen already added")
         screen = create_simulated_device(settings, payload.get("name"), payload.get("case_color", "black"))
+        if address:
+            update_device(settings, screen["id"], {"ble_address": address, "firmware": {"mode": "c6",
+                          "version": identity.get("sw_version")}, "serial": identity.get("serial")})
         if assignment:
             try:
                 await assign_screens({"device_ids": [screen["id"]], "assignment": assignment})

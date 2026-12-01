@@ -1,5 +1,5 @@
 name: PicPak Builder
-version: "0.0.51"
+version: "0.0.52"
 slug: picpak_builder
 description: Discover, flash, and manage PicPak e-ink frames in Home Assistant, with an option to restore stock firmware.
 url: https://github.com/bramboe/picpak-builder

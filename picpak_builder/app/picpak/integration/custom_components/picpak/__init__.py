@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import logging
+import base64
+
+from .nearby import nearby, exchange
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
@@ -34,6 +37,22 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     coordinator = PicPakCoordinator(hass, entry.data["url"])
     await coordinator.async_config_entry_first_refresh()
     hass.data[DOMAIN][entry.entry_id] = coordinator
+
+    if not hass.services.has_service(DOMAIN, "nearby"):
+        async def list_nearby(call):
+            return {"screens": [{"address": address, "name": info.name, "rssi": info.rssi, "proxy": info.source}
+                                for address, info in nearby(hass).items()]}
+
+        async def contact_c6(call):
+            frame = call.data.get("frame")
+            raw = base64.b64decode(frame, validate=True) if frame is not None else None
+            return await exchange(hass, call.data["address"], raw)
+
+        hass.services.async_register(DOMAIN, "nearby", list_nearby, schema=vol.Schema({}),
+                                     supports_response=SupportsResponse.ONLY)
+        hass.services.async_register(DOMAIN, "contact_c6", contact_c6, supports_response=SupportsResponse.ONLY,
+                                     schema=vol.Schema({vol.Required("address"): cv.string,
+                                                        vol.Optional("frame"): vol.All(cv.string, vol.Length(min=40000, max=40000))}))
 
     if not hass.services.has_service(DOMAIN, SERVICE_SHOW):
 
@@ -216,6 +235,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         return False
     hass.data[DOMAIN].pop(entry.entry_id, None)
     if not hass.data[DOMAIN]:
+        hass.services.async_remove(DOMAIN, "nearby")
+        hass.services.async_remove(DOMAIN, "contact_c6")
         hass.services.async_remove(DOMAIN, SERVICE_SHOW)
         hass.services.async_remove(DOMAIN, SERVICE_NOTIFY)
         hass.services.async_remove(DOMAIN, "ble_write")

@@ -1,0 +1,54 @@
+"""Find and identify the C6 BLE test peripheral using Home Assistant's scanners."""
+
+import asyncio
+
+from bleak import BleakClient, BleakError
+from homeassistant.components import bluetooth
+from homeassistant.exceptions import HomeAssistantError
+
+from . import protocol as p
+from .ble import normalize_uuid
+
+SERVICE = normalize_uuid("FF00")
+
+
+def nearby(hass):
+    return {info.address.upper(): info for info in bluetooth.async_discovered_service_info(hass, connectable=True)
+            if info.name == "PICPAK-C6-SIM" and SERVICE in (u.lower() for u in info.service_uuids)}
+
+
+async def exchange(hass, address, frame=None):
+    info = nearby(hass).get(address.upper())
+    if not info:
+        raise HomeAssistantError("The C6 is no longer in Bluetooth range")
+    replies = asyncio.Queue()
+    image = normalize_uuid(p.CHR_IMAGE)
+    control = normalize_uuid(p.CHR_CONTROL)
+
+    async def reply():
+        return await asyncio.wait_for(replies.get(), 6)
+
+    try:
+        async with asyncio.timeout(100), BleakClient(info.device, timeout=12) as client:
+            await client.start_notify(image, lambda _, data: replies.put_nowait(bytes(data)))
+            await client.write_gatt_char(control, p.device_version_packet(), response=True)
+            identity = p.parse_device_version(await reply())
+            if identity["hw_version"] != "C6-SIM":
+                raise HomeAssistantError("The board did not identify itself as a C6 simulator")
+            if frame is not None:
+                if len(frame) != p.FRAME_BYTES:
+                    raise HomeAssistantError("Invalid PicPak frame size")
+                # Slot 1 is the test screen's display slot on this RAM-only simulator.
+                for packet in p.image_packets(1, frame):
+                    await client.write_gatt_char(image, packet, response=True)
+                await client.write_gatt_char(image, p.md5_packet(1, frame), response=True)
+                if p.parse_status(await reply(), 4) != (1, 0):
+                    raise HomeAssistantError("The C6 rejected the image checksum")
+                await client.write_gatt_char(image, p.display_packet(1), response=True)
+                await client.write_gatt_char(image, p.get_display_state_packet(), response=True)
+                status = p.parse_display_state(await reply())
+                if status["image_id"] != 1 or not status["present"]:
+                    raise HomeAssistantError("The C6 did not confirm the display slot")
+            return identity
+    except (TimeoutError, BleakError, OSError, ValueError, IndexError) as err:
+        raise HomeAssistantError("C6 Bluetooth exchange failed. Check proxy range and retry.") from err

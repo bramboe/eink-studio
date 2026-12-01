@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.52
+
+- In Home Assistant, choose **Add screen → PicPak nearby · C6 test board**. Identify the board by reading its hardware and firmware version and link it without typing a Bluetooth address.
+- Choose first content to transfer it to the board. Use **Manage → Send current preview to C6** for later transfers or retries. The C6 confirms the display command and keeps the image in RAM.
+- Restart Home Assistant after the updated bundled integration is installed to load its new discovery and transfer actions.
+
 ## 0.0.51
 
 - Add simulated screens with a name, case colour and initial content. Manage, reorder and remove screens from the Screens page.

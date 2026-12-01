@@ -88,3 +88,19 @@ ble_protocol_test:
       default: false
       selector:
         boolean:
+
+nearby:
+  name: Find nearby C6 screens
+  description: Return PicPak C6 simulators heard by connectable Home Assistant Bluetooth adapters.
+contact_c6:
+  name: Contact a C6 screen
+  description: Read the board identity, or display a supplied test frame in RAM slot 1.
+  fields:
+    address:
+      required: true
+      selector:
+        text:
+    frame:
+      required: false
+      selector:
+        text:

@@ -38,6 +38,30 @@ class BuilderApiTests(unittest.TestCase):
         self.client.__exit__(None, None, None)
         self.tempdir.cleanup()
 
+    def test_c6_discovery_requires_a_present_verified_board(self):
+        address = "02:00:00:00:00:01"
+        row = {"address": address, "name": "PICPAK-C6-SIM", "rssi": -51, "proxy": "test-proxy"}
+        payload = {"name": "Test board", "kind": "c6", "discovery_token": address}
+        self.assertEqual(self.client.get("/api/devices/discovered").json(), [])
+        from dataclasses import replace
+        config = replace(self.settings, supervisor_token="test")
+        client = TestClient(create_app(config))
+        with patch("picpak.main._ha_api_post", new_callable=AsyncMock) as call:
+            def response(_settings, service, _payload, **kwargs):
+                return {"service_response": {"screens": [row]} if service.endswith("nearby")
+                        else {"hw_version": "C6-SIM", "sw_version": "sim", "serial": "fixture"}}
+            call.side_effect = response
+            self.assertFalse(client.get("/api/devices/discovered").json()[0]["already_added"])
+            result = client.post("/api/devices", json=payload)
+            self.assertEqual(result.status_code, 201, result.text)
+            self.assertEqual(result.json()["ble_address"], address)
+            self.assertTrue(client.get("/api/devices/discovered").json()[0]["already_added"])
+            self.assertEqual(client.post("/api/devices", json=payload).status_code, 409)
+            call.side_effect = None
+            call.return_value = {"service_response": {"screens": []}}
+            self.assertEqual(client.post("/api/devices", json=payload).status_code, 422)
+        client.close()
+
     def test_manage_screen_order_remove_and_empty_inventory(self):
         ids = [row["id"] for row in self.client.get("/api/devices").json()]
         result = self.client.put("/api/devices/order", json=ids[::-1])

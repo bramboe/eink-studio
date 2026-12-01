@@ -208,7 +208,7 @@
       const el = document.createElement("button"); el.type = "button"; el.className = "device" + (selected ? " sel" : ""); el.setAttribute("aria-pressed", String(selected));
       el.setAttribute("aria-label", `${device.name}, ${hs.name.toLowerCase()} case${device.current_item ? `, showing ${device.current_item.name}` : ""}`);
       el.innerHTML = `<div class="housing${device.case_color === "white" ? " light" : ""}" style="--h:${hs.h};--lab:${hs.lab}"><div class="panel"><div class="empty">Nothing on this screen yet</div></div>
-        <div class="label"><span class="nm">${esc(device.name)}</span><span class="sub">${hs.name}</span><span class="tags"><span class="tag">${device.pending?.length?"Waiting for screen":"Simulated"}</span>${view.tags}</span></div></div>`;
+        <div class="label"><span class="nm">${esc(device.name)}</span><span class="sub">${hs.name}</span><span class="tags"><span class="tag">${device.pending?.length?"Waiting for screen":device.ble_address?"C6 test board":"Simulated"}</span>${view.tags}</span></div></div>`;
       const panel = el.querySelector(".panel");
       if (view.src) {
         const img = document.createElement("img"); img.alt = ""; img.src = view.src; img.onload = () => panel.classList.add("has-image"); img.onerror = () => img.remove(); panel.prepend(img);
@@ -1327,7 +1327,7 @@
     const gestures = Object.entries(gestureLabels).map(([g,label]) =>
       `<div>${field(label,screenSelect(g,pairs,cfg.button[g].action))}<div data-target="${g}"></div><button type="button" class="btn text" data-try="${g}">Try saved action</button></div>`).join("");
     body.innerHTML = group("Overview", field("Name",input("screenName",device.name)) + (haMode() ? field("Area",input("area",device.area_id)) : "") +
-      hint(`Simulated · ${device.current_item?.name || "Nothing showing"} · ${device.last_seen ? "Last seen "+new Date(device.last_seen).toLocaleString() : "No check-in yet"}`)) +
+      hint(`${device.ble_address ? "C6 test board · "+device.firmware.version+" · Local preview" : "Simulated"} · ${device.current_item?.name || "Nothing showing"} · ${device.last_seen ? "Last seen "+new Date(device.last_seen).toLocaleString() : "No check-in yet"}`)) +
       group("Content",field("Showing",screenSelect("content",contentChoices(),contentKey(device.assignment))) + windowFields("quiet","Quiet hours")) +
       group("Button", gestures + hint("Hold 10 seconds · Setup mode (always)") + (haMode() ? hint("Every press is also sent to Home Assistant.") : "")) +
       group("Behaviour", field("Check in every",screenSelect("minutes",[5,15,30,60,180].map(n=>[String(n),n+" minutes"]),String(cfg.checkin_minutes))) +
@@ -1338,6 +1338,21 @@
         hint("Bluetooth uses less power. Wi-Fi can transfer images faster. Radio settings are simulated.")) +
       group("Maintenance",'<button type="button" class="btn tint" id="manage-refresh">Check in now</button><button type="button" class="btn text" id="manage-remove">Remove screen…</button>' +
         hint(device.pending?.length ? "Waiting for screen · next check-in "+new Date(device.next_checkin).toLocaleTimeString() : "Settings are up to date"));
+    if (device.ble_address) {
+      const send = document.createElement("button");
+      send.type = "button"; send.className = "btn tint"; send.textContent = "Send current preview to C6";
+      send.disabled = !device.current_item;
+      send.onclick = async () => {
+        send.disabled = true;
+        $("#manage-message").textContent = "Transferring the frame over Bluetooth…";
+        try {
+          await api(endpoint+"/send-frame", {method:"POST"});
+          $("#manage-message").textContent = "The C6 confirmed the display slot.";
+        } catch (error) { $("#manage-message").textContent = error.message; }
+        finally { send.disabled = false; }
+      };
+      body.lastElementChild.prepend(send);
+    }
     if (defaultsOnly) {
       const sections = $$(".manage-group",body);
       for (const i of [0,1,5]) sections[i].hidden=true;
@@ -1413,8 +1428,58 @@
     dialog.showModal();
   }
   let addStep = 0;
+  let nearbyChoice = null, scanGeneration = 0, scanTimer;
+  const addingC6 = () => haMode() && $("#screen-kind").value === "c6";
+  function stopScan() {
+    scanGeneration++;
+    clearTimeout(scanTimer);
+  }
+  async function scanNearby() {
+    stopScan();
+    const generation = scanGeneration, results = $("#nearby-results");
+    try {
+      const rows = await api("devices/discovered");
+      if (generation !== scanGeneration) return;
+      results.replaceChildren();
+      if (!rows.length) results.textContent = "Waiting for a PicPak C6. Move it closer to a Bluetooth proxy.";
+      for (const row of rows) {
+        const button = document.createElement("button");
+        button.type = "button"; button.className = "btn tint";
+        button.disabled = row.already_added;
+        button.textContent = row.name+" · "+row.rssi+" dBm · "+row.proxy+(row.already_added?" · Already added":" · Identify and choose");
+        button.onclick = async () => {
+          stopScan();
+          const token = scanGeneration;
+          results.textContent = "Reading board identity…";
+          try {
+            const id = await api("devices/discovered/"+enc(row.address)+"/identify",{method:"POST"});
+            if (token !== scanGeneration) return;
+            nearbyChoice = row; $("#screen-name").value = row.name;
+            results.textContent = row.name+" · "+id.hw_version+" · "+id.sw_version;
+            $("#screen-next").disabled = false;
+          } catch (error) { if (token === scanGeneration) results.textContent = error.message; }
+        };
+        results.append(button);
+      }
+      scanTimer = setTimeout(scanNearby, 5000);
+    } catch (error) {
+      if (generation === scanGeneration) results.textContent = "Could not read nearby screens. Check that the updated PicPak integration is loaded in Home Assistant. "+error.message;
+    }
+  }
+  $("#scan-nearby").onclick = () => { nearbyChoice=null; $("#screen-next").disabled=true; scanNearby(); };
+  $("#screen-dialog").addEventListener("close", stopScan);
+  $("#screen-kind").onchange = () => {
+    $("#screen-kind-hint").textContent = addingC6() ? "Find a C6 test board through Home Assistant Bluetooth." : "Try a screen and its round button without a frame.";
+  };
   function showAddStep(step) {
+    stopScan();
     addStep=step;
+    const find = step===1 && addingC6();
+    $("#nearby-panel").hidden = !find;
+    $("#screen-next").disabled = find;
+    if (find) {
+      nearbyChoice=null; $("#nearby-results").textContent="Searching through Home Assistant…"; scanNearby();
+    }
     $$("[data-add-step]").forEach(section=>{section.hidden=Number(section.dataset.addStep)!==step;});
     $("#screen-step").textContent=`Step ${step+1} of 4`;
     $("#screen-back").hidden=step===0;
@@ -1432,6 +1497,10 @@
   $("#first-content").onchange=updateFirstPreview;
   $("#screen-back").onclick=()=>showAddStep(addStep-1);
   function openScreenDialog() {
+    nearbyChoice = null;
+    $("#screen-kind-field").hidden = !haMode();
+    $("#screen-kind").value = haMode()?"c6":"simulator";
+    $("#screen-kind").dispatchEvent(new Event("change"));
     let n=1; while(state.devices.some(d=>d.name==="PicPak "+n)) n++;
     $("#screen-name").value = "PicPak "+n;
     const choices=contentChoices(), examples=state.playlists.find(p=>p.name==="Examples");
@@ -1447,12 +1516,18 @@
     if($("#screen-next").disabled) return;
     $("#screen-next").disabled=true;
     try {
-      const device=await api("devices",json("POST",{name:$("#screen-name").value.trim(),case_color:$('#screen-colors input:checked').value,
-        assignment:assignmentFor($("#first-content").value)}));
+      const linked=addingC6(), first=assignmentFor($("#first-content").value);
+      if(linked) $("#screen-status").textContent="Verifying the board…";
+      const device=await api("devices",json("POST",{kind:linked?"c6":"simulator",discovery_token:nearbyChoice?.address,name:$("#screen-name").value.trim(),case_color:$('#screen-colors input:checked').value,
+        assignment:first}));
       state.sel=new Set([device.id]); state.preview=null;
       await refresh("devices","playlists"); $("#screen-dialog").close();
       $(`[data-screen-id="${CSS.escape(device.id)}"]`)?.scrollIntoView({block:"nearest",inline:"nearest"});
-      toast("Screen added.");
+      if (linked && first) {
+        toast("Screen added. Sending the first image to the C6…");
+        try { await api("devices/"+enc(device.id)+"/send-frame",{method:"POST"}); toast("First image confirmed by the C6."); }
+        catch(error) { toast("Screen added. Retry the image from Manage. "+error.message); }
+      } else toast("Screen added.");
     }
     catch (error) { $("#screen-status").textContent = error.message; }
     finally { $("#screen-next").disabled=false; }

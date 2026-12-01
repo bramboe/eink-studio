@@ -1,6 +1,8 @@
 # PicPak Builder — Project Status
 
-1 December 2026 · version 0.0.51
+1 December 2026 · version 0.0.52
+
+The Add screen wizard can discover and identify C6 test boards through Home Assistant Bluetooth. Joining a board and sending the first frame from the wizard still need a live installation check. The underlying C6 protocol test passed a 30,000-byte upload and byte-identical read-back.
 
 ## Delivered
 

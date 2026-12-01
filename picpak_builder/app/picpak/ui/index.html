@@ -197,8 +197,8 @@
     <form id="screen-form" class="sheet">
       <header class="sheet-head"><div class="grow"><p class="eyebrow" id="screen-step"></p><h2 id="screen-title">Add screen</h2></div><button type="button" class="hbtn close-screen" aria-label="Close">×</button></header>
       <div class="sheet-body">
-        <section data-add-step="0"><h3>Simulated screen</h3><p class="hint">Try a screen and its round button without a frame.</p></section>
-        <section data-add-step="1"><h3>Choose a case colour</h3><div class="toggles" id="screen-colors"></div></section>
+        <section data-add-step="0"><label class="fld" id="screen-kind-field"><span class="lbl">Screen type</span><select class="in" id="screen-kind"><option value="c6">PicPak nearby · C6 test board</option><option value="simulator">Simulated screen</option></select></label><p class="hint" id="screen-kind-hint"></p></section>
+        <section data-add-step="1"><div id="nearby-panel" hidden><h3>Nearby C6 screens</h3><p class="hint">Power on the board within range of a Bluetooth proxy and disconnect other BLE clients.</p><div id="nearby-results"></div><button type="button" class="btn text" id="scan-nearby">Search again</button></div><h3>Choose a case colour</h3><div class="toggles" id="screen-colors"></div></section>
         <section data-add-step="2"><label class="fld"><span class="lbl">Screen name</span><input class="in" id="screen-name" required maxlength="60"></label></section>
         <section data-add-step="3"><label class="fld"><span class="lbl">First content</span><select class="in" id="first-content"></select></label>
         <img id="first-preview" alt="First item on this screen" style="width:100%;margin-top:16px;border:8px solid;border-radius:12px"></section>
