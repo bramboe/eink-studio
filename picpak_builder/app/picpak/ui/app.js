@@ -314,7 +314,9 @@
     const shown = state.designs.filter(it => (!q || it.name.toLowerCase().includes(q)) && (state.filter === "all" || typeOf(it) === state.filter));
     if (!shown.length && !q && !state.designs.length) {
       // The create tiles above are the way in; each opens filled in, so the library needs no copies of them.
-      g.innerHTML = `<p class="lead library-empty">Your library is empty. Upload a photo or pick something above: it opens filled in, ready to adjust.</p>`;
+      g.innerHTML = `<div class="library-empty"><p class="lead">Your library is empty. Upload a photo or pick something above: it opens filled in, ready to adjust.</p>
+        <button type="button" class="btn tint" data-add-examples>${icon("plus")}${haMode() ? "Add examples from your Home Assistant" : "Add examples"}</button></div>`;
+      g.querySelector("[data-add-examples]").onclick = addExamples;
       return;
     }
     if (!shown.length) { g.innerHTML = `<div class="card empty-card">Nothing found${q ? ` for “${esc(q)}”` : " for this filter"}.</div>`; return; }
@@ -1200,6 +1202,20 @@
   document.documentElement.dataset.theme = localStorage.getItem("picpak-theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
   $("#settings-toggle").addEventListener("click", () => $("#settings-dialog").showModal()); $$(".close-settings").forEach(el => el.addEventListener("click", () => $("#settings-dialog").close()));
   $("#settings-content").textContent = "Light or dark is saved in this browser. Home Assistant credentials and source URLs stay in the private app data folder.";
+  // Examples: in Home Assistant built from your own sensors, calendar and lists; otherwise generic ones.
+  async function addExamples() {
+    try {
+      const created = await api("library/examples", { method: "POST" });
+      await refresh("designs");
+      toast(created.length ? `${plural(created.length, "example", "examples")} added to your library.` : "No examples could be added.");
+    } catch (error) { toast(error.message); }
+  }
+  $("#add-examples").addEventListener("click", async () => { $("#settings-dialog").close(); await addExamples(); });
+  $("#settings-toggle").addEventListener("click", () => {
+    $("#examples-hint").textContent = haMode()
+      ? "Adds ready-made items from your Home Assistant: your most useful sensor, first calendar and shopping list, kept up to date."
+      : "Adds a few ready-made items to your library: a note, an agenda, a shopping list, a weekly menu and a notification.";
+  });
   $$("dialog").forEach(d => d.addEventListener("click", e => { if (e.target === d) d.close(); }));
 
   loadAll();

@@ -1,0 +1,78 @@
+"""Example items: generic standalone, from Home Assistant in app mode, only once automatically."""
+
+from __future__ import annotations
+
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import AsyncMock, patch
+
+from fastapi.testclient import TestClient
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "picpak_builder" / "app"))
+
+from picpak.config import Settings  # noqa: E402
+from picpak.main import create_app  # noqa: E402
+
+
+def _settings(folder: str, token: str | None) -> Settings:
+    return Settings(data_dir=Path(folder), log_level="error", install_integration=False, supervisor_token=token, ha_config_dir=None)
+
+
+class StandaloneExampleTests(unittest.TestCase):
+    def test_empty_library_gets_generic_examples_once(self):
+        with tempfile.TemporaryDirectory() as folder, TestClient(create_app(_settings(folder, None))) as client:
+            items = client.get("/api/designs").json()
+            self.assertEqual({item["template"] for item in items}, {"text", "agenda", "reminders", "weekly_menu", "notification"})
+            for item in items:
+                client.delete(f"/api/designs/{item['id']}")
+            self.assertEqual(client.get("/api/designs").json(), [])  # not filled a second time
+            added = client.post("/api/library/examples").json()
+            self.assertEqual(len(added), 5)
+
+
+STATES = [
+    {"entity_id": "sensor.garden", "state": "6.37", "attributes": {"friendly_name": "Garden temperature", "unit_of_measurement": "°C", "device_class": "temperature"}},
+    {"entity_id": "calendar.family", "state": "off", "attributes": {"friendly_name": "Family"}},
+    {"entity_id": "todo.shopping_list", "state": "2", "attributes": {"friendly_name": "Shopping"}},
+]
+
+
+async def _fake_get(settings, endpoint, query=None):
+    if endpoint == "states":
+        return STATES
+    if endpoint == "config":
+        return {"location_name": "Paradise"}
+    if endpoint.startswith("calendars/"):
+        return [{"start": {"dateTime": "2026-12-01T16:00:00+01:00"}, "summary": "Swimming"}]
+    return next(item for item in STATES if item["entity_id"] == endpoint.split("/", 1)[1])
+
+
+class HomeAssistantExampleTests(unittest.TestCase):
+    def test_examples_come_from_the_users_home_assistant(self):
+        patches = [
+            patch("picpak.main.ensure_integration"),
+            patch("picpak.main._ha_api_get", side_effect=_fake_get),
+            patch("picpak.main._ha_template", AsyncMock(return_value="sensor.garden\tGarden\n")),
+            patch("picpak.main._ha_api_post", AsyncMock(return_value={"service_response": {"todo.shopping_list": {
+                "items": [{"summary": "Milk", "status": "needs_action"}]}}})),
+        ]
+        for item in patches:
+            item.start()
+        try:
+            with tempfile.TemporaryDirectory() as folder, TestClient(create_app(_settings(folder, "test"))) as client:
+                items = {item["template"]: item for item in client.get("/api/designs").json()}
+                self.assertEqual(items["text"]["name"], "Welcome to Paradise")
+                self.assertEqual(items["sensor"]["source_refresh"]["sensor_entity"], "sensor.garden")
+                self.assertEqual(items["agenda"]["name"], "Family")
+                self.assertEqual(items["reminders"]["config"]["items"], "Milk")
+                self.assertIn("weekly_menu", items)
+        finally:
+            for item in patches:
+                item.stop()
+
+
+if __name__ == "__main__":
+    unittest.main()

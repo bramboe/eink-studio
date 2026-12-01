@@ -396,6 +396,132 @@ async def _sensor_areas(settings: Settings) -> dict[str, str]:
     return {entity_id.strip(): area.strip() for entity_id, area in pairs}
 
 
+async def _ranked_sensors(settings: Settings) -> list[dict]:
+    """All sensors and binary sensors with display value, unit and area, most useful first."""
+    states = await _ha_api_get(settings, "states")
+    areas = await _sensor_areas(settings)
+    result = []
+    for item in states:
+        entity_id = item.get("entity_id", "") if isinstance(item, dict) else ""
+        if not entity_id.startswith(("sensor.", "binary_sensor.")):
+            continue
+        shown = _sensor_display(item)
+        area = areas.get(entity_id, "")
+        score = _SENSOR_PRIORITY.get(shown["device_class"], 0) + (3 if area else 0)
+        label = f"{shown['name']} {entity_id}".lower()
+        if shown["device_class"] in {"temperature", "humidity"} and any(word in label for word in _SECONDARY_DEVICE_WORDS):
+            score -= 6  # a window contact or kettle also reports temperature; prefer real climate sensors
+        if any(word in area.lower() for word in ("living", "woonkamer", "lounge")):
+            score += 2
+        if shown["state"] in {"unavailable", "unknown", ""}:
+            score -= 20
+        result.append({**shown, "area": area, "score": score})
+    result.sort(key=lambda entry: (-entry["score"], entry["name"].lower()))
+    return result
+
+
+_OUTDOOR_WORDS = ("outdoor", "outside", "buiten", "tuin", "garden", "weather", "weer")
+_GENERIC_EXAMPLES = (
+    ("A note for today", "text", {"text": "Have a lovely day!", "size": "L", "colour_scheme": "black-white"}),
+    ("Agenda", "agenda", {"calendar": "Family", "events": "08:15  School run\n12:30  Lunch with Sam\n16:00  Swimming\n19:30  Book club"}),
+    ("Shopping list", "reminders", {"list": "Shopping list", "items": "Milk\nEggs\nBread\nCoffee\nApples"}),
+    ("Weekly menu", "weekly_menu", {"days": "Pasta pesto\nTomato soup\nTacos\nCurry\nSalad\nPizza\nLeftovers"}),
+    ("Front door", "notification", {"title": "Front door is open", "subtitle": "Since 5 minutes"}),
+)
+
+
+def _store_example(settings: Settings, name: str, template_id: str, values: dict, refresh: dict | None) -> dict:
+    spec = next(item for item in TEMPLATE_SPECS if item["id"] == template_id)
+    image = create_template(template_id, values)
+    result = (render_rgb if spec.get("type") == "photo" else render_flat)(image.tobytes())
+    return _store_design(settings, name, result, template_id=template_id, template_values=values, source_refresh=refresh,
+                         source_image=image, design_type=spec.get("type"))
+
+
+async def _examples_from_home_assistant(settings: Settings) -> list[tuple[str, str, dict, dict | None]]:
+    """Examples built from the user's own Home Assistant: their best sensor, first calendar, shopping list
+    and home name. Each source that is missing is simply skipped."""
+    now = datetime.now().astimezone()
+    examples: list[tuple[str, str, dict, dict | None]] = []
+
+    async def live(template_id: str, values: dict, key: str, entity_id: str, interval: int):
+        refresh = _parse_source_refresh(json.dumps({"enabled": True, "interval_minutes": interval, key: entity_id}), template_id)
+        return await _live_values(settings, template_id, values, refresh, now, picked=True), refresh
+
+    try:
+        config = await _ha_api_get(settings, "config")
+        home = str(config.get("location_name") or "").strip()
+    except Exception:  # noqa: BLE001 - a greeting is optional
+        home = ""
+    examples.append((f"Welcome to {home}" if home else "A note for today", "text",
+                     {"text": f"Welcome to {home}!" if home else "Have a lovely day!", "size": "L", "colour_scheme": "black-white"}, None))
+
+    try:
+        sensors = [entry for entry in await _ranked_sensors(settings) if entry["value"] != "—"]
+        best = (next((e for e in sensors if e["device_class"] == "temperature"
+                      and any(w in f"{e['name']} {e['area']} {e['entity_id']}".lower() for w in _OUTDOOR_WORDS)), None)
+                or next((e for e in sensors if e["device_class"] == "temperature"), None) or (sensors[0] if sensors else None))
+        if best:
+            values, refresh = await live("sensor", {"alert": "auto"}, "sensor_entity", best["entity_id"], 15)
+            examples.append((" · ".join(part for part in (values.get("friendly_name"), values.get("subline")) if part) or best["name"],
+                             "sensor", values, refresh))
+    except Exception as err:  # noqa: BLE001 - skip this example
+        _LOGGER.info("No sensor example: %s", err)
+
+    states = []
+    try:
+        states = [item for item in await _ha_api_get(settings, "states") if isinstance(item, dict)]
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.info("Could not read Home Assistant states for examples: %s", err)
+    calendars = [item["entity_id"] for item in states if item.get("entity_id", "").startswith("calendar.")]
+    todos = [item for item in states if item.get("entity_id", "").startswith("todo.")]
+    if calendars:
+        try:
+            values, refresh = await live("agenda", {"show": "3 days"}, "calendar_entity", calendars[0], 60)
+            examples.append((values.get("calendar") or "Agenda", "agenda", values, refresh))
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.info("No agenda example: %s", err)
+    if todos:
+        named = lambda *words: next((t["entity_id"] for t in todos if any(  # noqa: E731
+            w in f"{t['entity_id']} {(t.get('attributes') or {}).get('friendly_name', '')}".lower() for w in words)), None)
+        shopping = named("shopping", "boodschap") or todos[0]["entity_id"]
+        try:
+            values, refresh = await live("reminders", {}, "todo_entity", shopping, 30)
+            examples.append((values.get("list") or "Shopping list", "reminders", values, refresh))
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.info("No reminders example: %s", err)
+        menu = named("menu", "eten", "maaltijd", "meal", "dinner", "recept")
+        if menu:
+            try:
+                values, refresh = await live("weekly_menu", {"source": "Home Assistant todo"}, "todo_entity", menu, 60)
+                examples.append(("Weekly menu", "weekly_menu", values, refresh))
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.info("No menu example: %s", err)
+    if not any(template_id == "weekly_menu" for _, template_id, _, _ in examples):
+        examples.append(("Weekly menu", "weekly_menu", dict(_GENERIC_EXAMPLES[3][2]), None))
+    return examples
+
+
+async def _add_examples(settings: Settings) -> list[dict]:
+    """Create example items: from Home Assistant in app mode (falling back to generic ones), generic standalone."""
+    examples = []
+    if settings.supervisor_token:
+        try:
+            examples = await _examples_from_home_assistant(settings)
+        except Exception as err:  # noqa: BLE001 - fall back to generic examples
+            _LOGGER.warning("Could not build examples from Home Assistant: %s", err)
+    if len(examples) < 2:
+        examples = [(name, template_id, dict(values), None) for name, template_id, values in _GENERIC_EXAMPLES]
+    created = []
+    for name, template_id, values, refresh in examples:
+        try:
+            created.append(_store_example(settings, name[:80], template_id, values, refresh))
+        except Exception as err:  # noqa: BLE001 - one bad example must not stop the rest
+            _LOGGER.warning("Could not create example %s: %s", name, err)
+    (settings.data_dir / "examples_added").write_text(datetime.now(timezone.utc).isoformat(), encoding="utf-8")
+    return created
+
+
 async def _live_values(settings: Settings, template_id: str, values: dict, refresh: dict,
                        current: datetime, *, picked: bool = False) -> dict:
     """Fill an item's values from its live sources. picked=True also sets titles from the source."""
@@ -777,8 +903,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/designs")
     async def list_designs() -> list[dict]:
-        """List locally stored rendered designs."""
+        """List locally stored rendered designs. The very first time, an empty library is filled with examples."""
         root = settings.data_dir / "designs"
+        empty = not root.exists() or not any(folder.is_dir() for folder in root.iterdir())
+        if empty and not (settings.data_dir / "examples_added").exists():
+            await _add_examples(settings)
         if not root.exists():
             return []
         designs = []
@@ -794,6 +923,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def list_fonts() -> dict:
         """Typefaces installed in the app image, and which family 'sans', 'serif' and 'mono' resolve to."""
         return font_catalog()
+
+    @app.post("/api/library/examples", status_code=201)
+    async def add_examples() -> list[dict]:
+        """Add example items again (from Home Assistant when available)."""
+        return await _add_examples(settings)
 
     @app.get("/api/templates")
     async def list_templates() -> list[dict]:
@@ -816,26 +950,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/api/home-assistant/sensors")
     async def home_assistant_sensors() -> list[dict]:
         """All sensors and binary sensors with display value, unit and area, most useful first."""
-        states = await _ha_api_get(settings, "states")
-        areas = await _sensor_areas(settings)
-        result = []
-        for item in states:
-            entity_id = item.get("entity_id", "") if isinstance(item, dict) else ""
-            if not entity_id.startswith(("sensor.", "binary_sensor.")):
-                continue
-            shown = _sensor_display(item)
-            area = areas.get(entity_id, "")
-            score = _SENSOR_PRIORITY.get(shown["device_class"], 0) + (3 if area else 0)
-            label = f"{shown['name']} {entity_id}".lower()
-            if shown["device_class"] in {"temperature", "humidity"} and any(word in label for word in _SECONDARY_DEVICE_WORDS):
-                score -= 6  # a window contact or kettle also reports temperature; prefer real climate sensors
-            if any(word in area.lower() for word in ("living", "woonkamer", "lounge")):
-                score += 2
-            if shown["state"] in {"unavailable", "unknown", ""}:
-                score -= 20
-            result.append({**shown, "area": area, "score": score})
-        result.sort(key=lambda entry: (-entry["score"], entry["name"].lower()))
-        return result
+        return await _ranked_sensors(settings)
 
     @app.post("/api/home-assistant/fill")
     async def home_assistant_fill(payload: dict = Body(...)) -> dict:

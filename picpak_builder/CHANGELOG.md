@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.48
+
+- Example items. The first time the library is empty, it is filled for you:
+  - In Home Assistant, from your own data: a welcome note with your home's name, your most useful sensor (an outdoor temperature first), your first calendar and your shopping list, all kept up to date, plus a weekly menu (from a to-do list with "menu", "eten" or "meal" in its name, otherwise a sample). Missing sources are skipped.
+  - Standalone: a note, an agenda, a shopping list, a weekly menu and a notification.
+- It happens once: deleted examples do not come back. "Add examples" in Settings, or in an empty library, adds them again.
+- New API: `POST /api/library/examples`.
+
 ## 0.0.47
 
 - Drawing opens in the editor again; fullscreen is your choice, and fullscreen is always landscape (on an upright phone the drawing area turns a quarter).
