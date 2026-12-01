@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.37
+
+- Long lines wrap instead of ending in "…". Headers shrink first (down to 15 px), then use a second line (down to 13 px). List rows in agendas and reminders wrap onto a second line and the list flows on; when it no longer fits, the panel shows "+N more". In the weekly menu only the long row wraps and shrinks; short rows stay full size. "…" is now only a last resort.
+
 ## 0.0.36
 
 - Text always fits the panel. Every template shrinks the font first, then wraps (where there is room), and only then ends with "…". Lists use one size for all rows so they stay even. Applies to text notes, sensors, agendas, weekly menus, reminders and notifications.

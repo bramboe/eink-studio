@@ -111,13 +111,32 @@ def _ellipsize(draw: ImageDraw.ImageDraw, text: str, font, max_width: int) -> st
     return text.rstrip() + "…"
 
 
-def _shared_size(draw: ImageDraw.ImageDraw, texts: list[str], width: int, *, size: int, min_size: int, face: str = "sans") -> int:
-    """One font size for a whole list, so rows stay even; rows that still do not fit end with "…"."""
+def _shared_size(draw: ImageDraw.ImageDraw, texts: list[str], width: int, *, size: int, min_size: int,
+                 face: str = "sans", max_lines: int = 1, height: int | None = None, spacing: float = 1.18) -> int:
+    """One font size for a whole list, so rows stay even. Each row may wrap onto max_lines lines;
+    only at min_size does a row that still does not fit end with "…"."""
     for candidate in range(size, min_size - 1, -1):
         font = _font(candidate, face)
-        if all(draw.textlength(_safe(text), font=font) <= width for text in texts):
+        fits = True
+        for text in texts:
+            lines = _wrap(draw, _safe(text), font, width) if max_lines > 1 else [_safe(text)]
+            too_tall = height is not None and candidate + int(candidate * spacing) * (len(lines) - 1) > height
+            if len(lines) > max_lines or too_tall or any(draw.textlength(line, font=font) > width for line in lines):
+                fits = False
+                break
+        if fits:
             return candidate
     return min_size
+
+
+def _rows_height(draw: ImageDraw.ImageDraw, text: str, width: int, size: int, max_lines: int, spacing: float = 1.18) -> int:
+    lines = min(max_lines, len(_wrap(draw, _safe(text), _font(size), width)))
+    return size + int(size * spacing) * (max(1, lines) - 1)
+
+
+def _header(draw: ImageDraw.ImageDraw, text: str, *, size: int = 22) -> None:
+    """Header text in the 56 px bar: shrinks to 15 px, then uses two lines (down to 13 px)."""
+    _fit(draw, text, (16, 5, WIDTH - 16, 51), size=size, min_size=13, fill=_WHITE, max_lines=2, valign="middle", spacing=1.1)
 
 
 def _fit(draw: ImageDraw.ImageDraw, text: Any, box: tuple[int, int, int, int], *, size: int, min_size: int,
@@ -195,31 +214,30 @@ def create_template(template_id: str, values: dict[str, Any] | None = None, sour
         header_colour = _RED if values.get("header_colour") == "red" else _BLACK
         draw.rectangle((0, 0, WIDTH, 56), fill=header_colour)
         if template_id == "weather_calendar":
-            title = f"{_safe(values.get('location', 'Home'), 60)} · {_safe(values.get('temperature', '18 °C'), 12)}"
-            _fit(draw, title, (16, 10, WIDTH - 16, 48), size=21, min_size=14, fill=_WHITE, valign="middle")
-            events = str(values.get("events", "")).splitlines()
+            title = f"{_safe(values.get('location', 'Home'), 80)} · {_safe(values.get('temperature', '18 °C'), 12)}"
+            _header(draw, title, size=21)
         else:
-            title = str(values.get("calendar", "Agenda"))
-            _fit(draw, f"{datetime.now().strftime('%a · %d %b')}  {title}", (16, 10, WIDTH - 16, 48), size=22, min_size=14,
-                 fill=_WHITE, valign="middle")
-            events = str(values.get("events", "")).splitlines()
-        row = _shared_size(draw, events[:8], WIDTH - 36, size=18, min_size=14)
+            _header(draw, f"{datetime.now().strftime('%a · %d %b')}  {values.get('calendar', 'Agenda')}")
+        events = [line for line in str(values.get("events", "")).splitlines() if line.strip()]
+        row = _shared_size(draw, events[:8], WIDTH - 36, size=18, min_size=14, max_lines=2)
+        y = 66
         for index, event in enumerate(events[:8]):
-            y = 70 + index * 27
-            if y + 24 > HEIGHT:
+            height = _rows_height(draw, event, WIDTH - 36, row, 2)
+            if y + height > HEIGHT - 6:
+                _text(draw, (18, HEIGHT - 22), f"+{len(events) - index} more", size=14, fill=(110, 110, 110))
                 break
-            _fit(draw, event, (18, y, WIDTH - 18, y + 22), size=row, min_size=row)
+            _fit(draw, event, (18, y, WIDTH - 18, y + height), size=row, min_size=row, max_lines=2)
+            y += height + 6
             if index < len(events) - 1:
-                draw.line((18, y + 23, WIDTH - 18, y + 23), fill=(200, 200, 200), width=1)
+                draw.line((18, y - 3, WIDTH - 18, y - 3), fill=(200, 200, 200), width=1)
         return canvas
 
     if template_id == "weekly_menu":
         draw.rectangle((0, 0, WIDTH, 56), fill=_BLACK)
-        _text(draw, (16, 13), f"WEEKLY MENU · WEEK {datetime.now().isocalendar().week}", size=22, fill=_WHITE)
+        _header(draw, f"WEEKLY MENU · WEEK {datetime.now().isocalendar().week}")
         days = ("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
         meals = str(values.get("days", "")).splitlines()
         today = datetime.now().weekday()
-        row = _shared_size(draw, meals[:7], WIDTH - 106, size=18, min_size=14)
         for index, day in enumerate(days):
             y = 58 + index * 34
             if values.get("highlight_today", "true") in (True, "true", "yes", "1") and index == today:
@@ -228,22 +246,29 @@ def create_template(template_id: str, values: dict[str, Any] | None = None, sour
             else:
                 day_fill = _BLACK
             _text(draw, (16, y + 7), day, size=17, fill=day_fill)
-            _fit(draw, meals[index] if index < len(meals) else "—", (92, y + 6, WIDTH - 14, y + 30), size=row, min_size=row)
+            _fit(draw, meals[index] if index < len(meals) else "—", (92, y + 2, WIDTH - 14, y + 32), size=18, min_size=12,
+                 max_lines=2, valign="middle", spacing=1.1)
         return canvas
 
     if template_id == "reminders":
         draw.rectangle((0, 0, WIDTH, 56), fill=_RED)
-        _fit(draw, values.get("list", "Reminders"), (16, 10, WIDTH - 16, 48), size=22, min_size=14, fill=_WHITE, valign="middle")
-        items = str(values.get("items", "")).splitlines()
+        _header(draw, str(values.get("list", "Reminders")))
+        items = [line for line in str(values.get("items", "")).splitlines() if line.strip()]
         try:
-            limit = max(1, min(6, int(values.get("show_max", 6))))
+            limit = max(1, min(8, int(values.get("show_max", 6))))
         except (TypeError, ValueError):
             limit = 6
-        row = _shared_size(draw, items[:limit], WIDTH - 68, size=18, min_size=14)
+        row = _shared_size(draw, items[:limit], WIDTH - 68, size=18, min_size=14, max_lines=2)
+        y = 72
         for index, item in enumerate(items[:limit]):
-            y = 76 + index * 34
-            draw.rectangle((18, y + 3, 37, y + 22), outline=_BLACK, width=2)
-            _fit(draw, item, (50, y, WIDTH - 18, y + 26), size=row, min_size=row)
+            height = _rows_height(draw, item, WIDTH - 68, row, 2)
+            if y + height > HEIGHT - 8:
+                _text(draw, (50, HEIGHT - 24), f"+{len(items) - index} more", size=14, fill=(110, 110, 110))
+                break
+            box = max(14, min(19, row))
+            draw.rectangle((18, y + 2, 18 + box, y + 2 + box), outline=_BLACK, width=2)
+            _fit(draw, item, (50, y, WIDTH - 18, y + height), size=row, min_size=row, max_lines=2)
+            y += height + 12
         if not items:
             _text(draw, (18, 90), "No open items", size=20)
         return canvas
