@@ -114,3 +114,23 @@ class HaSourceApiTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ShortTitleAndFitTests(unittest.TestCase):
+    def test_short_title_drops_brand_and_room(self):
+        from picpak.main import _short_sensor_name
+        self.assertEqual(_short_sensor_name("Aqara - Temperature - Attic - Bedroom Temperature", "Attic Bedroom", "temperature"), "Temperature")
+        self.assertEqual(_short_sensor_name("IKEA - Climate - 1st Floor - Louise's Room Temperature", "Hugo & Louise Room", "temperature"), "Temperature")
+        self.assertEqual(_short_sensor_name("Kitchen", "Kitchen", "humidity"), "Humidity")
+        self.assertEqual(_short_sensor_name("Voordeur", "Hal", "door"), "Voordeur")
+
+    def test_fit_keeps_long_text_inside_its_box(self):
+        from PIL import Image, ImageDraw
+        from picpak.render.templates import _fit
+        draw = ImageDraw.Draw(Image.new("RGB", (400, 300), (255, 255, 255)))
+        bottom = _fit(draw, "word " * 200, (20, 20, 380, 80), size=24, min_size=14, max_lines=2)
+        self.assertLessEqual(bottom, 80 + 14)
+        image = Image.new("RGB", (400, 300), (255, 255, 255))
+        _fit(ImageDraw.Draw(image), "x" * 300, (20, 20, 120, 50), size=24, min_size=14)
+        from PIL import ImageOps
+        self.assertIsNone(ImageOps.invert(image.crop((121, 0, 400, 300))).getbbox())

@@ -314,6 +314,27 @@ _SENSOR_PRIORITY = {
 }
 
 
+_DEVICE_CLASS_TITLES = {
+    "temperature": "Temperature", "humidity": "Humidity", "carbon_dioxide": "CO₂", "pm25": "PM2.5", "power": "Power",
+    "energy": "Energy", "illuminance": "Light", "pressure": "Pressure", "battery": "Battery", "door": "Door",
+    "window": "Window", "moisture": "Leak", "smoke": "Smoke", "motion": "Motion", "occupancy": "Occupancy",
+}
+
+
+def _short_sensor_name(name: str, area: str, device_class: str) -> str:
+    """A panel title from a long HA name: 'Aqara - Temperature - Attic - Bedroom Temperature' in
+    'Attic Bedroom' becomes 'Temperature'. Brand and room are dropped; the room goes on the detail line."""
+    segments = [part.strip() for part in re.split(r"\s+[-–|:]\s+", name) if part.strip()]
+    short = segments[-1] if segments else name
+    for word in area.split():
+        short = re.sub(rf"(?<!\w){re.escape(word)}(?!\w)", "", short, flags=re.IGNORECASE)
+    short = re.sub(r"(?<!\w)['’]s(?!\w)|(?<!\S)&(?!\S)", "", short)
+    short = re.sub(r"\s+", " ", short).strip(" -–·")
+    if len(short) < 2:
+        short = _DEVICE_CLASS_TITLES.get(device_class, "") or (segments[-1] if segments else name)
+    return short[:1].upper() + short[1:]
+
+
 def _sensor_display(entity: dict) -> dict:
     """Turn a Home Assistant sensor state into what the panel shows."""
     entity_id = str(entity.get("entity_id", ""))
@@ -417,10 +438,12 @@ async def _live_values(settings: Settings, template_id: str, values: dict, refre
         shown = _sensor_display(await _ha_api_get(settings, f"states/{quote(entity_id, safe='.')}"))
         values.update({"entity_id": entity_id, "value": shown["value"], "unit": shown["unit"],
                        "alert_active": "true" if shown["alert"] else "false"})
-        if picked or not values.get("friendly_name"):
-            values["friendly_name"] = shown["name"]
         if picked:
-            values["subline"] = (await _sensor_areas(settings)).get(entity_id, "")
+            area = (await _sensor_areas(settings)).get(entity_id, "")
+            values["friendly_name"] = _short_sensor_name(shown["name"], area, shown["device_class"])
+            values["subline"] = area
+        elif not values.get("friendly_name"):
+            values["friendly_name"] = shown["name"]
 
     if refresh.get("todo_entity"):
         entity_id = refresh["todo_entity"]

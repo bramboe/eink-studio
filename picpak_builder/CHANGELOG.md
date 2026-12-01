@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.36
+
+- Text always fits the panel. Every template shrinks the font first, then wraps (where there is room), and only then ends with "…". Lists use one size for all rows so they stay even. Applies to text notes, sensors, agendas, weekly menus, reminders and notifications.
+- Sensor titles are shortened from long Home Assistant names: "Aqara - Temperature - Attic - Bedroom Temperature" becomes "Temperature", with "Attic Bedroom" on the detail line. The library name becomes "Temperature · Attic Bedroom".
+
 ## 0.0.35
 
 - Suggested sensors prefer real climate sensors: temperatures reported by window or door contacts, leak sensors, kettles or CPUs rank lower, and living-room sensors rank higher.

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
+
 from datetime import datetime
 from math import isfinite
 from typing import Any
@@ -47,6 +49,7 @@ _SPEC_BY_ID = {spec["id"]: spec for spec in TEMPLATE_SPECS}
 _BLACK, _WHITE, _YELLOW, _RED = (0, 0, 0), (255, 255, 255), (255, 255, 0), (255, 0, 0)
 
 
+@lru_cache(maxsize=256)
 def _font(size: int, face: str = "sans") -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
     candidates = {
         "serif": ("DejaVuSerif.ttf", "/System/Library/Fonts/Supplemental/Georgia.ttf"),
@@ -100,6 +103,63 @@ def _draw_wrapped(canvas: Image.Image, text: str, *, size: int, alignment: str =
         y += line_height
 
 
+def _ellipsize(draw: ImageDraw.ImageDraw, text: str, font, max_width: int) -> str:
+    if draw.textlength(text, font=font) <= max_width:
+        return text
+    while text and draw.textlength(text.rstrip() + "…", font=font) > max_width:
+        text = text[:-1]
+    return text.rstrip() + "…"
+
+
+def _shared_size(draw: ImageDraw.ImageDraw, texts: list[str], width: int, *, size: int, min_size: int, face: str = "sans") -> int:
+    """One font size for a whole list, so rows stay even; rows that still do not fit end with "…"."""
+    for candidate in range(size, min_size - 1, -1):
+        font = _font(candidate, face)
+        if all(draw.textlength(_safe(text), font=font) <= width for text in texts):
+            return candidate
+    return min_size
+
+
+def _fit(draw: ImageDraw.ImageDraw, text: Any, box: tuple[int, int, int, int], *, size: int, min_size: int,
+         fill=_BLACK, face: str = "sans", max_lines: int = 1, align: str = "left", valign: str = "top",
+         spacing: float = 1.18) -> int:
+    """Draw text inside box so it always fits: shrink the font, then wrap (up to max_lines), then end with "…".
+
+    Returns the y coordinate below the last line."""
+    x0, y0, x1, y1 = box
+    width, height = x1 - x0, y1 - y0
+    text = _safe(text)
+    chosen = None
+    for candidate in range(size, min_size - 1, -1):
+        font = _font(candidate, face)
+        lines = _wrap(draw, text, font, width) if max_lines > 1 else [" ".join(text.split())]
+        line_height = int(candidate * spacing)
+        if (len(lines) <= max_lines and candidate + line_height * (len(lines) - 1) <= height
+                and all(draw.textlength(line, font=font) <= width for line in lines)):
+            chosen = (font, lines, line_height, candidate)
+            break
+    if chosen is None:
+        font = _font(min_size, face)
+        line_height = int(min_size * spacing)
+        room = max(1, min(max_lines, 1 + max(0, height - min_size) // line_height))
+        lines = _wrap(draw, text, font, width) if max_lines > 1 else [" ".join(text.split())]
+        truncated = len(lines) > room
+        lines = lines[:room]
+        if truncated:
+            lines[-1] = lines[-1] + " …"
+        lines = [_ellipsize(draw, line, font, width) for line in lines]
+        chosen = (font, lines, line_height, min_size)
+    font, lines, line_height, used = chosen
+    block = used + line_height * (len(lines) - 1)
+    y = y0 + (height - block) // 2 if valign == "middle" else y1 - block if valign == "bottom" else y0
+    for line in lines:
+        line_width = draw.textlength(line, font=font)
+        x = x0 if align == "left" else x1 - line_width if align == "right" else x0 + (width - line_width) / 2
+        draw.text((int(x), int(y)), line, fill=fill, font=font)
+        y += line_height
+    return int(y)
+
+
 def create_template(template_id: str, values: dict[str, Any] | None = None, source: Image.Image | None = None) -> Image.Image:
     """Return a 400×300 RGB canvas for the requested content type."""
     if template_id not in _SPEC_BY_ID:
@@ -126,26 +186,29 @@ def create_template(template_id: str, values: dict[str, Any] | None = None, sour
                    "white-red": (_WHITE, _RED), "black-yellow": (_BLACK, _YELLOW), "yellow-black": (_YELLOW, _BLACK)}
         fg, bg = schemes.get(str(values.get("colour_scheme", "black-white")), (_BLACK, _WHITE))
         canvas = Image.new("RGB", (WIDTH, HEIGHT), bg)
-        _draw_wrapped(canvas, _safe(values.get("text", ""), 140), size=size, alignment=str(values.get("alignment", "center")),
-                      face=str(values.get("typeface", "sans")), fill=fg)
+        _fit(ImageDraw.Draw(canvas), _safe(values.get("text", ""), 400), (18, 18, WIDTH - 18, HEIGHT - 18), size=size,
+             min_size=14, fill=fg, face=str(values.get("typeface", "sans")), max_lines=12,
+             align=str(values.get("alignment", "center")), valign="middle")
         return canvas
 
     if template_id in {"agenda", "weather_calendar"}:
         header_colour = _RED if values.get("header_colour") == "red" else _BLACK
         draw.rectangle((0, 0, WIDTH, 56), fill=header_colour)
         if template_id == "weather_calendar":
-            title = f"{_safe(values.get('location', 'Home'), 24)} · {_safe(values.get('temperature', '18 °C'), 12)}"
-            _text(draw, (16, 13), title, size=21, fill=_WHITE)
+            title = f"{_safe(values.get('location', 'Home'), 60)} · {_safe(values.get('temperature', '18 °C'), 12)}"
+            _fit(draw, title, (16, 10, WIDTH - 16, 48), size=21, min_size=14, fill=_WHITE, valign="middle")
             events = str(values.get("events", "")).splitlines()
         else:
-            title = str(values.get("calendar", "Agenda"))[:24]
-            _text(draw, (16, 13), f"{datetime.now().strftime('%a · %d %b')}  {title}", size=22, fill=_WHITE)
+            title = str(values.get("calendar", "Agenda"))
+            _fit(draw, f"{datetime.now().strftime('%a · %d %b')}  {title}", (16, 10, WIDTH - 16, 48), size=22, min_size=14,
+                 fill=_WHITE, valign="middle")
             events = str(values.get("events", "")).splitlines()
+        row = _shared_size(draw, events[:8], WIDTH - 36, size=18, min_size=14)
         for index, event in enumerate(events[:8]):
             y = 70 + index * 27
             if y + 24 > HEIGHT:
                 break
-            _text(draw, (18, y), event[:48], size=18)
+            _fit(draw, event, (18, y, WIDTH - 18, y + 22), size=row, min_size=row)
             if index < len(events) - 1:
                 draw.line((18, y + 23, WIDTH - 18, y + 23), fill=(200, 200, 200), width=1)
         return canvas
@@ -156,6 +219,7 @@ def create_template(template_id: str, values: dict[str, Any] | None = None, sour
         days = ("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
         meals = str(values.get("days", "")).splitlines()
         today = datetime.now().weekday()
+        row = _shared_size(draw, meals[:7], WIDTH - 106, size=18, min_size=14)
         for index, day in enumerate(days):
             y = 58 + index * 34
             if values.get("highlight_today", "true") in (True, "true", "yes", "1") and index == today:
@@ -164,21 +228,22 @@ def create_template(template_id: str, values: dict[str, Any] | None = None, sour
             else:
                 day_fill = _BLACK
             _text(draw, (16, y + 7), day, size=17, fill=day_fill)
-            _text(draw, (92, y + 6), meals[index][:34] if index < len(meals) else "—", size=18)
+            _fit(draw, meals[index] if index < len(meals) else "—", (92, y + 6, WIDTH - 14, y + 30), size=row, min_size=row)
         return canvas
 
     if template_id == "reminders":
         draw.rectangle((0, 0, WIDTH, 56), fill=_RED)
-        _text(draw, (16, 13), str(values.get("list", "Reminders"))[:36], size=22, fill=_WHITE)
+        _fit(draw, values.get("list", "Reminders"), (16, 10, WIDTH - 16, 48), size=22, min_size=14, fill=_WHITE, valign="middle")
         items = str(values.get("items", "")).splitlines()
         try:
             limit = max(1, min(6, int(values.get("show_max", 6))))
         except (TypeError, ValueError):
             limit = 6
+        row = _shared_size(draw, items[:limit], WIDTH - 68, size=18, min_size=14)
         for index, item in enumerate(items[:limit]):
             y = 76 + index * 34
             draw.rectangle((18, y + 3, 37, y + 22), outline=_BLACK, width=2)
-            _text(draw, (50, y), item[:38], size=18)
+            _fit(draw, item, (50, y, WIDTH - 18, y + 26), size=row, min_size=row)
         if not items:
             _text(draw, (18, 90), "No open items", size=20)
         return canvas
@@ -206,10 +271,10 @@ def create_template(template_id: str, values: dict[str, Any] | None = None, sour
                 draw.rectangle((24, 196, 24 + fill_width, 230), fill=_YELLOW if not alert else _WHITE)
             _text(draw, (20, 252), f"{round(progress * 100)}% of daily target", size=18, fill=fg)
             return canvas
-        _text(draw, (20, 32), values.get("friendly_name", "Sensor"), size=22, fill=fg)
-        _text(draw, (20, 88), values.get("value", "—"), size=62, fill=fg)
-        _text(draw, (24, 174), values.get("unit", ""), size=28, fill=fg)
-        _text(draw, (22, 234), values.get("subline", ""), size=18, fill=fg)
+        _fit(draw, values.get("friendly_name", "Sensor"), (20, 22, WIDTH - 20, 80), size=24, min_size=15, fill=fg, max_lines=2)
+        _fit(draw, values.get("value", "—"), (20, 88, WIDTH - 20, 162), size=62, min_size=26, fill=fg)
+        _fit(draw, values.get("unit", ""), (24, 172, WIDTH - 20, 206), size=28, min_size=16, fill=fg)
+        _fit(draw, values.get("subline", ""), (22, 230, WIDTH - 20, 260), size=18, min_size=12, fill=fg)
         _text(draw, (22, 270), f"Updated {datetime.now().strftime('%H:%M')}", size=14, fill=fg)
         return canvas
 
@@ -218,8 +283,8 @@ def create_template(template_id: str, values: dict[str, Any] | None = None, sour
         draw.ellipse((18, 18, 54, 54), fill=_WHITE)
         _text(draw, (30, 21), "!", size=25, fill=_RED)
         _text(draw, (68, 23), "NOTIFICATION", size=22, fill=_WHITE)
-        _draw_wrapped(canvas, _safe(values.get("title", "Notification"), 100), size=34, alignment="left", box=(18, 88, 382, 202), max_lines=3)
-        _text(draw, (18, 218), values.get("subtitle", values.get("message", "")), size=18)
+        _fit(draw, values.get("title", "Notification"), (18, 88, 382, 204), size=34, min_size=16, max_lines=4)
+        _fit(draw, values.get("subtitle", values.get("message", "")), (18, 214, 382, 262), size=18, min_size=12, max_lines=2)
         _text(draw, (18, 270), datetime.now().strftime("%H:%M"), size=16, fill=_RED)
         return canvas
 

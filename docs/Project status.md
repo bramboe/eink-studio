@@ -1,6 +1,6 @@
 # PicPak Builder — Project Status
 
-1 December 2026 · version 0.0.35
+1 December 2026 · version 0.0.36
 
 ## Delivered
 

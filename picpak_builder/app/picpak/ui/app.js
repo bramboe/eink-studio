@@ -556,7 +556,7 @@
   }
   function autoName(values = collectFields()) {
     const t = state.editorTemplate;
-    const pick = t === "sensor" ? values.friendly_name : t === "agenda" ? values.calendar : t === "reminders" ? values.list : t === "text" ? (values.text || "").split("\n")[0].slice(0, 40) : t === "weekly_menu" ? "Weekly menu" : "";
+    const pick = t === "sensor" ? [values.friendly_name, values.subline].filter(Boolean).join(" · ") : t === "agenda" ? values.calendar : t === "reminders" ? values.list : t === "text" ? (values.text || "").split("\n")[0].slice(0, 40) : t === "weekly_menu" ? "Weekly menu" : "";
     return (pick || typeInfo(t).label).slice(0, 80);
   }
 
