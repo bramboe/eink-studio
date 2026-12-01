@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from io import BytesIO
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
@@ -290,7 +290,12 @@ class BuilderApiTests(unittest.TestCase):
         self.assertEqual(imported.json()["template"], "photo")
 
     def test_ics_feed_connect_refresh_and_disconnect(self):
-        payload = b"BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:20261201T170000Z\r\nSUMMARY:Home\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+        tomorrow = datetime.now(timezone.utc) + timedelta(days=1)
+        payload = (
+            "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\n"
+            f"DTSTART:{tomorrow:%Y%m%dT%H%M%SZ}\r\n"
+            "SUMMARY:Home\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+        ).encode("ascii")
         with patch("picpak.main.fetch_ics", return_value=payload):
             connected = self.client.post("/api/sources/ics/connect", json={
                 "url": "https://calendar.example/private.ics?token=secret",
