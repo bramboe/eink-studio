@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.42
+
+- The empty library no longer repeats the create tiles as starter cards; it shows one line pointing to the tiles, which open filled in.
+- Maths, symbol and emoji fonts are left out of the typeface list.
+
 ## 0.0.41
 
 - Full styling freedom. Every item has a Style section:

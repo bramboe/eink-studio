@@ -313,12 +313,8 @@
     const g = $("#library-items"), q = $("#search").value.trim().toLowerCase(); g.replaceChildren();
     const shown = state.designs.filter(it => (!q || it.name.toLowerCase().includes(q)) && (state.filter === "all" || typeOf(it) === state.filter));
     if (!shown.length && !q && !state.designs.length) {
-      // Never an empty canvas: offer ready-made starters instead of an empty library.
-      const starters = [["sensor", "A live value", "Your most useful sensor, kept up to date"], ["agenda", "Today’s agenda", haMode() ? "From your first calendar" : "Your events at a glance"], ["reminders", "Shopping list", haMode() ? "Open items from a to-do list" : "A list for the fridge"], ["text", "A note", "Big, crisp text for the day"], ["drawing", "A drawing", "Draw with your finger or a pen"], ["weekly_menu", "This week’s menu", "What we eat, day by day"]]
-        .filter(([t]) => availableTypes().includes(t)).slice(0, 4);
-      g.innerHTML = `<div class="starters"><p class="lead">Start with one of these. Each opens filled in, ready to adjust.</p><div class="starter-row"></div></div>`;
-      const row = g.querySelector(".starter-row");
-      starters.forEach(([t, title, sub]) => { const b = document.createElement("button"); b.type = "button"; b.className = "tile starter"; b.innerHTML = `<span class="ic">${icon(typeInfo(t).icon)}</span>${esc(title)}<small>${esc(sub)}</small>`; b.onclick = () => openItemEditor(null, t); row.append(b); });
+      // The create tiles above are the way in; each opens filled in, so the library needs no copies of them.
+      g.innerHTML = `<p class="lead library-empty">Your library is empty. Upload a photo or pick something above: it opens filled in, ready to adjust.</p>`;
       return;
     }
     if (!shown.length) { g.innerHTML = `<div class="card empty-card">Nothing found${q ? ` for “${esc(q)}”` : " for this filter"}.</div>`; return; }

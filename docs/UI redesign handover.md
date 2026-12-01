@@ -44,7 +44,7 @@ These came out of several rounds of feedback. Each one replaced an earlier attem
 12. **Never start with an empty canvas** (UX principle, 1 December 2026). Every create flow opens with something on the panel preview that the user can react to:
     - Home Assistant sources are picked for the user: the most useful sensor (an outdoor temperature first, then any temperature, then the highest-ranked live sensor), the first calendar, the shopping list (else the first to-do list). The item is filled from that source, named after it, and live refresh is switched on.
     - Without a source, the item opens with a sample (text, menu, list), never blank fields.
-    - An empty library shows ready-made starters ("A live value", "Today's agenda", "Shopping list", "A note") instead of an empty-state message.
+    - An empty library shows one line pointing to the create tiles; it does not repeat them as starter cards (tried in 0.0.34, removed in 0.0.42 because they duplicated the tiles).
     - Sources are chosen with an entity picker (search, area, current value), never by typing an entity ID. Fields that come from the source are read-only and marked *live*.
 13. **Home Assistant-only content is hidden outside Home Assistant.** The sensor type needs the Supervisor; in standalone mode its tile, starter and source pickers do not appear.
 

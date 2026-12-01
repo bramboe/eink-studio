@@ -130,7 +130,7 @@ def font_families() -> dict[str, dict]:
                 family, style = font.getname()
             except Exception:  # noqa: BLE001 - skip unreadable fonts
                 continue
-            if not family or "nerd" in family.lower():
+            if not family or any(word in family.lower() for word in ("nerd", "math", "symbol", "emoji")):
                 continue
             style = (style or "").lower()
             if "italic" in style or "oblique" in style:
