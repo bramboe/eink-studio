@@ -1,12 +1,12 @@
 # PicPak Builder — Project Status
 
-30 November 2026 · version 0.0.23
+1 December 2026 · version 0.0.24
 
 ## Delivered
 
 - FastAPI core, Home Assistant app, and standalone Docker image.
 - BWRY renderer for 400×300 / 30,000 bytes, photo and flat-colour layouts, and four software simulator screens.
-- Responsive Screens and Rules UI with item editing, photo adjustments, original-photo preview, split-photo preview, screen assignment, independent playlists, quiet hours, and temporary rules.
+- Mobile-responsive Screens and Rules UI with item editing, photo adjustments, original-photo preview, split-photo preview, screen assignment, independent playlists, quiet hours, and temporary rules.
 - Home Assistant calendar, to-do, and sensor sources with scheduled refresh, plus ICS feeds, local photo folders, Immich import, and a battery-life estimate based on user-supplied measurements.
 - Home Assistant integration with per-screen status sensors, `picpak.show`, `picpak.notify`, optional screen targets, BLE diagnostics, notification echo, and V0.5.0 protocol test actions.
 - Validated on Home Assistant OS (30 Nov 2026): the app installs from GHCR, detects app mode, installs the integration, and exposes simulator sensors and services after one restart.

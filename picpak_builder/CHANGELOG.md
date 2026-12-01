@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.24
+
+- Improved mobile layouts across navigation, screen selection, upload, content creation, library cards, playlists, rules, and editors.
+- Added safe-area spacing for notched phones, larger touch targets, mobile-sized form text, and a compact selection bar that stays within narrow screens.
+- Prevented the upload controls and screen carousel from forcing horizontal page overflow on small phones.
+
 ## 0.0.23
 
 - Replaced the four-tab interface with a responsive Screens and Rules workspace, item editor, original-photo preview, adjustment controls, and a flat-colour renderer for text and graphics.

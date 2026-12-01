@@ -62,3 +62,53 @@ h1, h2, p { margin-top: 0; } h1 { margin-bottom: 0; font-size: clamp(26px, 3vw, 
 @media (max-width: 620px) { .topbar { min-height: 58px; gap: 22px; padding: 0 14px; }.brand { gap: 7px; font-size: 15px; }.primary-tabs { gap: 18px; }.top-actions { gap: 2px; }.app-status { display: none; }.icon-button { width: 34px; height: 34px; } main { padding: 23px 15px 48px; }.page-heading { align-items: start; flex-direction: column; }.search-box { width: 100%; }.screen-card { min-width: 250px; grid-template-columns: 17px 72px minmax(0, 1fr); padding: 9px; }.screen-card .screen-panel { width: 72px; border-width: 4px; }.screen-status { right: 8px; bottom: 6px; font-size: 8px; }.create-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }.create-tile { min-height: 94px; grid-template-columns: 32px 1fr; column-gap: 8px; padding: 10px; }.tile-icon { width: 32px; height: 32px; font-size: 19px; }.upload-banner { align-items: center; padding: 13px; }.upload-drop { gap: 9px; }.upload-icon { width: 36px; height: 36px; }.upload-browse { padding: 6px 8px; font-size: 11px; }.selection-bar { bottom: 7px; margin: 20px 0 24px; padding: 10px; }.selection-bar span { max-width: 190px; }.selection-bar .primary-button { padding: 7px 9px; font-size: 11px; }.library-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }.library-card-copy { padding: 8px; }.playlist-card, .rule-card { align-items: flex-start; padding: 13px; }.rule-card { flex-direction: column; }.rule-actions { align-self: stretch; }.item-fields, .form-grid { grid-template-columns: 1fr; }.item-fields label:has(textarea), .form-span { grid-column: 1; }.choice-list { grid-template-columns: 1fr; }.editor-sheet { padding: 19px 16px; }.adjust-controls { flex-direction: column; }.sheet-foot { align-items: end; }.sheet-foot .muted { max-width: 55%; }.small-dialog { margin: auto 0 0; width: 100%; border-radius: 16px 16px 0 0; }.small-dialog .settings-sheet { border-radius: 16px 16px 0 0; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; } }
 .playlist-item-option { display: grid !important; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; gap: 7px !important; min-width: 0; }.playlist-item-option > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.move-controls { display: flex; gap: 2px; }.move-controls button { width: 24px; height: 24px; padding: 0; border: 0; border-radius: 5px; background: var(--raised); color: var(--muted); }
+
+/* Small touch screens: keep the complete workflow inside the viewport. */
+@media (max-width: 620px) {
+  .topbar { min-height: calc(58px + env(safe-area-inset-top)); padding-top: env(safe-area-inset-top); }
+  main { padding-bottom: calc(48px + env(safe-area-inset-bottom)); }
+  .screen-list { scroll-padding-inline: 2px; }
+  .selection-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; bottom: calc(7px + env(safe-area-inset-bottom)); }
+  .selection-bar > div { grid-column: 1 / -1; min-width: 0; }
+  .selection-bar span { max-width: none; }
+  .selection-bar .split-option { grid-column: 1; align-self: center; min-width: 0; font-size: 11px; }
+  .selection-bar .primary-button { grid-column: 2; min-height: 44px; white-space: nowrap; }
+  .upload-banner { flex-wrap: wrap; }
+  .upload-drop { min-width: 0; flex: 1 1 170px; }
+  .upload-drop > span:last-of-type { min-width: 0; }
+  .upload-drop small { overflow-wrap: anywhere; }
+  .upload-browse { flex: 0 0 auto; min-height: 44px; }
+  .playlist-card { align-items: stretch; flex-direction: column; }
+  .playlist-card > div:last-child { justify-content: flex-start; }
+  .editor-sheet, .settings-sheet { padding-top: calc(19px + env(safe-area-inset-top)); padding-bottom: calc(19px + env(safe-area-inset-bottom)); }
+  .small-dialog { margin-bottom: env(safe-area-inset-bottom); }
+  .toast { right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); left: 12px; width: auto; max-width: none; }
+  .quiet-button, .text-button, .small-button, .primary-button, .upload-browse { min-height: 44px; }
+  .small-button { padding-inline: 11px; }
+  .icon-button { width: 44px; height: 44px; }
+  input, select, textarea { font-size: 16px; }
+  .choice-row label, .choice-list label { min-height: 42px; }
+}
+
+@media (max-width: 380px) {
+  .topbar { gap: 8px; padding-right: 10px; padding-left: 10px; }
+  .brand { gap: 6px; font-size: 14px; }
+  .primary-tabs { gap: 12px; }
+  .nav-tab { font-size: 13px; }
+  .top-actions { gap: 0; }
+  .icon-button { width: 40px; height: 44px; }
+  main { padding-right: 12px; padding-left: 12px; }
+  .screen-card { flex-basis: min(86vw, 330px); }
+  .upload-banner { gap: 10px; }
+  .upload-drop { flex-basis: 100%; }
+  .upload-browse { width: 100%; }
+  .create-tile { grid-template-columns: 28px minmax(0, 1fr); column-gap: 7px; padding: 9px; }
+  .tile-icon { width: 28px; height: 28px; font-size: 17px; }
+  .create-tile small { line-height: 1.3; }
+  .selection-bar { padding: 9px; }
+  .selection-bar .primary-button { padding-inline: 8px; font-size: 11px; }
+  .sheet-head h2 { font-size: 21px; }
+  .sheet-foot { align-items: stretch; flex-direction: column; }
+  .sheet-foot .muted { max-width: none; }
+  .sheet-foot .primary-button { width: 100%; }
+}
