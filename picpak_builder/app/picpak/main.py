@@ -502,8 +502,11 @@ async def _examples_from_home_assistant(settings: Settings) -> list[tuple[str, s
     return examples
 
 
-async def _add_examples(settings: Settings) -> list[dict]:
-    """Create example items: from Home Assistant in app mode (falling back to generic ones), generic standalone."""
+async def _add_examples(settings: Settings, *, first_run: bool = False) -> list[dict]:
+    """Create example items: from Home Assistant in app mode (falling back to generic ones), generic standalone.
+
+    The items also go into an "Examples" playlist. On the first run it plays on every screen that shows
+    nothing yet, so a new installation has content straight away; added later, it plays nowhere until you choose."""
     examples = []
     if settings.supervisor_token:
         try:
@@ -519,6 +522,18 @@ async def _add_examples(settings: Settings) -> list[dict]:
         except Exception as err:  # noqa: BLE001 - one bad example must not stop the rest
             _LOGGER.warning("Could not create example %s: %s", name, err)
     (settings.data_dir / "examples_added").write_text(datetime.now(timezone.utc).isoformat(), encoding="utf-8")
+    items = [item for item in created if item.get("type") != "notification"]  # notifications belong in rules
+    if items:
+        try:
+            free = [device["id"] for device in get_devices(settings) if not device.get("assignment")] if first_run else []
+            playlist = save_playlist(settings, {"name": "Examples", "design_ids": [item["id"] for item in items],
+                                                "interval_seconds": 3600, "target_device_ids": free, "enabled": True})
+            if free:
+                set_assignments(settings, free, {"type": "playlist", "playlist_id": playlist["id"]})
+                for device_id in free:
+                    display_item(settings, device_id, items[0], assignment={"type": "playlist", "playlist_id": playlist["id"]})
+        except Exception as err:  # noqa: BLE001 - the items are there even if the playlist fails
+            _LOGGER.warning("Could not create the examples playlist: %s", err)
     return created
 
 
@@ -907,7 +922,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         root = settings.data_dir / "designs"
         empty = not root.exists() or not any(folder.is_dir() for folder in root.iterdir())
         if empty and not (settings.data_dir / "examples_added").exists():
-            await _add_examples(settings)
+            await _add_examples(settings, first_run=True)
         if not root.exists():
             return []
         designs = []
@@ -1463,10 +1478,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def delete_design(design_id: str) -> Response:
         path = _design_path(settings, design_id)
         _read_design(path)
-        if any(design_id in item.get("design_ids", []) for item in list_playlists(settings)):
-            raise HTTPException(409, "Remove the design from the playlist first")
         if any(item.get("design_id") == design_id for item in list_rules(settings)):
             raise HTTPException(409, "Remove the rule that uses this design first")
+        # Deleting an item also takes it out of playlists; a playlist left empty is removed with it.
+        playlists = list_playlists(settings)
+        if any(design_id in item.get("design_ids", []) for item in playlists):
+            emptied = []
+            for item in playlists:
+                if design_id in item.get("design_ids", []):
+                    item["design_ids"] = [value for value in item["design_ids"] if value != design_id]
+                    if item["design_ids"]:
+                        item["position"] = int(item.get("position", 0)) % len(item["design_ids"])
+                    else:
+                        emptied.append(item["id"])
+            _write_schedule(settings.data_dir / "playlists.json", playlists)
+            for playlist_id in emptied:
+                delete_playlist(settings, playlist_id)
         shutil.rmtree(path)
         return Response(status_code=204)
 

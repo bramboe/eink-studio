@@ -93,7 +93,6 @@ class BuilderApiTests(unittest.TestCase):
             "enabled": True,
         })
         self.assertEqual(playlist.status_code, 201, playlist.text)
-        self.assertEqual(self.client.delete(f"/api/designs/{saved['id']}").status_code, 409)
         bad = self.client.post("/api/playlists", json={
             "name": "Invalid playlist", "design_ids": [{"bad": "id"}],
             "interval_seconds": 60,
@@ -104,6 +103,9 @@ class BuilderApiTests(unittest.TestCase):
             "interval_seconds": 60, "enabled": "false",
         })
         self.assertEqual(wrong_enabled.status_code, 422)
+        # Deleting an item takes it out of its playlists; a playlist left empty goes with it.
+        self.assertEqual(self.client.delete(f"/api/designs/{saved['id']}").status_code, 204)
+        self.assertNotIn(playlist.json()["id"], [item["id"] for item in self.client.get("/api/playlists").json()])
 
     def test_multiple_playlists_targets_and_rule_test(self):
         item = self.client.post("/api/designs/template", data={

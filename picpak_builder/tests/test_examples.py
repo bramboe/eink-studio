@@ -26,11 +26,19 @@ class StandaloneExampleTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, TestClient(create_app(_settings(folder, None))) as client:
             items = client.get("/api/designs").json()
             self.assertEqual({item["template"] for item in items}, {"text", "agenda", "reminders", "weekly_menu", "notification"})
+            playlists = client.get("/api/playlists").json()
+            self.assertEqual([pl["name"] for pl in playlists], ["Examples"])
+            self.assertEqual(len(playlists[0]["design_ids"]), 4)  # the notification stays out
+            devices = client.get("/api/devices").json()
+            self.assertTrue(devices and all((d.get("assignment") or {}).get("playlist_id") == playlists[0]["id"] for d in devices))
+            self.assertTrue(all(d["current_item"] for d in devices))
             for item in items:
                 client.delete(f"/api/designs/{item['id']}")
             self.assertEqual(client.get("/api/designs").json(), [])  # not filled a second time
             added = client.post("/api/library/examples").json()
             self.assertEqual(len(added), 5)
+            later = [pl for pl in client.get("/api/playlists").json() if pl["name"] == "Examples"][-1]
+            self.assertEqual(later["target_device_ids"], [])  # added later: plays nowhere until you choose
 
 
 STATES = [

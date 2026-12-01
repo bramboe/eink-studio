@@ -7,6 +7,8 @@
   const icon = id => `<svg class="i"><use href="#i-${id}"/></svg>`;
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  // Phones and tablets have no ⌘/Ctrl key: there a tap adds or removes a screen.
+  const touchFirst = () => matchMedia("(pointer: coarse)").matches && !matchMedia("(any-pointer: fine)").matches;
   const enc = encodeURIComponent;
 
   const state = {
@@ -181,7 +183,17 @@
         if (lastKey[device.id] !== undefined && lastKey[device.id] !== view.key) requestAnimationFrame(() => panel.classList.add("refresh"));
       }
       lastKey[device.id] = view.key;
-      el.onclick = () => { if (selected) state.sel.delete(device.id); else state.sel.add(device.id); if (!state.sel.size) state.preview = null; renderScreens(); renderSelbar(); renderGallery(); };
+      // A click selects just this screen; ⌘ or Ctrl (or Shift) adds or removes it. Touch screens have no such key,
+      // so a tap there adds or removes. Clicking the only selected screen again clears the selection.
+      el.addEventListener("pointerdown", e => { el.dataset.touch = String(e.pointerType === "touch" || e.pointerType === "pen"); });
+      el.onclick = e => {
+        const multi = e.metaKey || e.ctrlKey || e.shiftKey || el.dataset.touch === "true";
+        if (multi) { if (selected) state.sel.delete(device.id); else state.sel.add(device.id); }
+        else if (selected && state.sel.size === 1) state.sel.clear();
+        else { state.sel.clear(); state.sel.add(device.id); }
+        if (!state.sel.size) state.preview = null;
+        renderScreens(); renderSelbar(); renderGallery();
+      };
       list.append(el);
     });
     const add = document.createElement("button"); add.type = "button"; add.className = "add-screen"; add.innerHTML = icon("plus") + "Add screen"; add.onclick = openScreenDialog; list.append(add);
@@ -233,7 +245,7 @@
     const bar = $("#selbar"), n = state.sel.size, picked = state.devices.filter(d => state.sel.has(d.id)); bar.classList.toggle("live", !!state.preview);
     if (!state.preview) {
       bar.innerHTML = `<span class="chip">${n} selected</span><span class="names">${esc(picked.map(d => d.name).join(", ") || "No screen")}</span><span class="grow"></span>` +
-        (n ? `<button class="btn tint" id="sel-play" type="button" aria-haspopup="menu" aria-expanded="false">${icon("play")}Play playlist${icon("chev")}</button><button class="btn text" id="sel-clear" type="button">Clear</button>` : '<span class="muted">Tap screens on the left to show something.</span>');
+        (n ? `<button class="btn tint" id="sel-play" type="button" aria-haspopup="menu" aria-expanded="false">${icon("play")}Play playlist${icon("chev")}</button><button class="btn text" id="sel-clear" type="button">Clear</button>` : `<span class="muted">${touchFirst() ? "Tap screens on the left to show something." : "Select a screen on the left to show something."}</span>`);
       if (n) {
         $("#sel-clear").onclick = () => { state.sel.clear(); renderAll(); };
         const btn = $("#sel-play");
@@ -345,7 +357,7 @@
           { title: "In playlists", onClose: () => { if (changes.size) savePlaylistMembership(it, changes); } });
       };
       c.querySelector(".a-show").onclick = () => { if (!state.sel.size) return toast("Tap a screen on the left first."); state.preview = { item: it, split: false }; renderAll(); };
-      const sp = c.querySelector(".a-split"); if (sp) sp.onclick = () => { if (state.sel.size < 2 || state.sel.size > 4) return toast("Tap two to four screens on the left to split a photo."); state.preview = { item: it, split: true }; renderAll(); };
+      const sp = c.querySelector(".a-split"); if (sp) sp.onclick = () => { if (state.sel.size < 2 || state.sel.size > 4) return toast(touchFirst() ? "Tap two to four screens on the left to split a photo." : "Select two to four screens on the left (hold ⌘ or Ctrl) to split a photo."); state.preview = { item: it, split: true }; renderAll(); };
       c.querySelector(".a-edit").onclick = () => openItemEditor(it);
       c.querySelector(".a-del").onclick = () => deleteItem(it);
       g.append(c);
@@ -1201,6 +1213,7 @@
   $("#theme-toggle").addEventListener("click", () => { const dark = document.documentElement.dataset.theme !== "dark"; document.documentElement.dataset.theme = dark ? "dark" : "light"; localStorage.setItem("picpak-theme", dark ? "dark" : "light"); });
   document.documentElement.dataset.theme = localStorage.getItem("picpak-theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
   $("#settings-toggle").addEventListener("click", () => $("#settings-dialog").showModal()); $$(".close-settings").forEach(el => el.addEventListener("click", () => $("#settings-dialog").close()));
+  if (touchFirst()) $("#screens-lead").textContent = "Tap screens to select them. Selected screens show the preview straight away.";
   $("#settings-content").textContent = "Light or dark is saved in this browser. Home Assistant credentials and source URLs stay in the private app data folder.";
   // Examples: in Home Assistant built from your own sensors, calendar and lists; otherwise generic ones.
   async function addExamples() {

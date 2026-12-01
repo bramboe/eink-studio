@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.49
+
+- A new installation also gets an "Examples" playlist with the example items (notifications stay out; they belong in rules). It plays on every screen that shows nothing yet, changing every hour, so there is content straight away. Examples added later via Settings get the playlist too, without taking over any screen.
+- Deleting an item now also takes it out of its playlists (a playlist left empty is removed), instead of refusing. Items used by a rule still need the rule removed first.
+- Selecting screens: a click selects just that screen; hold ⌘ or Ctrl (or Shift) to add or remove more. Clicking the only selected screen again clears the selection. On phones and tablets a tap still adds or removes, as they have no such key.
+
 ## 0.0.48
 
 - Example items. The first time the library is empty, it is filled for you:
