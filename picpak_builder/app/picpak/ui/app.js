@@ -155,8 +155,40 @@
   /* ---------- screens ---------- */
   const rowMQ = matchMedia("(max-width:880px)"), isRow = () => rowMQ.matches, reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
   const lastKey = {};
+  /* Demo: plays a playlist on one screen in the app only, quickly, so you see how it will look. The screen's
+     own playlist when it has one, otherwise the first playlist. One full round, then the screen shows its
+     real content again. Nothing is sent to the screen. */
+  const DEMO_MS = 2800;
+  function demoPlaylistFor(device) {
+    const a = device.assignment;
+    const own = a?.type === "playlist" ? playlistById(a.playlist_id) : null;
+    return (own && own.design_ids.length ? own : state.playlists.find(pl => pl.design_ids.length)) || null;
+  }
+  function stopDemo(redraw = true) {
+    if (!state.demo) return;
+    clearInterval(state.demo.timer); state.demo = null;
+    if (redraw) renderScreens();
+  }
+  function startDemo(device) {
+    const pl = demoPlaylistFor(device);
+    if (!pl) return toast("Create a playlist first: the demo plays it on this screen.");
+    stopDemo(false);
+    state.demo = { deviceId: device.id, playlist: pl, index: 0 };
+    state.demo.timer = setInterval(() => {
+      if (!state.demo) return;
+      state.demo.index += 1;
+      if (state.demo.index >= state.demo.playlist.design_ids.length) { stopDemo(); return; }
+      renderScreens();
+    }, DEMO_MS);
+    renderScreens();
+  }
   function screenView(device) {
     const a = device.assignment || null;
+    if (state.demo && state.demo.deviceId === device.id) {
+      const { playlist, index } = state.demo, id = playlist.design_ids[index], item = designById(id);
+      return { src: `api/designs/${enc(id)}/preview?v=${enc(item?.updated_at || "")}`, key: `demo${id}`,
+        tags: `<span class="tag prev">${icon("play")}Demo ${index + 1}/${playlist.design_ids.length}</span>` };
+    }
     if (state.preview && state.sel.has(device.id)) {
       const item = state.preview.item, order = selectedOrder(), index = order.indexOf(device.id);
       if (state.preview.split && order.length >= 2 && order.length <= 4) return { src: `api/designs/${enc(item.id)}/preview-slice?index=${index}&count=${order.length}`, key: `p${item.id}/${index}/${order.length}`, tags: `<span class="tag prev">Preview</span><span class="tag">${index + 1}/${order.length}</span>` };
@@ -194,7 +226,15 @@
         if (!state.sel.size) state.preview = null;
         renderScreens(); renderSelbar(); renderGallery();
       };
-      list.append(el);
+      // The demo button sits beside the screen button (buttons cannot be nested), over the screen's top-right corner.
+      const wrap = document.createElement("div"); wrap.className = "device-wrap";
+      const demoing = state.demo?.deviceId === device.id, demoPl = demoPlaylistFor(device);
+      const demo = document.createElement("button"); demo.type = "button"; demo.className = "demo-btn" + (demoing ? " on" : "");
+      demo.innerHTML = demoing ? `${icon("pause")}Stop` : `${icon("play")}Demo`;
+      demo.title = demoPl ? `Play “${demoPl.name}” here as a quick preview` : "Create a playlist to see a demo";
+      demo.setAttribute("aria-label", demoing ? `Stop the demo on ${device.name}` : `Play a playlist demo on ${device.name}`);
+      demo.onclick = e => { e.stopPropagation(); if (demoing) stopDemo(); else startDemo(device); };
+      wrap.append(el, demo); list.append(wrap);
     });
     const add = document.createElement("button"); add.type = "button"; add.className = "add-screen"; add.innerHTML = icon("plus") + "Add screen"; add.onclick = openScreenDialog; list.append(add);
     $("#dev-count").textContent = String(state.devices.length);
@@ -207,7 +247,7 @@
     const list = $("#screen-list"); let idx = 0, pull = 0, anim = 0, animating = false, cool = 0, idle = 0;
     const row = () => isRow(), get = () => row() ? list.scrollLeft : list.scrollTop, set = v => { if (row()) list.scrollLeft = v; else list.scrollTop = v; };
     function stops() {
-      const els = [...list.querySelectorAll(".device,.add-screen")], max = row() ? list.scrollWidth - list.clientWidth : list.scrollHeight - list.clientHeight;
+      const els = [...list.querySelectorAll(".device-wrap,.add-screen")], max = row() ? list.scrollWidth - list.clientWidth : list.scrollHeight - list.clientHeight;
       const raw = els.map(el => Math.min(max, Math.max(0, (row() ? el.offsetLeft - list.offsetLeft : el.offsetTop - list.offsetTop) - 6)));
       const out = raw.filter((v, i) => i === 0 || v - raw[i - 1] > 1); return out.length ? out : [0];
     }

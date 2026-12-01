@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.50
+
+- Every screen has a Demo button. It plays the screen's own playlist (or else the first playlist) right there in the app, one item every few seconds with the e-ink refresh flash, so you see how it will look. After one round the screen shows its real content again; Stop ends it early. Nothing is sent to the screen.
+
 ## 0.0.49
 
 - A new installation also gets an "Examples" playlist with the example items (notifications stay out; they belong in rules). It plays on every screen that shows nothing yet, changing every hour, so there is content straight away. Examples added later via Settings get the playlist too, without taking over any screen.
