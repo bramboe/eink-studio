@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from contextvars import ContextVar
 from functools import lru_cache
+from pathlib import Path
 
 from datetime import datetime
 from math import isfinite
@@ -12,36 +14,70 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from . import HEIGHT, WIDTH
 
+def _f(key: str, label: str, default: str, **extra: Any) -> dict:
+    return {"key": key, "label": label, "default": default, **extra}
+
+
+def _style(*fields: dict) -> list[dict]:
+    """Fields shown in the editor's Style section."""
+    return [{**field, "style": True} for field in fields]
+
+
+_TYPE = (_f("typeface", "Typeface", "sans"), _f("weight", "Weight", "regular"))
+_SCALE = (_f("scale", "Text size", "M"),)
+
+
+def _header_style(colour: str) -> tuple[dict, ...]:
+    return (_f("header_colour", "Header", colour), _f("header_text_colour", "Header text", "auto"))
+
+
+_BODY = (_f("background_colour", "Background", "white"), _f("text_colour", "Text", "auto"))
+
 TEMPLATE_SPECS = (
     {"id": "photo", "name": "Photo", "description": "A photo fitted to the panel.", "needs_image": True, "type": "photo", "live": False, "fields": []},
-    {"id": "photo_clock", "name": "Photo + clock", "description": "A photo with a clock bar.", "needs_image": True, "type": "photo", "live": False, "fields": [{"key": "time", "label": "Time", "default": "12:34"}]},
+    {"id": "photo_clock", "name": "Photo + clock", "description": "A photo with a clock bar.", "needs_image": True, "type": "photo", "live": False, "fields": [_f("time", "Time", "12:34")]},
+    {"id": "drawing", "name": "Drawing", "description": "Draw by hand in the four panel colours.", "needs_image": True, "type": "drawing", "live": False, "fields": []},
     {"id": "weather_calendar", "name": "Weather + calendar", "description": "Weather and upcoming events.", "needs_image": False, "type": "agenda", "live": True, "fields": [
-        {"key": "location", "label": "Location", "default": "Home"}, {"key": "temperature", "label": "Temperature", "default": "18 °C"},
-        {"key": "condition", "label": "Weather", "default": "Cloudy"}, {"key": "events", "label": "Events", "default": "09:00  Coffee\n13:30  Walk", "multiline": True},
+        _f("location", "Location", "Home"), _f("temperature", "Temperature", "18 °C"), _f("condition", "Weather", "Cloudy"),
+        _f("events", "Events", "09:00  Coffee\n13:30  Walk", multiline=True),
+        *_style(*_header_style("black"), *_BODY, _f("divider_colour", "Dividers", "none"), *_TYPE, *_SCALE),
     ]},
     {"id": "notification", "name": "Notification", "description": "A short alert shown temporarily.", "needs_image": False, "type": "notification", "live": False, "fields": [
-        {"key": "title", "label": "Title", "default": "New notification"}, {"key": "subtitle", "label": "Subtitle", "default": "The front door is open."},
+        _f("title", "Title", "New notification"), _f("subtitle", "Subtitle", "The front door is open."),
+        *_style(*_header_style("red"), *_BODY, *_TYPE),
     ]},
     {"id": "energy", "name": "Energy", "description": "Energy use and target.", "needs_image": False, "type": "sensor", "live": True, "fields": [
-        {"key": "usage", "label": "Usage (kWh)", "default": "6.4"}, {"key": "target", "label": "Daily target (kWh)", "default": "10"}, {"key": "date", "label": "Date label", "default": "Today"},
+        _f("usage", "Usage (kWh)", "6.4"), _f("target", "Daily target (kWh)", "10"), _f("date", "Date label", "Today"),
+        *_style(*_BODY, _f("bar_colour", "Progress bar", "yellow"), *_TYPE),
     ]},
     {"id": "text", "name": "Text", "description": "Crisp typography on the e-ink panel.", "needs_image": False, "type": "text", "live": False, "fields": [
-        {"key": "text", "label": "Text", "default": "A little note for the day.", "multiline": True}, {"key": "typeface", "label": "Typeface", "default": "sans"},
-        {"key": "size", "label": "Size", "default": "M"}, {"key": "alignment", "label": "Alignment", "default": "center"}, {"key": "colour_scheme", "label": "Colours", "default": "black-white"},
+        _f("text", "Text", "A little note for the day.", multiline=True),
+        *_style(_f("colour_scheme", "Colours", "black-white"), _f("typeface", "Typeface", "sans"), _f("weight", "Weight", "regular"),
+                _f("size", "Size", "M"), _f("alignment", "Alignment", "center")),
     ]},
     {"id": "agenda", "name": "Agenda", "description": "Events from a Home Assistant calendar or ICS feed.", "needs_image": False, "type": "agenda", "live": True, "fields": [
-        {"key": "calendar", "label": "Calendar title", "default": "Agenda"}, {"key": "calendar_entity_id", "label": "Calendar entity ID", "default": ""}, {"key": "show", "label": "Show", "default": "today"}, {"key": "header_colour", "label": "Header", "default": "black"}, {"key": "header_text_colour", "label": "Header text", "default": "auto"},
-        {"key": "events", "label": "Events", "default": "09:00  Coffee\n13:30  Walk", "multiline": True},
+        _f("calendar", "Calendar title", "Agenda"), _f("calendar_entity_id", "Calendar entity ID", ""), _f("show", "Show", "today"),
+        _f("events", "Events", "09:00  Coffee\n13:30  Walk", multiline=True),
+        *_style(*_header_style("black"), *_BODY, _f("divider_colour", "Dividers", "none"), *_TYPE, *_SCALE),
     ]},
     {"id": "weekly_menu", "name": "Weekly menu", "description": "A week of meals from a todo list, calendar, or manual entry.", "needs_image": False, "type": "weekly_menu", "live": True, "fields": [
-        {"key": "source", "label": "Source", "default": "manual"}, {"key": "todo_entity_id", "label": "To-do entity ID", "default": ""}, {"key": "calendar_entity_id", "label": "Calendar entity ID", "default": ""}, {"key": "highlight_today", "label": "Highlight today", "default": "true"}, {"key": "header_colour", "label": "Header", "default": "black"}, {"key": "header_text_colour", "label": "Header text", "default": "auto"}, {"key": "days", "label": "Monday to Sunday", "default": "Pasta\nSoup\nTacos\nCurry\nSalad\nPizza\nLeftovers", "multiline": True},
+        _f("title", "Title", "Weekly menu"), _f("source", "Source", "manual"), _f("todo_entity_id", "To-do entity ID", ""),
+        _f("calendar_entity_id", "Calendar entity ID", ""), _f("highlight_today", "Highlight today", "true"),
+        _f("days", "Monday to Sunday", "Pasta\nSoup\nTacos\nCurry\nSalad\nPizza\nLeftovers", multiline=True),
+        *_style(*_header_style("black"), *_BODY, _f("day_colour", "Day names", "auto"), _f("highlight_colour", "Today", "yellow"),
+                _f("highlight_text_colour", "Today text", "auto"), _f("highlight_day_colour", "Today day name", "red"),
+                _f("header_case", "Header letters", "upper"), *_TYPE),
     ]},
     {"id": "reminders", "name": "Reminders", "description": "Open items from a Home Assistant todo list.", "needs_image": False, "type": "reminders", "live": True, "fields": [
-        {"key": "list", "label": "List", "default": "Shopping list"}, {"key": "todo_entity_id", "label": "To-do entity ID", "default": ""}, {"key": "items", "label": "Items", "default": "Milk\nBread\nApples", "multiline": True}, {"key": "show_max", "label": "Show items", "default": "6"}, {"key": "header_colour", "label": "Header", "default": "red"}, {"key": "header_text_colour", "label": "Header text", "default": "auto"},
+        _f("list", "List", "Shopping list"), _f("todo_entity_id", "To-do entity ID", ""), _f("items", "Items", "Milk\nBread\nApples", multiline=True),
+        _f("show_max", "Show items", "6"),
+        *_style(*_header_style("red"), *_BODY, _f("checkbox_colour", "Checkboxes", "auto"), *_TYPE, *_SCALE),
     ]},
     {"id": "sensor", "name": "Sensor", "description": "A value from any Home Assistant entity.", "needs_image": False, "type": "sensor", "live": True, "fields": [
-        {"key": "entity_id", "label": "Entity", "default": ""}, {"key": "friendly_name", "label": "Name", "default": "Temperature"}, {"key": "value", "label": "Value", "default": "21.4"},
-        {"key": "unit", "label": "Unit", "default": "°C"}, {"key": "subline", "label": "Detail", "default": "Living room"}, {"key": "alert", "label": "Red alert screen", "default": "auto"},
+        _f("entity_id", "Entity", ""), _f("friendly_name", "Name", "Temperature"), _f("value", "Value", "21.4"),
+        _f("unit", "Unit", "°C"), _f("subline", "Detail", "Living room"), _f("alert", "Red alert screen", "auto"),
+        *_style(*_BODY, _f("value_colour", "Value", "auto"), _f("alert_colour", "Alert background", "red"),
+                _f("alert_text_colour", "Alert text", "auto"), *_TYPE),
     ]},
 )
 
@@ -69,19 +105,98 @@ def _pair(value: Any, default: tuple[str, str] = ("black", "white")) -> tuple[tu
     return _COLOURS[text], _COLOURS[background]
 
 
-@lru_cache(maxsize=256)
-def _font(size: int, face: str = "sans") -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
-    candidates = {
-        "serif": ("DejaVuSerif.ttf", "/System/Library/Fonts/Supplemental/Georgia.ttf"),
-        "mono": ("DejaVuSansMono.ttf", "/System/Library/Fonts/Menlo.ttc"),
-        "sans": ("DejaVuSans.ttf", "/System/Library/Fonts/Supplemental/Arial.ttf"),
-    }.get(face, ("DejaVuSans.ttf",))
-    for candidate in candidates:
-        try:
-            return ImageFont.truetype(candidate, size=size)
-        except OSError:
+_STYLE: ContextVar[dict] = ContextVar("picpak_style", default={"face": "sans", "bold": False, "scale": 1.0})
+_FONT_DIRS = (Path(__file__).with_name("fonts"), Path("/usr/share/fonts"), Path("/usr/local/share/fonts"),
+              Path("/System/Library/Fonts/Supplemental"), Path("/Library/Fonts"))
+_ALIASES = {
+    "sans": ("Inter", "Roboto", "Open Sans", "DejaVu Sans", "Liberation Sans", "Arial"),
+    "serif": ("Merriweather", "DejaVu Serif", "Liberation Serif", "Georgia", "Times New Roman"),
+    "mono": ("JetBrains Mono", "DejaVu Sans Mono", "Liberation Mono", "Courier New"),
+}
+
+
+@lru_cache(maxsize=1)
+def font_families() -> dict[str, dict]:
+    """Font families installed in the image (and on a dev machine), with regular and bold files."""
+    families: dict[str, dict] = {}
+    for root in _FONT_DIRS:
+        if not root.is_dir():
             continue
-    return ImageFont.load_default(size=size)
+        for path in sorted(root.rglob("*")):
+            if path.suffix.lower() not in {".ttf", ".otf"}:
+                continue
+            try:
+                font = ImageFont.truetype(str(path), 20)
+                family, style = font.getname()
+            except Exception:  # noqa: BLE001 - skip unreadable fonts
+                continue
+            if not family or "nerd" in family.lower():
+                continue
+            style = (style or "").lower()
+            if "italic" in style or "oblique" in style:
+                continue
+            try:
+                variable = bool(font.get_variation_names())
+            except Exception:  # noqa: BLE001 - not a variable font
+                variable = False
+            entry = families.setdefault(family, {"name": family, "regular": None, "bold": None, "variable": False})
+            if variable:
+                entry["variable"] = True
+                entry["regular"] = entry["regular"] or str(path)
+            elif style in {"regular", "book", "roman", "normal", "medium"} and (not entry["regular"] or style == "regular"):
+                entry["regular"] = str(path)
+            elif style == "bold":
+                entry["bold"] = str(path)
+    return {name: entry for name, entry in sorted(families.items(), key=lambda item: item[0].lower()) if entry["regular"]}
+
+
+def resolve_face(face: Any) -> str | None:
+    """A family name for a stored typeface value; 'sans', 'serif' and 'mono' map to the best installed family."""
+    families = font_families()
+    face = str(face or "sans")
+    if face in families:
+        return face
+    for name in _ALIASES.get(face.lower(), _ALIASES["sans"]):
+        if name in families:
+            return name
+    return next(iter(families), None)
+
+
+def font_catalog() -> dict:
+    families = font_families()
+    return {"families": [{"name": name, "bold": bool(entry["bold"] or entry["variable"])} for name, entry in families.items()],
+            "aliases": {alias: resolve_face(alias) for alias in _ALIASES}}
+
+
+@lru_cache(maxsize=512)
+def _load_font(size: int, family: str | None, bold: bool):
+    entry = font_families().get(family) if family else None
+    if not entry:
+        return ImageFont.load_default(size=size)
+    font = ImageFont.truetype(entry["bold"] if bold and entry["bold"] else entry["regular"], size=size)
+    font.faux_bold = bool(bold and not entry["bold"] and not entry["variable"])  # no bold file: thicken the strokes
+    if entry["variable"]:
+        try:
+            font.set_variation_by_name("Bold" if bold else "Regular")
+        except Exception:  # noqa: BLE001 - instance names differ per font
+            pass
+    return font
+
+
+def _font(size: int, face: str | None = None, bold: bool | None = None):
+    style = _STYLE.get()
+    family = resolve_face(face) if face else style["face"]
+    return _load_font(max(6, int(size)), family, style["bold"] if bold is None else bold)
+
+
+def _scaled(size: int) -> int:
+    return max(8, int(round(size * _STYLE.get()["scale"])))
+
+
+def _put(draw: ImageDraw.ImageDraw, xy, text: str, font, fill) -> None:
+    """Draw text; families without a bold file get bold as a one-pixel outline in the same colour."""
+    faux = getattr(font, "faux_bold", False)
+    draw.text(xy, text, fill=fill, font=font, stroke_width=1 if faux else 0, stroke_fill=fill if faux else None)
 
 
 def _safe(value: Any, limit: int = 1000) -> str:
@@ -89,8 +204,8 @@ def _safe(value: Any, limit: int = 1000) -> str:
     return "".join(char for char in text if char.isprintable())
 
 
-def _text(draw: ImageDraw.ImageDraw, xy: tuple[int, int], value: Any, *, size: int = 20, fill=_BLACK, face: str = "sans") -> None:
-    draw.text(xy, _safe(value), fill=fill, font=_font(size, face))
+def _text(draw: ImageDraw.ImageDraw, xy: tuple[int, int], value: Any, *, size: int = 20, fill=_BLACK, face: str | None = None) -> None:
+    _put(draw, xy, _safe(value), _font(_scaled(size), face), fill)
 
 
 def _wrap(draw: ImageDraw.ImageDraw, value: str, font, max_width: int) -> list[str]:
@@ -108,7 +223,7 @@ def _wrap(draw: ImageDraw.ImageDraw, value: str, font, max_width: int) -> list[s
     return lines
 
 
-def _draw_wrapped(canvas: Image.Image, text: str, *, size: int, alignment: str = "left", face: str = "sans", fill=_BLACK,
+def _draw_wrapped(canvas: Image.Image, text: str, *, size: int, alignment: str = "left", face: str | None = None, fill=_BLACK,
                   box: tuple[int, int, int, int] = (18, 18, WIDTH - 18, HEIGHT - 18), max_lines: int = 10) -> None:
     draw = ImageDraw.Draw(canvas)
     font = _font(size, face)
@@ -138,7 +253,7 @@ def _header(draw: ImageDraw.ImageDraw, text: str, *, size: int = 22, fill=_WHITE
 
 
 def _fit(draw: ImageDraw.ImageDraw, text: Any, box: tuple[int, int, int, int], *, size: int, min_size: int,
-         fill=_BLACK, face: str = "sans", max_lines: int = 1, align: str = "left", valign: str = "top",
+         fill=_BLACK, face: str | None = None, max_lines: int = 1, align: str = "left", valign: str = "top",
          spacing: float = 1.18, single_min: int | None = None, wrap_size: int | None = None, measure: bool = False) -> int:
     """Draw text inside box so it always fits.
 
@@ -150,6 +265,10 @@ def _fit(draw: ImageDraw.ImageDraw, text: Any, box: tuple[int, int, int, int], *
     width, height = x1 - x0, y1 - y0
     text = _safe(text)
     one_line = " ".join(text.split())
+    size = _scaled(size)
+    single_min = _scaled(single_min) if single_min is not None else None
+    wrap_size = min(_scaled(wrap_size), size) if wrap_size is not None else None
+    min_size = min(min_size, wrap_size or size, single_min or size)
 
     def attempt(candidate: int, wrap: bool):
         font = _font(candidate, face)
@@ -185,20 +304,34 @@ def _fit(draw: ImageDraw.ImageDraw, text: Any, box: tuple[int, int, int, int], *
     for line in lines:
         line_width = draw.textlength(line, font=font)
         x = x0 if align == "left" else x1 - line_width if align == "right" else x0 + (width - line_width) / 2
-        draw.text((int(x), int(y)), line, fill=fill, font=font)
+        _put(draw, (int(x), int(y)), line, font, fill)
         y += line_height
     return int(y)
 
 
 def create_template(template_id: str, values: dict[str, Any] | None = None, source: Image.Image | None = None) -> Image.Image:
-    """Return a 400×300 RGB canvas for the requested content type."""
+    """Return a 400×300 RGB canvas for the requested content type, in the item's own typeface and colours."""
+    values = values or {}
+    scale = {"S": 0.86, "M": 1.0, "L": 1.16}.get(str(values.get("scale", "M")).upper(), 1.0)
+    token = _STYLE.set({"face": resolve_face(values.get("typeface", "sans")), "bold": str(values.get("weight", "regular")) == "bold",
+                        "scale": scale})
+    try:
+        return _create(template_id, values, source)
+    finally:
+        _STYLE.reset(token)
+
+
+def _ink(values: dict, key: str, background: tuple[int, int, int]) -> tuple[int, int, int]:
+    return _text_on(background, values.get(key, "auto"))
+
+
+def _create(template_id: str, values: dict[str, Any], source: Image.Image | None) -> Image.Image:
     if template_id not in _SPEC_BY_ID:
         raise ValueError(f"Unknown template: {template_id}")
     spec = _SPEC_BY_ID[template_id]
-    values = values or {}
     if spec["needs_image"] and source is None:
         raise ValueError("This template requires an image")
-    if template_id == "photo":
+    if template_id in {"photo", "drawing"}:
         return ImageOps.fit(source.convert("RGB"), (WIDTH, HEIGHT), Image.Resampling.LANCZOS)
     if template_id == "photo_clock":
         image = ImageOps.fit(source.convert("RGB"), (WIDTH, HEIGHT), Image.Resampling.LANCZOS)
@@ -207,80 +340,87 @@ def create_template(template_id: str, values: dict[str, Any] | None = None, sour
         _text(draw, (22, 250), values.get("time", "12:34"), size=34, fill=_WHITE)
         return image
 
-    canvas = Image.new("RGB", (WIDTH, HEIGHT), _WHITE)
+    background = _colour(values.get("background_colour"), _WHITE)
+    canvas = Image.new("RGB", (WIDTH, HEIGHT), background)
     draw = ImageDraw.Draw(canvas)
+    ink = _ink(values, "text_colour", background)
 
     if template_id == "text":
         size = {"S": 30, "M": 42, "L": 58, "XL": 80}.get(str(values.get("size", "M")).upper(), 42)
         fg, bg = _pair(values.get("colour_scheme", "black-white"))
         canvas = Image.new("RGB", (WIDTH, HEIGHT), bg)
         _fit(ImageDraw.Draw(canvas), _safe(values.get("text", ""), 400), (18, 18, WIDTH - 18, HEIGHT - 18), size=size,
-             min_size=14, fill=fg, face=str(values.get("typeface", "sans")), max_lines=12,
-             align=str(values.get("alignment", "center")), valign="middle")
+             min_size=14, fill=fg, max_lines=12, align=str(values.get("alignment", "center")), valign="middle")
         return canvas
 
+    header = _colour(values.get("header_colour"), _RED if template_id in {"reminders", "notification"} else _BLACK)
+    header_ink = _ink(values, "header_text_colour", header)
+
     if template_id in {"agenda", "weather_calendar"}:
-        header_colour = _colour(values.get("header_colour"), _BLACK)
-        header_text = _text_on(header_colour, values.get("header_text_colour"))
-        draw.rectangle((0, 0, WIDTH, 56), fill=header_colour)
+        draw.rectangle((0, 0, WIDTH, 56), fill=header)
         if template_id == "weather_calendar":
             title = f"{_safe(values.get('location', 'Home'), 80)} · {_safe(values.get('temperature', '18 °C'), 12)}"
-            _header(draw, title, size=21, fill=header_text)
+            _header(draw, title, size=21, fill=header_ink)
         else:
-            _header(draw, f"{datetime.now().strftime('%a · %d %b')}  {values.get('calendar', 'Agenda')}", fill=header_text)
+            _header(draw, f"{datetime.now().strftime('%a · %d %b')}  {values.get('calendar', 'Agenda')}", fill=header_ink)
+        divider = values.get("divider_colour", "none")
+        divider_fill = None if divider in (None, "", "none") else _colour(divider, ink)
         events = [line for line in str(values.get("events", "")).splitlines() if line.strip()]
         y = 66
+        row = dict(size=18, single_min=18, wrap_size=15, min_size=13, max_lines=2, fill=ink)
         for index, event in enumerate(events[:8]):
-            height = _fit(draw, event, (18, y, WIDTH - 18, HEIGHT), size=18, single_min=18, wrap_size=15, min_size=13, max_lines=2, measure=True) - y
+            height = _fit(draw, event, (18, y, WIDTH - 18, HEIGHT), measure=True, **row) - y
             if y + height > HEIGHT - 6:
-                _text(draw, (18, HEIGHT - 22), f"+{len(events) - index} more", size=14, fill=(110, 110, 110))
+                _text(draw, (18, HEIGHT - 22), f"+{len(events) - index} more", size=14, fill=ink)
                 break
-            _fit(draw, event, (18, y, WIDTH - 18, y + height), size=18, single_min=18, wrap_size=15, min_size=13, max_lines=2)
+            _fit(draw, event, (18, y, WIDTH - 18, y + height), **row)
             y += height + 6
-            if index < len(events) - 1:
-                draw.line((18, y - 3, WIDTH - 18, y - 3), fill=(200, 200, 200), width=1)
+            if divider_fill and index < len(events) - 1:
+                draw.line((18, y - 3, WIDTH - 18, y - 3), fill=divider_fill, width=1)
         return canvas
 
     if template_id == "weekly_menu":
-        header_colour = _colour(values.get("header_colour"), _BLACK)
-        draw.rectangle((0, 0, WIDTH, 56), fill=header_colour)
-        _header(draw, f"WEEKLY MENU · WEEK {datetime.now().isocalendar().week}",
-                fill=_text_on(header_colour, values.get("header_text_colour")))
+        draw.rectangle((0, 0, WIDTH, 56), fill=header)
+        title = f"{values.get('title') or 'Weekly menu'} · week {datetime.now().isocalendar().week}"
+        _header(draw, title.upper() if values.get("header_case", "upper") == "upper" else title, fill=header_ink)
         days = ("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
         meals = str(values.get("days", "")).splitlines()
         today = datetime.now().weekday()
+        highlight = _colour(values.get("highlight_colour"), _YELLOW)
         for index, day in enumerate(days):
             y = 58 + index * 34
-            if values.get("highlight_today", "true") in (True, "true", "yes", "1") and index == today:
-                draw.rectangle((0, y, WIDTH, y + 33), fill=_YELLOW)
-                day_fill = _RED
-            else:
-                day_fill = _BLACK
-            _text(draw, (16, y + 7), day, size=17, fill=day_fill)
-            _fit(draw, meals[index] if index < len(meals) else "—", (92, y + 2, WIDTH - 14, y + 32), size=18, single_min=17, wrap_size=14, min_size=12,
-                 max_lines=2, valign="middle", spacing=1.1)
+            is_today = values.get("highlight_today", "true") in (True, "true", "yes", "1") and index == today
+            if is_today:
+                draw.rectangle((0, y, WIDTH, y + 33), fill=highlight)
+            row_ink = _ink(values, "highlight_text_colour", highlight) if is_today else ink
+            day_ink = (_text_on(highlight, values.get("highlight_day_colour", "red")) if is_today
+                       else (ink if values.get("day_colour", "auto") == "auto" else _colour(values.get("day_colour"), ink)))
+            _text(draw, (16, y + 7), day, size=17, fill=day_ink)
+            _fit(draw, meals[index] if index < len(meals) else "—", (92, y + 2, WIDTH - 14, y + 32), size=18, single_min=17,
+                 wrap_size=14, min_size=12, max_lines=2, valign="middle", spacing=1.1, fill=row_ink)
         return canvas
 
     if template_id == "reminders":
-        header_colour = _colour(values.get("header_colour"), _RED)
-        draw.rectangle((0, 0, WIDTH, 56), fill=header_colour)
-        _header(draw, str(values.get("list", "Reminders")), fill=_text_on(header_colour, values.get("header_text_colour")))
+        draw.rectangle((0, 0, WIDTH, 56), fill=header)
+        _header(draw, str(values.get("list", "Reminders")), fill=header_ink)
         items = [line for line in str(values.get("items", "")).splitlines() if line.strip()]
         try:
             limit = max(1, min(8, int(values.get("show_max", 6))))
         except (TypeError, ValueError):
             limit = 6
+        box_ink = ink if values.get("checkbox_colour", "auto") == "auto" else _colour(values.get("checkbox_colour"), ink)
+        row = dict(size=18, single_min=18, wrap_size=15, min_size=13, max_lines=2, fill=ink)
         y = 72
         for index, item in enumerate(items[:limit]):
-            height = _fit(draw, item, (50, y, WIDTH - 18, HEIGHT), size=18, single_min=18, wrap_size=15, min_size=13, max_lines=2, measure=True) - y
+            height = _fit(draw, item, (50, y, WIDTH - 18, HEIGHT), measure=True, **row) - y
             if y + height > HEIGHT - 8:
-                _text(draw, (50, HEIGHT - 24), f"+{len(items) - index} more", size=14, fill=(110, 110, 110))
+                _text(draw, (50, HEIGHT - 24), f"+{len(items) - index} more", size=14, fill=ink)
                 break
-            draw.rectangle((18, y + 2, 37, y + 21), outline=_BLACK, width=2)
-            _fit(draw, item, (50, y, WIDTH - 18, y + height), size=18, single_min=18, wrap_size=15, min_size=13, max_lines=2)
+            draw.rectangle((18, y + 2, 37, y + 21), outline=box_ink, width=2)
+            _fit(draw, item, (50, y, WIDTH - 18, y + height), **row)
             y += height + 12
         if not items:
-            _text(draw, (18, 90), "No open items", size=20)
+            _text(draw, (18, 90), "No open items", size=20, fill=ink)
         return canvas
 
     if template_id in {"sensor", "energy"}:
@@ -288,9 +428,11 @@ def create_template(template_id: str, values: dict[str, Any] | None = None, sour
         alert = values.get("alert") in truthy or (
             values.get("alert") in (None, "", "auto") and values.get("alert_active") in truthy)
         if alert:
-            canvas = Image.new("RGB", (WIDTH, HEIGHT), _RED)
+            background = _colour(values.get("alert_colour"), _RED)
+            canvas = Image.new("RGB", (WIDTH, HEIGHT), background)
             draw = ImageDraw.Draw(canvas)
-        fg = _WHITE if alert else _BLACK
+            ink = _ink(values, "alert_text_colour", background)
+        fg = ink
         if template_id == "energy":
             usage = _positive_number(values.get("usage", 0), "usage")
             target = _positive_number(values.get("target", 1), "daily target")
@@ -303,25 +445,26 @@ def create_template(template_id: str, values: dict[str, Any] | None = None, sour
             draw.rectangle((20, 192, 380, 234), outline=fg, width=3)
             fill_width = int(352 * progress)
             if fill_width:
-                draw.rectangle((24, 196, 24 + fill_width, 230), fill=_YELLOW if not alert else _WHITE)
+                draw.rectangle((24, 196, 24 + fill_width, 230), fill=_colour(values.get("bar_colour"), _YELLOW))
             _text(draw, (20, 252), f"{round(progress * 100)}% of daily target", size=18, fill=fg)
             return canvas
+        value_ink = fg if alert or values.get("value_colour", "auto") == "auto" else _colour(values.get("value_colour"), fg)
         _fit(draw, values.get("friendly_name", "Sensor"), (20, 22, WIDTH - 20, 80), size=24, single_min=21, wrap_size=19,
              min_size=15, fill=fg, max_lines=2)
-        _fit(draw, values.get("value", "—"), (20, 88, WIDTH - 20, 162), size=62, min_size=26, fill=fg)
-        _fit(draw, values.get("unit", ""), (24, 172, WIDTH - 20, 206), size=28, min_size=16, fill=fg)
+        _fit(draw, values.get("value", "—"), (20, 88, WIDTH - 20, 162), size=62, min_size=26, fill=value_ink)
+        _fit(draw, values.get("unit", ""), (24, 172, WIDTH - 20, 206), size=28, min_size=16, fill=value_ink)
         _fit(draw, values.get("subline", ""), (22, 230, WIDTH - 20, 260), size=18, min_size=12, fill=fg)
         _text(draw, (22, 270), f"Updated {datetime.now().strftime('%H:%M')}", size=14, fill=fg)
         return canvas
 
     if template_id == "notification":
-        draw.rectangle((0, 0, WIDTH, 72), fill=_RED)
-        draw.ellipse((18, 18, 54, 54), fill=_WHITE)
-        _text(draw, (30, 21), "!", size=25, fill=_RED)
-        _text(draw, (68, 23), "NOTIFICATION", size=22, fill=_WHITE)
-        _fit(draw, values.get("title", "Notification"), (18, 88, 382, 204), size=34, min_size=16, max_lines=4)
-        _fit(draw, values.get("subtitle", values.get("message", "")), (18, 214, 382, 262), size=18, min_size=12, max_lines=2)
-        _text(draw, (18, 270), datetime.now().strftime("%H:%M"), size=16, fill=_RED)
+        draw.rectangle((0, 0, WIDTH, 72), fill=header)
+        draw.ellipse((18, 18, 54, 54), fill=header_ink)
+        _text(draw, (30, 21), "!", size=25, fill=header)
+        _text(draw, (68, 23), "NOTIFICATION", size=22, fill=header_ink)
+        _fit(draw, values.get("title", "Notification"), (18, 88, 382, 204), size=34, min_size=16, max_lines=4, fill=ink)
+        _fit(draw, values.get("subtitle", values.get("message", "")), (18, 214, 382, 262), size=18, min_size=12, max_lines=2, fill=ink)
+        _text(draw, (18, 270), datetime.now().strftime("%H:%M"), size=16, fill=ink)
         return canvas
 
     raise ValueError(f"Template not implemented yet: {template_id}")

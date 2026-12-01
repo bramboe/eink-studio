@@ -4,6 +4,14 @@ ARG BUILD_FROM=python:3.12-slim
 FROM ${BUILD_FROM}
 
 WORKDIR /opt/picpak
+# Typefaces for the panel renderer (all open licences). Alpine in Home Assistant, Debian standalone.
+RUN if command -v apk >/dev/null; then \
+      apk add --no-cache font-dejavu font-liberation font-inter font-roboto font-opensans \
+        font-montserrat font-merriweather font-jetbrains-mono; \
+    else \
+      apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core fonts-liberation2 \
+        && rm -rf /var/lib/apt/lists/*; \
+    fi
 COPY app/requirements.txt ./requirements.txt
 RUN pip3 install --no-cache-dir -r requirements.txt
 

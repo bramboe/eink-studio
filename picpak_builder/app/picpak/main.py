@@ -6,6 +6,7 @@ All UI links are relative so the ingress path works automatically.
 
 from __future__ import annotations
 
+import base64
 import io
 import asyncio
 import json
@@ -31,7 +32,7 @@ from .ha_installer import bundled_version, ensure_integration
 from .ics import IcsError, fetch as fetch_ics, load_url as load_ics_url, parse_events as parse_ics_events, save_url as save_ics_url, validate_url as validate_ics_url
 from .immich import ImmichError, load_config as load_immich_config, parse_assets, request as immich_request, save_config as save_immich_config
 from .render import FRAME_BYTES, HEIGHT, WIDTH, fit_image, render_flat, render_image, render_rgb
-from .render.templates import TEMPLATE_SPECS, create_template
+from .render.templates import TEMPLATE_SPECS, create_template, font_catalog
 from .schedule import (
     _write as _write_schedule,
     delete_playlist,
@@ -782,6 +783,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     _LOGGER.warning("Skipping unreadable design: %s", folder.name)
         return sorted(designs, key=lambda item: item.get("updated_at", ""), reverse=True)
 
+    @app.get("/api/fonts")
+    async def list_fonts() -> dict:
+        """Typefaces installed in the app image, and which family 'sans', 'serif' and 'mono' resolve to."""
+        return font_catalog()
+
     @app.get("/api/templates")
     async def list_templates() -> list[dict]:
         """Return the built-in layout catalog and its editable fields."""
@@ -1205,6 +1211,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         _read_design(path)
         return FileResponse(path / "preview.png", media_type="image/png")
 
+    @app.get("/api/designs/{design_id}/source")
+    async def get_source(design_id: str) -> Response:
+        """The item's full-colour source image (a drawing's own pixels), used to keep editing a drawing."""
+        path = _design_path(settings, design_id)
+        source = path / "source.png"
+        if not source.is_file():
+            raise HTTPException(404, "This item has no source image")
+        return FileResponse(source, media_type="image/png", headers={"Cache-Control": "no-store"})
+
     @app.get("/api/designs/{design_id}/original")
     async def get_original(design_id: str) -> Response:
         path = _design_path(settings, design_id)
@@ -1250,6 +1265,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         source_path = path / "source.png"
         source = Image.open(source_path).convert("RGB") if source_path.is_file() else None
         item_type = metadata.get("type", "photo")
+        image_data = payload.get("image")
+        if image_data is not None:
+            if template_id != "drawing" or not isinstance(image_data, str) or "," not in image_data:
+                raise HTTPException(422, "Only drawings accept a new image")
+            try:
+                raw = base64.b64decode(image_data.split(",", 1)[1], validate=True)
+                if len(raw) > MAX_UPLOAD:
+                    raise HTTPException(413, "Image exceeds 20 MB")
+                source = fit_image(Image.open(io.BytesIO(raw)))
+            except HTTPException:
+                raise
+            except Exception as err:  # noqa: BLE001 - bad image data
+                raise HTTPException(400, f"Could not read the drawing: {err}") from err
         if item_type == "photo":
             original_path = path / "original.png"
             if not original_path.is_file():

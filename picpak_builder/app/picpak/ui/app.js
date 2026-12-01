@@ -27,13 +27,14 @@
     text: { label: "Text", plural: "Text", icon: "type", sub: "Typography" },
     agenda: { label: "Agenda", plural: "Agendas", icon: "cal", sub: "Live from HA", subLocal: "Your events" },
     weather_calendar: { label: "Weather and calendar", plural: "Weather and calendar", icon: "cal" },
+    drawing: { label: "Drawing", plural: "Drawings", icon: "edit", sub: "Draw by hand" },
     weekly_menu: { label: "Weekly menu", plural: "Weekly menus", icon: "food", sub: "What we eat" },
     reminders: { label: "Reminders", plural: "Reminders", icon: "checks", sub: "Lists" },
     sensor: { label: "Sensor", plural: "Sensors", icon: "gauge", sub: "Value from HA" },
     energy: { label: "Energy", plural: "Energy", icon: "gauge" },
     notification: { label: "Notification", plural: "Notifications", icon: "bell" },
   };
-  const TILE_TYPES = ["text", "agenda", "weekly_menu", "reminders", "sensor"];
+  const TILE_TYPES = ["text", "drawing", "agenda", "weekly_menu", "reminders", "sensor"];
   const typeOf = item => item.template || item.type || "photo";
   const typeInfo = id => TYPES[id] || { label: id.replace(/_/g, " "), plural: id.replace(/_/g, " "), icon: "image" };
   const isPhoto = item => typeOf(item) === "photo" || item.type === "photo";
@@ -127,16 +128,16 @@
   $$("nav button").forEach(b => b.addEventListener("click", () => setPage(b.dataset.page)));
   function setView(view) {
     state.view = view;
-    $$(".seg button").forEach(b => { const on = b.dataset.view === view; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); });
+    $$(".content-head .seg button").forEach(b => { const on = b.dataset.view === view; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); });
     $("#view-items").hidden = view !== "items"; $("#view-playlists").hidden = view !== "playlists";
   }
-  $$(".seg button").forEach(b => b.addEventListener("click", () => setView(b.dataset.view)));
+  $$(".content-head .seg button").forEach(b => b.addEventListener("click", () => setView(b.dataset.view)));
   $("#search").addEventListener("input", () => { renderGallery(); renderPlaylists(); });
 
   async function loadAll() {
     try {
-      [state.info, state.devices, state.designs, state.playlists, state.rules, state.templates] = await Promise.all([
-        api("info"), api("devices"), api("designs"), api("playlists"), api("rules"), api("templates"),
+      [state.info, state.devices, state.designs, state.playlists, state.rules, state.templates, state.fonts] = await Promise.all([
+        api("info"), api("devices"), api("designs"), api("playlists"), api("rules"), api("templates"), api("fonts").catch(() => ({ families: [], aliases: {} })),
       ]);
       $("#app-status").textContent = `${state.info.mode === "ha_app" ? "Home Assistant" : "Standalone"} · v${state.info.version}`;
       renderTiles(); renderAll();
@@ -275,7 +276,7 @@
   function renderTiles() {
     const box = $("#create-tiles"); box.replaceChildren();
     const types = availableTypes();
-    box.style.gridTemplateColumns = `repeat(${Math.min(types.length, 5)},minmax(0,1fr))`;
+    box.style.gridTemplateColumns = `repeat(${Math.min(types.length, 6)},minmax(0,1fr))`;
     types.forEach(t => {
       const info = typeInfo(t), b = document.createElement("button"); b.type = "button"; b.className = "tile";
       b.innerHTML = `<span class="ic">${icon(info.icon)}</span>${esc(info.label)}<small>${esc((!haMode() && info.subLocal) || info.sub || "")}</small>`; b.onclick = () => openItemEditor(null, t); box.append(b);
@@ -313,7 +314,7 @@
     const shown = state.designs.filter(it => (!q || it.name.toLowerCase().includes(q)) && (state.filter === "all" || typeOf(it) === state.filter));
     if (!shown.length && !q && !state.designs.length) {
       // Never an empty canvas: offer ready-made starters instead of an empty library.
-      const starters = [["sensor", "A live value", "Your most useful sensor, kept up to date"], ["agenda", "Today’s agenda", haMode() ? "From your first calendar" : "Your events at a glance"], ["reminders", "Shopping list", haMode() ? "Open items from a to-do list" : "A list for the fridge"], ["text", "A note", "Big, crisp text for the day"], ["weekly_menu", "This week’s menu", "What we eat, day by day"]]
+      const starters = [["sensor", "A live value", "Your most useful sensor, kept up to date"], ["agenda", "Today’s agenda", haMode() ? "From your first calendar" : "Your events at a glance"], ["reminders", "Shopping list", haMode() ? "Open items from a to-do list" : "A list for the fridge"], ["text", "A note", "Big, crisp text for the day"], ["drawing", "A drawing", "Draw with your finger or a pen"], ["weekly_menu", "This week’s menu", "What we eat, day by day"]]
         .filter(([t]) => availableTypes().includes(t)).slice(0, 4);
       g.innerHTML = `<div class="starters"><p class="lead">Start with one of these. Each opens filled in, ready to adjust.</p><div class="starter-row"></div></div>`;
       const row = g.querySelector(".starter-row");
@@ -428,8 +429,8 @@
      UX principle: never start with an empty canvas. A new item opens with real data where we
      have it (the most useful sensor, your first calendar, your shopping list) and with a sample
      otherwise, so the panel preview always shows something you can react to. */
-  const CHOICES = { size: ["S", "M", "L", "XL"], alignment: ["left", "center", "right"], typeface: ["sans", "serif", "mono"], show: ["today", "3 days", "week"], source: ["manual", "Home Assistant todo", "Home Assistant calendar"], highlight_today: ["true", "false"], alert: ["auto", "false", "true"], show_max: ["3", "4", "5", "6", "7", "8"] };
-  const CHOICE_LABELS = { auto: "Automatic", false: "No", true: "Yes", "Home Assistant todo": "Home Assistant to-do list", "Home Assistant calendar": "Home Assistant calendar", manual: "Type it myself" };
+  const CHOICES = { weight: ["regular", "bold"], scale: ["S", "M", "L"], header_case: ["upper", "as typed"], size: ["S", "M", "L", "XL"], alignment: ["left", "center", "right"], show: ["today", "3 days", "week"], source: ["manual", "Home Assistant todo", "Home Assistant calendar"], highlight_today: ["true", "false"], alert: ["auto", "false", "true"], show_max: ["3", "4", "5", "6", "7", "8"] };
+  const CHOICE_LABELS = { regular: "Regular", bold: "Bold", S: "Small", M: "Medium", L: "Large", XL: "Extra large", upper: "UPPERCASE", "as typed": "As typed", auto: "Automatic", false: "No", true: "Yes", "Home Assistant todo": "Home Assistant to-do list", "Home Assistant calendar": "Home Assistant calendar", manual: "Type it myself" };
   const ENTITY_FIELDS = { entity_id: "sensor", calendar_entity_id: "calendar", todo_entity_id: "todo" };
   const ENTITY_LABELS = { sensor: "Sensor", calendar: "Calendar", todo: "To-do list" };
   const LIVE_FIELDS = { sensor: ["value", "unit"], agenda: ["events"], reminders: ["items"] };
@@ -556,20 +557,21 @@
   }
   function autoName(values = collectFields()) {
     const t = state.editorTemplate;
-    const pick = t === "sensor" ? [values.friendly_name, values.subline].filter(Boolean).join(" · ") : t === "agenda" ? values.calendar : t === "reminders" ? values.list : t === "text" ? (values.text || "").split("\n")[0].slice(0, 40) : t === "weekly_menu" ? "Weekly menu" : "";
+    const pick = t === "drawing" ? `Drawing · ${new Date().toLocaleDateString(undefined, { day: "numeric", month: "short" })}` : t === "sensor" ? [values.friendly_name, values.subline].filter(Boolean).join(" · ") : t === "agenda" ? values.calendar : t === "reminders" ? values.list : t === "text" ? (values.text || "").split("\n")[0].slice(0, 40) : t === "weekly_menu" ? "Weekly menu" : "";
     return (pick || typeInfo(t).label).slice(0, 80);
   }
 
   // Colours: the four panel colours as swatches, any combination allowed (yellow on yellow too).
   const PANEL_COLOURS = [["black", "Black", "#121412"], ["white", "White", "#e9e9e3"], ["yellow", "Yellow", "#caae3e"], ["red", "Red", "#a43f37"]];
-  const COLOUR_FIELDS = new Set(["colour_scheme", "header_colour", "header_text_colour"]);
-  function swatchRow(label, current, onPick, auto = false) {
+  const isColourField = key => key === "colour_scheme" || key.endsWith("_colour");
+  const AUTO_COLOURS = new Set(["header_text_colour", "text_colour", "value_colour", "day_colour", "checkbox_colour", "highlight_text_colour", "highlight_day_colour", "alert_text_colour"]);
+  function swatchRow(label, current, onPick, auto = false, none = false) {
     const row = document.createElement("div"); row.className = "swatch-row"; row.setAttribute("role", "radiogroup"); row.setAttribute("aria-label", label);
     row.innerHTML = `<span class="lbl">${esc(label)}</span>`;
     const name = document.createElement("span"); name.className = "swatch-name";
-    const opts = auto ? [["auto", "Automatic", null], ...PANEL_COLOURS] : PANEL_COLOURS;
+    const opts = [...(none ? [["none", "None", null]] : []), ...(auto ? [["auto", "Automatic", null]] : []), ...PANEL_COLOURS];
     opts.forEach(([id, title, hex]) => {
-      const b = document.createElement("button"); b.type = "button"; b.className = "swatch" + (id === "auto" ? " auto" : ""); b.setAttribute("role", "radio");
+      const b = document.createElement("button"); b.type = "button"; b.className = "swatch" + (id === "auto" ? " auto" : id === "none" ? " none" : ""); b.setAttribute("role", "radio");
       b.setAttribute("aria-checked", String(id === current)); b.setAttribute("aria-label", title); b.title = title; if (hex) b.style.setProperty("--c", hex);
       b.onclick = () => { $$(".swatch", row).forEach(x => x.setAttribute("aria-checked", String(x === b))); name.textContent = title; onPick(id); };
       if (id === current) name.textContent = title;
@@ -588,8 +590,8 @@
       wrap.append(swatchRow("Text", fg, id => { current.fg = id; input.value = `${current.fg}-${current.bg}`; changed(); }),
         swatchRow("Background", bg, id => { current.bg = id; input.value = `${current.fg}-${current.bg}`; changed(); }));
     } else {
-      input.value = value || field.default || (field.key === "header_text_colour" ? "auto" : "black");
-      wrap.append(swatchRow(field.label, input.value, id => { input.value = id; changed(); }, field.key === "header_text_colour"));
+      input.value = value || field.default || (AUTO_COLOURS.has(field.key) ? "auto" : "black");
+      wrap.append(swatchRow(field.label, input.value, id => { input.value = id; changed(); }, AUTO_COLOURS.has(field.key), field.key === "divider_colour"));
     }
     wrap.append(input);
     return wrap;
@@ -597,21 +599,43 @@
 
   function fieldsFor(templateId, values = {}) {
     const spec = state.templates.find(t => t.id === templateId), wrap = $("#item-fields"); wrap.replaceChildren(); if (!spec) return;
-    // Source pickers first: they decide what the rest of the form shows.
+    // Source pickers first: they decide what the rest of the form shows. Style comes last, in its own section.
     const ordered = [...spec.fields].sort((a, b) => (ENTITY_FIELDS[b.key] ? 1 : 0) - (ENTITY_FIELDS[a.key] ? 1 : 0));
-    ordered.forEach(field => {
-      if (ENTITY_FIELDS[field.key]) { if (haMode()) wrap.append(entityField(field, values[field.key] ?? "")); return; }
+    const styleFields = ordered.filter(f => f.style), contentFields = ordered.filter(f => !f.style);
+    const build = (field, into) => {
+      if (ENTITY_FIELDS[field.key]) { if (haMode()) into.append(entityField(field, values[field.key] ?? "")); return; }
       if (templateId === "weekly_menu" && field.key === "source" && !haMode()) return;
-      if (COLOUR_FIELDS.has(field.key)) { wrap.append(colourField(field, values[field.key])); return; }
+      if (isColourField(field.key)) { into.append(colourField(field, values[field.key])); return; }
       const label = document.createElement("label"); label.className = "fld"; const title = document.createElement("span"); title.className = "lbl"; title.textContent = field.key === "friendly_name" ? "Title" : field.label; label.append(title);
       let input;
       if (field.multiline) { input = document.createElement("textarea"); input.rows = 3; label.classList.add("wide"); }
+      else if (field.key === "typeface") { input = typefaceSelect(); }
       else if (CHOICES[field.key]) { input = document.createElement("select"); CHOICES[field.key].forEach(v => { const o = document.createElement("option"); o.value = v; o.textContent = prettyChoice(v); input.append(o); }); }
       else { input = document.createElement("input"); input.type = "text"; }
-      input.className = "in"; input.name = field.key; input.value = values[field.key] ?? field.default ?? "";
-      if (input.tagName === "SELECT" && !input.value) input.value = field.default ?? CHOICES[field.key][0];
-      label.append(input); wrap.append(label);
-    });
+      input.className = "in"; input.name = field.key;
+      let value = values[field.key] ?? field.default ?? "";
+      if (field.key === "typeface") value = state.fonts?.aliases?.[value] || value;
+      input.value = value;
+      if (input.tagName === "SELECT" && !input.value && input.options.length) input.selectedIndex = 0;
+      label.append(input); into.append(label);
+    };
+    contentFields.forEach(field => build(field, wrap));
+    if (styleFields.length) {
+      const section = document.createElement("section"); section.className = "style-section wide";
+      section.innerHTML = '<h3>Style</h3><div class="style-grid"></div>';
+      const grid = section.querySelector(".style-grid");
+      styleFields.filter(f => isColourField(f.key)).forEach(field => build(field, grid));
+      const typeRow = document.createElement("div"); typeRow.className = "style-type";
+      styleFields.filter(f => !isColourField(f.key)).forEach(field => build(field, typeRow));
+      if (typeRow.children.length) grid.append(typeRow);
+      wrap.append(section);
+    }
+  }
+  function typefaceSelect() {
+    const select = document.createElement("select");
+    const families = state.fonts?.families?.length ? state.fonts.families.map(f => f.name) : ["sans", "serif", "mono"];
+    families.forEach(name => { const o = document.createElement("option"); o.value = name; o.textContent = prettyChoice(name); select.append(o); });
+    return select;
   }
   const collectFields = () => ({ ...editor.extra, ...Object.fromEntries($$("#item-fields [name]").filter(i => !i.closest("[hidden]")).map(i => [i.name, i.value])) });
 
@@ -633,15 +657,17 @@
     $$("#item-fields [data-entity-key]").forEach(fld => { const id = fld.querySelector("input").value; if (id) fld.querySelector("button").textContent = editor.entityNames[id] || id; });
     $("#item-name").value = item?.name || autoName();
     const photo = spec.id === "photo";
-    $("#photo-field").hidden = !spec.needs_image || !!item; $("#item-photo").value = "";
+    $("#photo-field").hidden = !spec.needs_image || !!item || spec.id === "drawing"; $("#item-photo").value = "";
     $("#photo-adjust").hidden = !item || !photo; $("#original-toggle").hidden = !item || !photo; $("#show-original").checked = false;
     $("#live-refresh").checked = !!sr.enabled; $("#live-interval").value = String(sr.interval_minutes || 60);
     syncEditorFields();
+    setupDrawing(spec.id === "drawing" ? (item || "new") : null);
     $("#photo-brightness").value = item?.adjust?.brightness || 0; $("#photo-contrast").value = item?.adjust?.contrast || 0;
     const img = $("#item-preview"); if (item) img.src = `api/designs/${enc(item.id)}/preview?t=${Date.now()}`; else img.removeAttribute("src");
     $("#item-status").textContent = ""; $("#editor").showModal();
     if (item) return;
     if (photo) { $("#item-photo").click(); return; }
+    if (spec.id === "drawing") return;
     previewTemplate();
     // Never an empty canvas: pick the most useful Home Assistant source and fill the item from it.
     const keys = Object.keys(ENTITY_FIELDS).filter(k => $(`#item-fields [data-entity-key="${k}"]`) && entityFieldVisible(k));
@@ -655,7 +681,7 @@
     } catch (error) { $("#item-status").textContent = `Home Assistant: ${error.message}`; }
   }
   async function previewTemplate() {
-    if (state.edit && state.editorTemplate === "photo") return;
+    if (state.editorTemplate === "drawing" || (state.edit && state.editorTemplate === "photo")) return;
     const seq = ++editor.previewSeq, body = new FormData(); let path;
     if (state.editorTemplate === "photo") { const f = $("#item-photo").files[0]; if (!f) return; body.append("file", f); path = "api/render/preview"; }
     else { body.append("values", JSON.stringify(collectFields())); const f = $("#item-photo").files[0]; if (f) body.append("file", f); path = `api/templates/${state.editorTemplate}/preview`; }
@@ -705,7 +731,15 @@
     e.preventDefault(); const name = $("#item-name").value.trim() || autoName(); $("#item-status").textContent = "Saving…";
     try {
       let saved;
-      if (state.edit) {
+      if (state.editorTemplate === "drawing") {
+        const canvas = $("#draw-canvas");
+        if (state.edit) saved = await api(`designs/${state.edit.id}`, json("PUT", { name, config: {}, image: canvas.toDataURL("image/png") }));
+        else {
+          const blob = await new Promise(res => canvas.toBlob(res, "image/png"));
+          const body = new FormData(); body.append("name", name); body.append("template_id", "drawing"); body.append("values", "{}"); body.append("source_refresh", "{}"); body.append("file", blob, "drawing.png");
+          saved = await api("designs/template", { method: "POST", body });
+        }
+      } else if (state.edit) {
         const body = { name, config: collectFields(), source_refresh: liveRefreshConfig() };
         if (isPhoto(state.edit)) body.adjust = { brightness: Number($("#photo-brightness").value), contrast: Number($("#photo-contrast").value) };
         saved = await api(`designs/${state.edit.id}`, json("PUT", body));
@@ -722,6 +756,53 @@
       toast(state.edit ? "Item saved." : "Item added to your library.");
     } catch (error) { $("#item-status").textContent = error.message; }
   });
+
+  /* ---------- drawing ----------
+     A 400×300 canvas in the panel's own colours, for a finger, a mouse or a pen (HA companion app). */
+  const draw = { colour: "#121412", size: 6, erase: false, background: "#e9e9e3", history: [], last: null, active: false };
+  const drawCtx = () => $("#draw-canvas").getContext("2d");
+  function snapshot() { const ctx = drawCtx(); draw.history.push(ctx.getImageData(0, 0, 400, 300)); if (draw.history.length > 40) draw.history.shift(); }
+  function paintBackground(colour) { const ctx = drawCtx(); ctx.fillStyle = colour; ctx.fillRect(0, 0, 400, 300); }
+  function setupDrawing(item) {
+    const on = !!item, canvas = $("#draw-canvas");
+    canvas.hidden = !on; $("#draw-tools").hidden = !on; $("#item-preview").hidden = on;
+    if (!on) return;
+    draw.history = []; draw.erase = false; draw.background = "#e9e9e3"; syncDrawTools();
+    const ctx = drawCtx(); ctx.lineCap = "round"; ctx.lineJoin = "round";
+    if (item !== "new") {
+      const img = new Image();
+      img.onload = () => { ctx.drawImage(img, 0, 0, 400, 300); draw.history = []; snapshot(); };
+      img.onerror = () => { paintBackground(draw.background); snapshot(); };
+      img.src = `api/designs/${enc(item.id)}/source?t=${Date.now()}`;
+      return;
+    }
+    // Never an empty canvas: start with today's date in the corner, easy to keep or wipe.
+    paintBackground(draw.background);
+    ctx.fillStyle = "#a43f37"; ctx.font = "600 26px system-ui, sans-serif"; ctx.textBaseline = "top";
+    ctx.fillText(new Date().toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" }), 18, 16);
+    snapshot();
+  }
+  function syncDrawTools() {
+    $$("#draw-tools [data-colour]").forEach(b => b.setAttribute("aria-checked", String(!draw.erase && b.dataset.colour === draw.colour)));
+    $$("#draw-tools [data-size]").forEach(b => b.setAttribute("aria-checked", String(Number(b.dataset.size) === draw.size)));
+    $("#draw-erase").setAttribute("aria-pressed", String(draw.erase));
+  }
+  const point = e => { const r = $("#draw-canvas").getBoundingClientRect(); return [(e.clientX - r.left) * 400 / r.width, (e.clientY - r.top) * 300 / r.height]; };
+  function stroke(from, to) {
+    const ctx = drawCtx(); ctx.strokeStyle = draw.erase ? draw.background : draw.colour; ctx.lineWidth = draw.erase ? draw.size * 3 : draw.size;
+    ctx.beginPath(); ctx.moveTo(from[0], from[1]); ctx.lineTo(to[0], to[1]); ctx.stroke();
+  }
+  const canvasEl = $("#draw-canvas");
+  canvasEl.addEventListener("pointerdown", e => { e.preventDefault(); try { canvasEl.setPointerCapture(e.pointerId); } catch (_) { /* synthetic or lost pointer */ } draw.active = true; draw.last = point(e); stroke(draw.last, draw.last); });
+  canvasEl.addEventListener("pointermove", e => { if (!draw.active) return; e.preventDefault(); const p = point(e); stroke(draw.last, p); draw.last = p; });
+  const endStroke = () => { if (!draw.active) return; draw.active = false; snapshot(); };
+  canvasEl.addEventListener("pointerup", endStroke); canvasEl.addEventListener("pointercancel", endStroke);
+  $$("#draw-tools [data-colour]").forEach(b => b.addEventListener("click", () => { draw.colour = b.dataset.colour; draw.erase = false; syncDrawTools(); }));
+  $$("#draw-tools [data-size]").forEach(b => b.addEventListener("click", () => { draw.size = Number(b.dataset.size); syncDrawTools(); }));
+  $("#draw-erase").addEventListener("click", () => { draw.erase = !draw.erase; syncDrawTools(); });
+  $("#draw-fill").addEventListener("click", () => { draw.background = draw.colour; paintBackground(draw.colour); snapshot(); });
+  $("#draw-undo").addEventListener("click", () => { if (draw.history.length < 2) return; draw.history.pop(); drawCtx().putImageData(draw.history[draw.history.length - 1], 0, 0); });
+  $("#draw-clear").addEventListener("click", () => { paintBackground(draw.background); snapshot(); });
 
   /* ---------- rules ---------- */
   function populateRuleForm(rule = null) {

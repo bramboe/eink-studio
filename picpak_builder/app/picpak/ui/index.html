@@ -117,7 +117,25 @@
       <div class="sheet-head"><div class="grow"><p class="eyebrow" id="editor-kind">NEW ITEM</p><h2 id="editor-title">Create item</h2></div><button id="close-editor" class="hbtn" type="button" aria-label="Close editor"><svg class="i"><use href="#i-x"/></svg></button></div>
       <div class="sheet-body">
         <div>
-          <div class="frame"><div class="panel"><img id="item-preview" alt="PicPak panel preview"></div></div>
+          <div class="frame"><div class="panel"><img id="item-preview" alt="PicPak panel preview"><canvas id="draw-canvas" class="draw-canvas" width="400" height="300" hidden aria-label="Drawing canvas"></canvas></div></div>
+          <div id="draw-tools" class="draw-tools" hidden>
+            <div class="swatch-row" role="radiogroup" aria-label="Pen colour">
+              <button type="button" class="swatch" data-colour="#121412" style="--c:#121412" role="radio" aria-label="Black"></button>
+              <button type="button" class="swatch" data-colour="#e9e9e3" style="--c:#e9e9e3" role="radio" aria-label="White"></button>
+              <button type="button" class="swatch" data-colour="#caae3e" style="--c:#caae3e" role="radio" aria-label="Yellow"></button>
+              <button type="button" class="swatch" data-colour="#a43f37" style="--c:#a43f37" role="radio" aria-label="Red"></button>
+            </div>
+            <div class="seg pen-sizes" role="radiogroup" aria-label="Pen size">
+              <button type="button" data-size="3" role="radio" aria-label="Thin"><i style="--d:4px"></i></button>
+              <button type="button" data-size="6" role="radio" aria-label="Medium"><i style="--d:8px"></i></button>
+              <button type="button" data-size="14" role="radio" aria-label="Thick"><i style="--d:14px"></i></button>
+            </div>
+            <button type="button" class="btn" id="draw-erase" aria-pressed="false">Eraser</button>
+            <button type="button" class="btn" id="draw-fill" title="Fill the background with the pen colour">Fill</button>
+            <span class="grow"></span>
+            <button type="button" class="btn icon" id="draw-undo" title="Undo" aria-label="Undo">↶</button>
+            <button type="button" class="btn text" id="draw-clear">Clear</button>
+          </div>
           <div class="preview-tools"><label id="original-toggle" class="check" hidden><input type="checkbox" id="show-original"> Show original</label></div>
           <div id="photo-adjust" class="adjust" hidden>
             <label><span>Brightness</span><input type="range" id="photo-brightness" min="-80" max="80" value="0"></label>

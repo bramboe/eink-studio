@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.0.41
+
+- Full styling freedom. Every item has a Style section:
+  - Colours per element, from the four panel colours: header, header text, background, text, and per type extras (day names, today's row and its text, checkboxes, dividers, sensor value, alert background and text, energy bar). "Automatic" picks a readable text colour; dividers can be off.
+  - Typeface from the fonts installed in the app, weight (regular or bold; bold is simulated for families without a bold file), text size (small, medium, large) for lists, and header letters (UPPERCASE or as typed) for the weekly menu, which also gets an editable title.
+- The app image now includes open-source fonts: DejaVu, Liberation, Inter, Roboto, Open Sans, Montserrat, Merriweather and JetBrains Mono. Before, "serif" and "mono" fell back to Pillow's built-in font. Existing items keep working: sans, serif and mono map to the best installed family.
+- New Drawing item: draw with a finger, mouse or pen (works in the Home Assistant companion app) in black, white, yellow and red, with three pen sizes, eraser, background fill, undo and clear. It starts with today's date in the corner, and you can keep drawing on a saved drawing. Drawings render without dithering.
+- New API: `GET /api/fonts` and `GET /api/designs/{id}/source`; `PUT /api/designs/{id}` accepts a new image for drawings.
+
 ## 0.0.40
 
 - Fixed: after an update the browser could keep using the old app.js and app.css, so new features (such as the colour swatches from 0.0.39) did not appear. The page now links versioned asset URLs and tells the browser to revalidate the UI files.

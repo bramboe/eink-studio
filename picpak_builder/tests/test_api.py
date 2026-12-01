@@ -41,7 +41,7 @@ class BuilderApiTests(unittest.TestCase):
     def test_templates_designs_and_simulator_round_trip(self):
         templates = self.client.get("/api/templates").json()
         self.assertEqual({item["id"] for item in templates}, {
-            "photo", "photo_clock", "weather_calendar", "notification", "energy",
+            "photo", "photo_clock", "drawing", "weather_calendar", "notification", "energy",
             "text", "agenda", "weekly_menu", "reminders", "sensor",
         })
 

@@ -357,3 +357,19 @@ dialog::backdrop{background:rgba(0,0,0,.34)}
 .swatch[aria-checked="true"]{box-shadow:inset 0 0 0 1px rgba(0,0,0,.28),0 0 0 3px var(--card),0 0 0 5px var(--primary)}
 .swatch.auto{background:linear-gradient(135deg,#121412 50%,#e9e9e3 50%)}
 .swatch-name{font-size:13px;color:var(--mute)}
+
+/* Style section */
+.style-section{display:grid;gap:14px;padding-top:6px;border-top:1px solid var(--line)}
+.style-section h3{font-size:14px;font-weight:600;margin-top:8px}
+.style-grid{display:grid;gap:12px}
+.style-type{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.swatch.none{background:var(--card);box-shadow:inset 0 0 0 1px var(--line);background-image:linear-gradient(135deg,transparent 46%,var(--bad) 46%,var(--bad) 54%,transparent 54%)}
+/* Drawing */
+.draw-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
+.draw-canvas[hidden]{display:none}
+.draw-tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}
+.draw-tools .swatch-row{gap:8px}
+.pen-sizes button{display:grid;place-items:center;width:38px}
+.pen-sizes button i{width:var(--d);height:var(--d);border-radius:50%;background:currentColor}
+.pen-sizes button[aria-checked="true"]{background:var(--card);color:var(--primary);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+#draw-erase[aria-pressed="true"]{background:var(--chip);color:var(--primary)}
