@@ -305,6 +305,8 @@ _BINARY_WORDS = {
     "light": ("Light", "Dark"), "vibration": ("Vibration", "Still"), "carbon_monoxide": ("CO detected", "Clear"),
     "tamper": ("Tampered", "OK"), "heat": ("Hot", "Normal"), "cold": ("Cold", "Normal"),
 }
+_SECONDARY_DEVICE_WORDS = ("door", "window", "deur", "raam", "water", "leak", "lek", "motion", "kettle", "stagg",
+                           "cpu", "processor", "chip", "battery", "printer", "nas", "router", "fridge", "freezer")
 _SENSOR_PRIORITY = {
     "temperature": 10, "humidity": 8, "carbon_dioxide": 8, "pm25": 7, "power": 6, "energy": 5,
     "illuminance": 4, "pressure": 4, "battery": 2, "door": 6, "window": 6, "moisture": 6,
@@ -788,6 +790,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             shown = _sensor_display(item)
             area = areas.get(entity_id, "")
             score = _SENSOR_PRIORITY.get(shown["device_class"], 0) + (3 if area else 0)
+            label = f"{shown['name']} {entity_id}".lower()
+            if shown["device_class"] in {"temperature", "humidity"} and any(word in label for word in _SECONDARY_DEVICE_WORDS):
+                score -= 6  # a window contact or kettle also reports temperature; prefer real climate sensors
+            if any(word in area.lower() for word in ("living", "woonkamer", "lounge")):
+                score += 2
             if shown["state"] in {"unavailable", "unknown", ""}:
                 score -= 20
             result.append({**shown, "area": area, "score": score})

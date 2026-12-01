@@ -28,6 +28,7 @@ def _state(entity_id, state, name, unit=None, device_class=None):
 
 STATES = [
     _state("sensor.uptime", "2026-12-01T08:00:00+00:00", "Uptime", device_class="timestamp"),
+    _state("sensor.window_temperature", "19", "Bedroom window temperature", "°C", "temperature"),
     _state("sensor.outside", "6.37", "Outside", "°C", "temperature"),
     _state("sensor.broken", "unavailable", "Broken"),
     _state("binary_sensor.leak", "on", "Leak", device_class="moisture"),
@@ -45,16 +46,16 @@ async def _fake_get(settings, endpoint, query=None):
 
 class SensorDisplayTests(unittest.TestCase):
     def test_numbers_are_rounded_to_one_decimal(self):
-        self.assertEqual(_sensor_display(STATES[1])["value"], "6.4")
+        self.assertEqual(_sensor_display(STATES[2])["value"], "6.4")
         self.assertEqual(_sensor_display(_state("sensor.co2", "1120", "CO2", "ppm"))["value"], "1120")
 
     def test_binary_sensors_use_words_and_alert_on_problems(self):
-        leak, door = _sensor_display(STATES[3]), _sensor_display(STATES[4])
+        leak, door = _sensor_display(STATES[4]), _sensor_display(STATES[5])
         self.assertEqual((leak["value"], leak["alert"]), ("Wet", True))
         self.assertEqual((door["value"], door["alert"]), ("Open", False))
 
     def test_unavailable_shows_a_dash(self):
-        self.assertEqual(_sensor_display(STATES[2])["value"], "—")
+        self.assertEqual(_sensor_display(STATES[3])["value"], "—")
 
 
 class HaSourceApiTests(unittest.TestCase):
@@ -84,6 +85,8 @@ class HaSourceApiTests(unittest.TestCase):
         sensors = self.client.get("/api/home-assistant/sensors").json()
         self.assertEqual(sensors[0]["entity_id"], "sensor.outside")
         self.assertEqual(sensors[0]["area"], "Garden")
+        names = [item["entity_id"] for item in sensors]
+        self.assertLess(names.index("sensor.outside"), names.index("sensor.window_temperature"))
         self.assertEqual(sensors[-1]["entity_id"], "sensor.broken")
         self.assertNotIn("todo.shopping_list", [item["entity_id"] for item in sensors])
 

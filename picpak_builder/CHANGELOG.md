@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.35
+
+- Suggested sensors prefer real climate sensors: temperatures reported by window or door contacts, leak sensors, kettles or CPUs rank lower, and living-room sensors rank higher.
+
 ## 0.0.34
 
 - New UX principle: never start with an empty canvas. New items open filled in:
