@@ -134,3 +134,17 @@ class ShortTitleAndFitTests(unittest.TestCase):
         _fit(ImageDraw.Draw(image), "x" * 300, (20, 20, 120, 50), size=24, min_size=14)
         from PIL import ImageOps
         self.assertIsNone(ImageOps.invert(image.crop((121, 0, 400, 300))).getbbox())
+
+
+class ColourChoiceTests(unittest.TestCase):
+    def test_any_panel_colour_pair_is_allowed(self):
+        from picpak.render.templates import create_template
+        image = create_template("text", {"text": "Hi", "colour_scheme": "yellow-yellow"})
+        self.assertEqual(image.getpixel((5, 5)), (255, 255, 0))
+        self.assertEqual(set(image.getdata()), {(255, 255, 0)})
+
+    def test_header_text_is_readable_by_default(self):
+        from picpak.render.templates import _text_on
+        self.assertEqual(_text_on((255, 255, 0)), (0, 0, 0))
+        self.assertEqual(_text_on((255, 0, 0)), (255, 255, 255))
+        self.assertEqual(_text_on((255, 255, 0), "yellow"), (255, 255, 0))

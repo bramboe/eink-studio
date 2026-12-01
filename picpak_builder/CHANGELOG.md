@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.39
+
+- Colours are chosen with swatches of the four panel colours instead of fixed combinations. Any pairing is allowed, yellow on yellow included.
+  - Text: text colour and background colour.
+  - Agenda, weekly menu and reminders: header colour and header text colour. Header text "Automatic" picks white on black or red, and black on white or yellow.
+
 ## 0.0.38
 
 - A second line also means smaller type. Rows in agendas and reminders stay 18 px on one line and switch to 15 px (down to 13 px) when they wrap. Headers shrink a little on one line, then use two lines at 16 px (down to 13 px). Sensor titles and weekly-menu rows follow the same rule.

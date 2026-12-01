@@ -428,7 +428,7 @@
      UX principle: never start with an empty canvas. A new item opens with real data where we
      have it (the most useful sensor, your first calendar, your shopping list) and with a sample
      otherwise, so the panel preview always shows something you can react to. */
-  const CHOICES = { size: ["S", "M", "L", "XL"], alignment: ["left", "center", "right"], typeface: ["sans", "serif", "mono"], colour_scheme: ["black-white", "red-white", "white-black", "white-red", "black-yellow", "yellow-black"], header_colour: ["black", "red"], show: ["today", "3 days", "week"], source: ["manual", "Home Assistant todo", "Home Assistant calendar"], highlight_today: ["true", "false"], alert: ["auto", "false", "true"], show_max: ["3", "4", "5", "6", "7", "8"] };
+  const CHOICES = { size: ["S", "M", "L", "XL"], alignment: ["left", "center", "right"], typeface: ["sans", "serif", "mono"], show: ["today", "3 days", "week"], source: ["manual", "Home Assistant todo", "Home Assistant calendar"], highlight_today: ["true", "false"], alert: ["auto", "false", "true"], show_max: ["3", "4", "5", "6", "7", "8"] };
   const CHOICE_LABELS = { auto: "Automatic", false: "No", true: "Yes", "Home Assistant todo": "Home Assistant to-do list", "Home Assistant calendar": "Home Assistant calendar", manual: "Type it myself" };
   const ENTITY_FIELDS = { entity_id: "sensor", calendar_entity_id: "calendar", todo_entity_id: "todo" };
   const ENTITY_LABELS = { sensor: "Sensor", calendar: "Calendar", todo: "To-do list" };
@@ -560,6 +560,41 @@
     return (pick || typeInfo(t).label).slice(0, 80);
   }
 
+  // Colours: the four panel colours as swatches, any combination allowed (yellow on yellow too).
+  const PANEL_COLOURS = [["black", "Black", "#121412"], ["white", "White", "#e9e9e3"], ["yellow", "Yellow", "#caae3e"], ["red", "Red", "#a43f37"]];
+  const COLOUR_FIELDS = new Set(["colour_scheme", "header_colour", "header_text_colour"]);
+  function swatchRow(label, current, onPick, auto = false) {
+    const row = document.createElement("div"); row.className = "swatch-row"; row.setAttribute("role", "radiogroup"); row.setAttribute("aria-label", label);
+    row.innerHTML = `<span class="lbl">${esc(label)}</span>`;
+    const name = document.createElement("span"); name.className = "swatch-name";
+    const opts = auto ? [["auto", "Automatic", null], ...PANEL_COLOURS] : PANEL_COLOURS;
+    opts.forEach(([id, title, hex]) => {
+      const b = document.createElement("button"); b.type = "button"; b.className = "swatch" + (id === "auto" ? " auto" : ""); b.setAttribute("role", "radio");
+      b.setAttribute("aria-checked", String(id === current)); b.setAttribute("aria-label", title); b.title = title; if (hex) b.style.setProperty("--c", hex);
+      b.onclick = () => { $$(".swatch", row).forEach(x => x.setAttribute("aria-checked", String(x === b))); name.textContent = title; onPick(id); };
+      if (id === current) name.textContent = title;
+      row.append(b);
+    });
+    row.append(name);
+    return row;
+  }
+  function colourField(field, value) {
+    const wrap = document.createElement("div"); wrap.className = "group colour-field wide";
+    const input = document.createElement("input"); input.type = "hidden"; input.name = field.key;
+    const changed = () => input.dispatchEvent(new Event("input", { bubbles: true }));
+    if (field.key === "colour_scheme") {
+      const [fg = "black", bg = "white"] = String(value || field.default || "black-white").split("-");
+      const current = { fg, bg }; input.value = `${fg}-${bg}`;
+      wrap.append(swatchRow("Text", fg, id => { current.fg = id; input.value = `${current.fg}-${current.bg}`; changed(); }),
+        swatchRow("Background", bg, id => { current.bg = id; input.value = `${current.fg}-${current.bg}`; changed(); }));
+    } else {
+      input.value = value || field.default || (field.key === "header_text_colour" ? "auto" : "black");
+      wrap.append(swatchRow(field.label, input.value, id => { input.value = id; changed(); }, field.key === "header_text_colour"));
+    }
+    wrap.append(input);
+    return wrap;
+  }
+
   function fieldsFor(templateId, values = {}) {
     const spec = state.templates.find(t => t.id === templateId), wrap = $("#item-fields"); wrap.replaceChildren(); if (!spec) return;
     // Source pickers first: they decide what the rest of the form shows.
@@ -567,6 +602,7 @@
     ordered.forEach(field => {
       if (ENTITY_FIELDS[field.key]) { if (haMode()) wrap.append(entityField(field, values[field.key] ?? "")); return; }
       if (templateId === "weekly_menu" && field.key === "source" && !haMode()) return;
+      if (COLOUR_FIELDS.has(field.key)) { wrap.append(colourField(field, values[field.key])); return; }
       const label = document.createElement("label"); label.className = "fld"; const title = document.createElement("span"); title.className = "lbl"; title.textContent = field.key === "friendly_name" ? "Title" : field.label; label.append(title);
       let input;
       if (field.multiline) { input = document.createElement("textarea"); input.rows = 3; label.classList.add("wide"); }

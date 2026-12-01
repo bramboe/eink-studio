@@ -1,3 +1,3 @@
 """PicPak Builder: discover, flash, and manage PicPak e-ink frames."""
 
-__version__ = "0.0.38"
+__version__ = "0.0.39"

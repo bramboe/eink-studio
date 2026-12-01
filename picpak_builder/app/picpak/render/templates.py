@@ -27,17 +27,17 @@ TEMPLATE_SPECS = (
     ]},
     {"id": "text", "name": "Text", "description": "Crisp typography on the e-ink panel.", "needs_image": False, "type": "text", "live": False, "fields": [
         {"key": "text", "label": "Text", "default": "A little note for the day.", "multiline": True}, {"key": "typeface", "label": "Typeface", "default": "sans"},
-        {"key": "size", "label": "Size", "default": "M"}, {"key": "alignment", "label": "Alignment", "default": "center"}, {"key": "colour_scheme", "label": "Colour scheme", "default": "black-white"},
+        {"key": "size", "label": "Size", "default": "M"}, {"key": "alignment", "label": "Alignment", "default": "center"}, {"key": "colour_scheme", "label": "Colours", "default": "black-white"},
     ]},
     {"id": "agenda", "name": "Agenda", "description": "Events from a Home Assistant calendar or ICS feed.", "needs_image": False, "type": "agenda", "live": True, "fields": [
-        {"key": "calendar", "label": "Calendar title", "default": "Agenda"}, {"key": "calendar_entity_id", "label": "Calendar entity ID", "default": ""}, {"key": "show", "label": "Show", "default": "today"}, {"key": "header_colour", "label": "Header colour", "default": "black"},
+        {"key": "calendar", "label": "Calendar title", "default": "Agenda"}, {"key": "calendar_entity_id", "label": "Calendar entity ID", "default": ""}, {"key": "show", "label": "Show", "default": "today"}, {"key": "header_colour", "label": "Header", "default": "black"}, {"key": "header_text_colour", "label": "Header text", "default": "auto"},
         {"key": "events", "label": "Events", "default": "09:00  Coffee\n13:30  Walk", "multiline": True},
     ]},
     {"id": "weekly_menu", "name": "Weekly menu", "description": "A week of meals from a todo list, calendar, or manual entry.", "needs_image": False, "type": "weekly_menu", "live": True, "fields": [
-        {"key": "source", "label": "Source", "default": "manual"}, {"key": "todo_entity_id", "label": "To-do entity ID", "default": ""}, {"key": "calendar_entity_id", "label": "Calendar entity ID", "default": ""}, {"key": "highlight_today", "label": "Highlight today", "default": "true"}, {"key": "days", "label": "Monday to Sunday", "default": "Pasta\nSoup\nTacos\nCurry\nSalad\nPizza\nLeftovers", "multiline": True},
+        {"key": "source", "label": "Source", "default": "manual"}, {"key": "todo_entity_id", "label": "To-do entity ID", "default": ""}, {"key": "calendar_entity_id", "label": "Calendar entity ID", "default": ""}, {"key": "highlight_today", "label": "Highlight today", "default": "true"}, {"key": "header_colour", "label": "Header", "default": "black"}, {"key": "header_text_colour", "label": "Header text", "default": "auto"}, {"key": "days", "label": "Monday to Sunday", "default": "Pasta\nSoup\nTacos\nCurry\nSalad\nPizza\nLeftovers", "multiline": True},
     ]},
     {"id": "reminders", "name": "Reminders", "description": "Open items from a Home Assistant todo list.", "needs_image": False, "type": "reminders", "live": True, "fields": [
-        {"key": "list", "label": "List", "default": "Shopping list"}, {"key": "todo_entity_id", "label": "To-do entity ID", "default": ""}, {"key": "items", "label": "Items", "default": "Milk\nBread\nApples", "multiline": True}, {"key": "show_max", "label": "Show items", "default": "6"},
+        {"key": "list", "label": "List", "default": "Shopping list"}, {"key": "todo_entity_id", "label": "To-do entity ID", "default": ""}, {"key": "items", "label": "Items", "default": "Milk\nBread\nApples", "multiline": True}, {"key": "show_max", "label": "Show items", "default": "6"}, {"key": "header_colour", "label": "Header", "default": "red"}, {"key": "header_text_colour", "label": "Header text", "default": "auto"},
     ]},
     {"id": "sensor", "name": "Sensor", "description": "A value from any Home Assistant entity.", "needs_image": False, "type": "sensor", "live": True, "fields": [
         {"key": "entity_id", "label": "Entity", "default": ""}, {"key": "friendly_name", "label": "Name", "default": "Temperature"}, {"key": "value", "label": "Value", "default": "21.4"},
@@ -47,6 +47,26 @@ TEMPLATE_SPECS = (
 
 _SPEC_BY_ID = {spec["id"]: spec for spec in TEMPLATE_SPECS}
 _BLACK, _WHITE, _YELLOW, _RED = (0, 0, 0), (255, 255, 255), (255, 255, 0), (255, 0, 0)
+_COLOURS = {"black": _BLACK, "white": _WHITE, "yellow": _YELLOW, "red": _RED}
+
+
+def _colour(name: Any, default: tuple[int, int, int]) -> tuple[int, int, int]:
+    return _COLOURS.get(str(name or "").strip().lower(), default)
+
+
+def _text_on(background: tuple[int, int, int], name: Any = "auto") -> tuple[int, int, int]:
+    """The chosen text colour, or with 'auto' the readable one: white on black/red, black on white/yellow."""
+    if str(name or "auto") != "auto" and str(name).lower() in _COLOURS:
+        return _COLOURS[str(name).lower()]
+    return _WHITE if background in (_BLACK, _RED) else _BLACK
+
+
+def _pair(value: Any, default: tuple[str, str] = ("black", "white")) -> tuple[tuple[int, int, int], tuple[int, int, int]]:
+    """'text-background' with any of the four panel colours, for example 'yellow-yellow'."""
+    parts = str(value or "").lower().split("-", 1)
+    text = parts[0] if parts and parts[0] in _COLOURS else default[0]
+    background = parts[1] if len(parts) == 2 and parts[1] in _COLOURS else default[1]
+    return _COLOURS[text], _COLOURS[background]
 
 
 @lru_cache(maxsize=256)
@@ -111,10 +131,10 @@ def _ellipsize(draw: ImageDraw.ImageDraw, text: str, font, max_width: int) -> st
     return text.rstrip() + "…"
 
 
-def _header(draw: ImageDraw.ImageDraw, text: str, *, size: int = 22) -> None:
+def _header(draw: ImageDraw.ImageDraw, text: str, *, size: int = 22, fill=_WHITE) -> None:
     """Header text in the 56 px bar: one line down to size-4, then two smaller lines (16 px down to 13 px)."""
     _fit(draw, text, (16, 5, WIDTH - 16, 51), size=size, single_min=size - 4, wrap_size=16, min_size=13,
-         fill=_WHITE, max_lines=2, valign="middle", spacing=1.1)
+         fill=fill, max_lines=2, valign="middle", spacing=1.1)
 
 
 def _fit(draw: ImageDraw.ImageDraw, text: Any, box: tuple[int, int, int, int], *, size: int, min_size: int,
@@ -192,9 +212,7 @@ def create_template(template_id: str, values: dict[str, Any] | None = None, sour
 
     if template_id == "text":
         size = {"S": 30, "M": 42, "L": 58, "XL": 80}.get(str(values.get("size", "M")).upper(), 42)
-        schemes = {"black-white": (_BLACK, _WHITE), "red-white": (_RED, _WHITE), "white-black": (_WHITE, _BLACK),
-                   "white-red": (_WHITE, _RED), "black-yellow": (_BLACK, _YELLOW), "yellow-black": (_YELLOW, _BLACK)}
-        fg, bg = schemes.get(str(values.get("colour_scheme", "black-white")), (_BLACK, _WHITE))
+        fg, bg = _pair(values.get("colour_scheme", "black-white"))
         canvas = Image.new("RGB", (WIDTH, HEIGHT), bg)
         _fit(ImageDraw.Draw(canvas), _safe(values.get("text", ""), 400), (18, 18, WIDTH - 18, HEIGHT - 18), size=size,
              min_size=14, fill=fg, face=str(values.get("typeface", "sans")), max_lines=12,
@@ -202,13 +220,14 @@ def create_template(template_id: str, values: dict[str, Any] | None = None, sour
         return canvas
 
     if template_id in {"agenda", "weather_calendar"}:
-        header_colour = _RED if values.get("header_colour") == "red" else _BLACK
+        header_colour = _colour(values.get("header_colour"), _BLACK)
+        header_text = _text_on(header_colour, values.get("header_text_colour"))
         draw.rectangle((0, 0, WIDTH, 56), fill=header_colour)
         if template_id == "weather_calendar":
             title = f"{_safe(values.get('location', 'Home'), 80)} · {_safe(values.get('temperature', '18 °C'), 12)}"
-            _header(draw, title, size=21)
+            _header(draw, title, size=21, fill=header_text)
         else:
-            _header(draw, f"{datetime.now().strftime('%a · %d %b')}  {values.get('calendar', 'Agenda')}")
+            _header(draw, f"{datetime.now().strftime('%a · %d %b')}  {values.get('calendar', 'Agenda')}", fill=header_text)
         events = [line for line in str(values.get("events", "")).splitlines() if line.strip()]
         y = 66
         for index, event in enumerate(events[:8]):
@@ -223,8 +242,10 @@ def create_template(template_id: str, values: dict[str, Any] | None = None, sour
         return canvas
 
     if template_id == "weekly_menu":
-        draw.rectangle((0, 0, WIDTH, 56), fill=_BLACK)
-        _header(draw, f"WEEKLY MENU · WEEK {datetime.now().isocalendar().week}")
+        header_colour = _colour(values.get("header_colour"), _BLACK)
+        draw.rectangle((0, 0, WIDTH, 56), fill=header_colour)
+        _header(draw, f"WEEKLY MENU · WEEK {datetime.now().isocalendar().week}",
+                fill=_text_on(header_colour, values.get("header_text_colour")))
         days = ("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
         meals = str(values.get("days", "")).splitlines()
         today = datetime.now().weekday()
@@ -241,8 +262,9 @@ def create_template(template_id: str, values: dict[str, Any] | None = None, sour
         return canvas
 
     if template_id == "reminders":
-        draw.rectangle((0, 0, WIDTH, 56), fill=_RED)
-        _header(draw, str(values.get("list", "Reminders")))
+        header_colour = _colour(values.get("header_colour"), _RED)
+        draw.rectangle((0, 0, WIDTH, 56), fill=header_colour)
+        _header(draw, str(values.get("list", "Reminders")), fill=_text_on(header_colour, values.get("header_text_colour")))
         items = [line for line in str(values.get("items", "")).splitlines() if line.strip()]
         try:
             limit = max(1, min(8, int(values.get("show_max", 6))))
