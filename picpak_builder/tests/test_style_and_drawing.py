@@ -86,6 +86,11 @@ class DrawingApiTests(unittest.TestCase):
         self.assertEqual(item["type"], "drawing")
         source = Image.open(io.BytesIO(self.client.get(f"/api/designs/{item['id']}/source").content)).convert("RGB")
         self.assertEqual(source.size, (400, 300))
+        big = io.BytesIO(); Image.new("RGB", (1200, 900), (164, 63, 55)).save(big, format="PNG")
+        sharp = self.client.post("/api/designs/template", data={"name": "Sharp", "template_id": "drawing", "values": "{}"},
+                                 files={"file": ("drawing.png", big.getvalue(), "image/png")}).json()
+        kept = Image.open(io.BytesIO(self.client.get(f"/api/designs/{sharp['id']}/source").content))
+        self.assertEqual(kept.size, (1200, 900))
         data_url = "data:image/png;base64," + base64.b64encode(self._png((202, 174, 62))).decode()
         edited = self.client.put(f"/api/designs/{item['id']}", json={"name": "Sketch", "config": {}, "image": data_url})
         self.assertEqual(edited.status_code, 200, edited.text)

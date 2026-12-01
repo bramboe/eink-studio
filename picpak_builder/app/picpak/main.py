@@ -464,6 +464,13 @@ async def _live_values(settings: Settings, template_id: str, values: dict, refre
     return values
 
 
+def _save_drawing_canvas(folder: Path, data: bytes) -> None:
+    """A drawing's sharp working copy (at most 1200×900), so it can be edited again without blur."""
+    image = Image.open(io.BytesIO(data)).convert("RGB")
+    image.thumbnail((1200, 900), Image.Resampling.LANCZOS)
+    image.save(folder / "drawing.png", format="PNG", optimize=True)
+
+
 def _atomic_bytes(path: Path, data: bytes) -> None:
     temp = path.with_suffix(path.suffix + ".tmp")
     temp.write_bytes(data)
@@ -1134,7 +1141,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             result = (render_rgb if design_type == "photo" else render_flat)(image.tobytes())
         except ValueError as err:
             raise HTTPException(422, str(err)) from err
-        return _store_design(
+        stored = _store_design(
             settings,
             clean_name,
             result,
@@ -1146,6 +1153,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             original_image=source if design_type == "photo" else None,
             design_type=design_type,
         )
+        if template_id == "drawing" and file:
+            _save_drawing_canvas(_design_path(settings, stored["id"]), data)
+        return stored
 
     @app.post("/api/designs", status_code=201)
     async def save_design(name: str = Form(...), file: UploadFile = File(...)) -> dict:
@@ -1215,7 +1225,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def get_source(design_id: str) -> Response:
         """The item's full-colour source image (a drawing's own pixels), used to keep editing a drawing."""
         path = _design_path(settings, design_id)
-        source = path / "source.png"
+        source = path / "drawing.png" if (path / "drawing.png").is_file() else path / "source.png"
         if not source.is_file():
             raise HTTPException(404, "This item has no source image")
         return FileResponse(source, media_type="image/png", headers={"Cache-Control": "no-store"})
@@ -1274,6 +1284,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 if len(raw) > MAX_UPLOAD:
                     raise HTTPException(413, "Image exceeds 20 MB")
                 source = fit_image(Image.open(io.BytesIO(raw)))
+                _save_drawing_canvas(path, raw)
             except HTTPException:
                 raise
             except Exception as err:  # noqa: BLE001 - bad image data

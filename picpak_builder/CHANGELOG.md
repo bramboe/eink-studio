@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.45
+
+- Drawing tools: pen, line, arrow, rectangle, ellipse, text and eraser in one tool bar. Rectangles and ellipses can be outlined or filled; hold Shift for straight 45° lines, squares and circles. "Fill" is now called Background.
+- Sharper drawing: the canvas works at three times the panel resolution (1200×900), so lines and text stay crisp in fullscreen. The panel still receives 400×300; a sharp working copy is kept so a drawing stays crisp when you edit it again.
+
 ## 0.0.44
 
 - Drawing has a text tool. Tap Text, tap the canvas and type; Enter places the text (Shift+Enter for a new line), tapping elsewhere places it and starts a new one, Esc cancels. The pen colour and the three sizes apply, with Sans, Serif or Mono lettering. Undo removes placed text. The text box stays on its spot when the canvas changes size, for example in fullscreen.

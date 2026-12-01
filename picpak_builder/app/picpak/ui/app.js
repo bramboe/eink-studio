@@ -756,15 +756,27 @@
 
   /* ---------- drawing ----------
      A 400×300 canvas in the panel's own colours, for a finger, a mouse or a pen (HA companion app). */
-  const draw = { colour: "#121412", size: 6, erase: false, background: "#e9e9e3", history: [], last: null, active: false,
-    mode: "pen", font: "sans", textAt: null };
+  /* The canvas works at 3× the panel's 400×300 so lines stay sharp on big screens; all drawing uses
+     panel coordinates through a scale transform. Saving sends the image; the app scales it to the panel. */
+  const DRAW_SCALE = 3;
+  const draw = { colour: "#121412", size: 6, tool: "pen", filled: false, font: "sans", background: "#e9e9e3",
+    history: [], last: null, start: null, base: null, active: false, textAt: null, shift: false };
+  const SHAPES = new Set(["line", "arrow", "rect", "ellipse"]);
   const FONT_STACKS = { sans: "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif", serif: "Georgia, 'Times New Roman', serif",
     mono: "ui-monospace, Menlo, Consolas, monospace" };
   const TEXT_SIZES = { 3: 22, 6: 34, 14: 54 };
   const textSize = () => TEXT_SIZES[draw.size] || 34;
-  const drawCtx = () => $("#draw-canvas").getContext("2d");
-  function snapshot() { const ctx = drawCtx(); draw.history.push(ctx.getImageData(0, 0, 400, 300)); if (draw.history.length > 40) draw.history.shift(); }
+  const canvasEl = $("#draw-canvas");
+  const drawCtx = () => canvasEl.getContext("2d");
+  const fullImage = () => drawCtx().getImageData(0, 0, canvasEl.width, canvasEl.height);
+  function snapshot() { draw.history.push(fullImage()); if (draw.history.length > 20) draw.history.shift(); }
   function paintBackground(colour) { const ctx = drawCtx(); ctx.fillStyle = colour; ctx.fillRect(0, 0, 400, 300); }
+  function resetCanvas() {
+    canvasEl.width = 400 * DRAW_SCALE; canvasEl.height = 300 * DRAW_SCALE;
+    const ctx = drawCtx(); ctx.setTransform(DRAW_SCALE, 0, 0, DRAW_SCALE, 0, 0); ctx.lineCap = "round"; ctx.lineJoin = "round";
+    return ctx;
+  }
+
   // Fullscreen: the canvas fills the whole screen (also inside the HA companion app, where the browser
   // Fullscreen API is not always available), with the tools along the bottom. Esc or the button leaves it.
   function setDrawFull(on) {
@@ -782,12 +794,12 @@
   });
 
   function setupDrawing(item) {
-    const on = !!item, canvas = $("#draw-canvas");
-    canvas.hidden = !on; $("#draw-tools").hidden = !on; $("#item-preview").hidden = on;
+    const on = !!item;
+    canvasEl.hidden = !on; $("#draw-tools").hidden = !on; $("#item-preview").hidden = on;
     cancelText(); setDrawFull(false);
     if (!on) return;
-    draw.history = []; draw.erase = false; draw.mode = "pen"; draw.background = "#e9e9e3"; syncDrawTools();
-    const ctx = drawCtx(); ctx.lineCap = "round"; ctx.lineJoin = "round";
+    draw.history = []; draw.tool = "pen"; draw.background = "#e9e9e3"; syncDrawTools();
+    const ctx = resetCanvas();
     if (item !== "new") {
       const img = new Image();
       img.onload = () => { ctx.drawImage(img, 0, 0, 400, 300); draw.history = []; snapshot(); };
@@ -802,19 +814,52 @@
     snapshot();
   }
   function syncDrawTools() {
-    $$("#draw-tools [data-colour]").forEach(b => b.setAttribute("aria-checked", String(!draw.erase && b.dataset.colour === draw.colour)));
+    $$("#draw-tools [data-tool]").forEach(b => b.setAttribute("aria-checked", String(b.dataset.tool === draw.tool)));
+    $$("#draw-tools [data-colour]").forEach(b => b.setAttribute("aria-checked", String(b.dataset.colour === draw.colour)));
     $$("#draw-tools [data-size]").forEach(b => b.setAttribute("aria-checked", String(Number(b.dataset.size) === draw.size)));
     $$("#draw-tools [data-font]").forEach(b => b.setAttribute("aria-checked", String(b.dataset.font === draw.font)));
-    $("#draw-erase").setAttribute("aria-pressed", String(draw.erase));
-    $("#draw-textmode").setAttribute("aria-pressed", String(draw.mode === "text"));
-    $("#draw-fonts").hidden = draw.mode !== "text";
-    $("#draw-canvas").classList.toggle("text-mode", draw.mode === "text");
+    $("#draw-filled").hidden = !(draw.tool === "rect" || draw.tool === "ellipse");
+    $("#draw-filled").setAttribute("aria-pressed", String(draw.filled));
+    $("#draw-fonts").hidden = draw.tool !== "text";
+    canvasEl.dataset.tool = draw.tool;
     positionText();
   }
-  const point = e => { const r = $("#draw-canvas").getBoundingClientRect(); return [(e.clientX - r.left) * 400 / r.width, (e.clientY - r.top) * 300 / r.height]; };
+  const point = e => { const r = canvasEl.getBoundingClientRect(); return [(e.clientX - r.left) * 400 / r.width, (e.clientY - r.top) * 300 / r.height]; };
   function stroke(from, to) {
-    const ctx = drawCtx(); ctx.strokeStyle = draw.erase ? draw.background : draw.colour; ctx.lineWidth = draw.erase ? draw.size * 3 : draw.size;
+    const ctx = drawCtx(), erase = draw.tool === "eraser";
+    ctx.strokeStyle = erase ? draw.background : draw.colour; ctx.lineWidth = erase ? draw.size * 3 : draw.size;
     ctx.beginPath(); ctx.moveTo(from[0], from[1]); ctx.lineTo(to[0], to[1]); ctx.stroke();
+  }
+  // Shapes: drag from one corner to the other. Shift keeps lines at 45° steps and makes squares and circles.
+  function constrain(start, end) {
+    if (!draw.shift) return end;
+    const dx = end[0] - start[0], dy = end[1] - start[1];
+    if (draw.tool === "line" || draw.tool === "arrow") {
+      const angle = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4), length = Math.hypot(dx, dy);
+      return [start[0] + Math.cos(angle) * length, start[1] + Math.sin(angle) * length];
+    }
+    const side = Math.max(Math.abs(dx), Math.abs(dy));
+    return [start[0] + Math.sign(dx || 1) * side, start[1] + Math.sign(dy || 1) * side];
+  }
+  function shape(start, end) {
+    const ctx = drawCtx(); end = constrain(start, end);
+    ctx.strokeStyle = draw.colour; ctx.fillStyle = draw.colour; ctx.lineWidth = draw.size;
+    const [x0, y0] = start, [x1, y1] = end;
+    ctx.beginPath();
+    if (draw.tool === "line" || draw.tool === "arrow") {
+      ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+      if (draw.tool === "arrow" && Math.hypot(x1 - x0, y1 - y0) > 2) {
+        const angle = Math.atan2(y1 - y0, x1 - x0), head = Math.max(10, draw.size * 3);
+        ctx.beginPath(); ctx.moveTo(x1, y1);
+        ctx.lineTo(x1 - head * Math.cos(angle - 0.45), y1 - head * Math.sin(angle - 0.45));
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x1 - head * Math.cos(angle + 0.45), y1 - head * Math.sin(angle + 0.45)); ctx.stroke();
+      }
+      return;
+    }
+    if (draw.tool === "rect") ctx.rect(Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0));
+    else ctx.ellipse((x0 + x1) / 2, (y0 + y1) / 2, Math.abs(x1 - x0) / 2, Math.abs(y1 - y0) / 2, 0, 0, Math.PI * 2);
+    if (draw.filled) ctx.fill(); else ctx.stroke();
   }
 
   /* Text tool: tap the canvas, type, and press Enter (Shift+Enter for a new line). Tapping elsewhere places
@@ -822,7 +867,7 @@
   const textEl = $("#draw-text");
   function positionText() {
     if (textEl.hidden || !draw.textAt) return;
-    const k = $("#draw-canvas").getBoundingClientRect().width / 400;
+    const k = canvasEl.getBoundingClientRect().width / 400;
     Object.assign(textEl.style, { left: `${draw.textAt[0] * k}px`, top: `${draw.textAt[1] * k}px`, fontSize: `${textSize() * k}px`,
       fontFamily: FONT_STACKS[draw.font], color: draw.colour });
     textEl.style.width = "1px"; textEl.style.width = `${Math.max(40, textEl.scrollWidth + 6)}px`;
@@ -842,23 +887,31 @@
   textEl.addEventListener("input", positionText);
   textEl.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); commitText(); } });
 
-  const canvasEl = $("#draw-canvas");
   canvasEl.addEventListener("pointerdown", e => {
-    e.preventDefault();
-    if (draw.mode === "text") return;
+    e.preventDefault(); draw.shift = e.shiftKey;
+    if (draw.tool === "text") return;
     try { canvasEl.setPointerCapture(e.pointerId); } catch (_) { /* synthetic or lost pointer */ }
-    draw.active = true; draw.last = point(e); stroke(draw.last, draw.last);
+    draw.active = true; draw.start = draw.last = point(e);
+    if (SHAPES.has(draw.tool)) draw.base = fullImage(); else stroke(draw.last, draw.last);
   });
-  canvasEl.addEventListener("pointermove", e => { if (!draw.active) return; e.preventDefault(); const p = point(e); stroke(draw.last, p); draw.last = p; });
-  const endStroke = () => { if (!draw.active) return; draw.active = false; snapshot(); };
+  canvasEl.addEventListener("pointermove", e => {
+    if (!draw.active) return; e.preventDefault(); draw.shift = e.shiftKey;
+    const p = point(e);
+    if (SHAPES.has(draw.tool)) { drawCtx().putImageData(draw.base, 0, 0); shape(draw.start, p); }
+    else { stroke(draw.last, p); draw.last = p; }
+  });
+  const endStroke = () => { if (!draw.active) return; draw.active = false; draw.base = null; snapshot(); };
   // Text is placed on pointer-up so the on-screen keyboard may open (it needs a finished tap).
-  canvasEl.addEventListener("pointerup", e => { if (draw.mode === "text") { commitText(); placeText(point(e)); return; } endStroke(); });
-  canvasEl.addEventListener("pointercancel", endStroke);
-  $$("#draw-tools [data-colour]").forEach(b => b.addEventListener("click", () => { draw.colour = b.dataset.colour; draw.erase = false; syncDrawTools(); if (!textEl.hidden) textEl.focus(); }));
-  $$("#draw-tools [data-size]").forEach(b => b.addEventListener("click", () => { draw.size = Number(b.dataset.size); syncDrawTools(); if (!textEl.hidden) textEl.focus(); }));
-  $$("#draw-tools [data-font]").forEach(b => b.addEventListener("click", () => { draw.font = b.dataset.font; syncDrawTools(); if (!textEl.hidden) textEl.focus(); }));
-  $("#draw-textmode").addEventListener("click", () => { commitText(); draw.mode = draw.mode === "text" ? "pen" : "text"; draw.erase = false; syncDrawTools(); });
-  $("#draw-erase").addEventListener("click", () => { commitText(); draw.mode = "pen"; draw.erase = !draw.erase; syncDrawTools(); });
+  canvasEl.addEventListener("pointerup", e => { if (draw.tool === "text") { commitText(); placeText(point(e)); return; } endStroke(); });
+  canvasEl.addEventListener("pointercancel", () => { if (draw.base) drawCtx().putImageData(draw.base, 0, 0); endStroke(); });
+  addEventListener("keydown", e => { if (e.key === "Shift") draw.shift = true; });
+  addEventListener("keyup", e => { if (e.key === "Shift") draw.shift = false; });
+  const refocusText = () => { if (!textEl.hidden) textEl.focus(); };
+  $$("#draw-tools [data-tool]").forEach(b => b.addEventListener("click", () => { if (b.dataset.tool !== "text") commitText(); draw.tool = b.dataset.tool; syncDrawTools(); }));
+  $$("#draw-tools [data-colour]").forEach(b => b.addEventListener("click", () => { draw.colour = b.dataset.colour; if (draw.tool === "eraser") draw.tool = "pen"; syncDrawTools(); refocusText(); }));
+  $$("#draw-tools [data-size]").forEach(b => b.addEventListener("click", () => { draw.size = Number(b.dataset.size); syncDrawTools(); refocusText(); }));
+  $$("#draw-tools [data-font]").forEach(b => b.addEventListener("click", () => { draw.font = b.dataset.font; syncDrawTools(); refocusText(); }));
+  $("#draw-filled").addEventListener("click", () => { draw.filled = !draw.filled; syncDrawTools(); });
   $("#draw-fill").addEventListener("click", () => { commitText(); draw.background = draw.colour; paintBackground(draw.colour); snapshot(); });
   $("#draw-undo").addEventListener("click", () => { if (!textEl.hidden) { cancelText(); return; } if (draw.history.length < 2) return; draw.history.pop(); drawCtx().putImageData(draw.history[draw.history.length - 1], 0, 0); });
   $("#draw-clear").addEventListener("click", () => { cancelText(); paintBackground(draw.background); snapshot(); });

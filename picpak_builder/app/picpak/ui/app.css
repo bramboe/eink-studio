@@ -382,9 +382,14 @@ dialog::backdrop{background:rgba(0,0,0,.34)}
 #draw-full[aria-pressed="true"]{background:var(--chip);color:var(--primary)}
 
 /* Drawing text tool */
-.draw-canvas.text-mode{cursor:text}
+.draw-canvas[data-tool="text"]{cursor:text}
 .draw-text{position:absolute;z-index:2;margin:0;padding:0 2px;border:1px dashed var(--primary);border-radius:2px;background:rgba(255,255,255,.18);
   font-weight:600;line-height:1.2;resize:none;overflow:hidden;outline:none;white-space:pre;box-sizing:content-box}
 .draw-text::placeholder{color:currentColor;opacity:.45}
 .draw-fonts button[aria-checked="true"]{background:var(--card);color:var(--primary);box-shadow:0 1px 2px rgba(0,0,0,.12)}
-#draw-textmode[aria-pressed="true"]{background:var(--chip);color:var(--primary)}
+
+
+/* Drawing tools */
+.draw-tool-seg button{display:grid;place-items:center;width:38px;padding:0}
+.draw-tool-seg button[aria-checked="true"]{background:var(--card);color:var(--primary);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+#draw-filled[aria-pressed="true"]{background:var(--chip);color:var(--primary)}
