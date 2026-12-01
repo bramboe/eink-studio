@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.26
+
+- Restricted touch-based compact layouts to phone and tablet-sized devices, preserving the original roomy desktop layout on larger touchscreens.
+
 ## 0.0.25
 
 - Applied mobile layouts to touch-only devices as well as narrow viewports, to accommodate Home Assistant webviews with a wider iframe viewport.
