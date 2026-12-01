@@ -6,6 +6,7 @@ from homeassistant.components import bluetooth
 from homeassistant.components.sensor import SensorEntity, SensorEntityDescription
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -14,7 +15,7 @@ from .coordinator import PicPakCoordinator
 
 DESCRIPTIONS = (
     SensorEntityDescription(key="state", name="Status", icon="mdi:image-frame"),
-    SensorEntityDescription(key="current_design", name="Current design", icon="mdi:image"),
+    SensorEntityDescription(key="current_design", name="Showing", icon="mdi:image"),
 )
 
 
@@ -25,11 +26,29 @@ async def async_setup_entry(
 ) -> None:
     """Create sensors for each Builder-managed frame or simulator."""
     coordinator: PicPakCoordinator = hass.data[DOMAIN][entry.entry_id]
-    async_add_entities(
-        PicPakSensor(coordinator, device_id, description)
-        for device_id in coordinator.data
-        for description in DESCRIPTIONS
-    )
+    known = {}
+
+    @callback
+    def sync_screens():
+        registry = dr.async_get(hass)
+        for device_id in known.keys() - coordinator.data.keys():
+            device = registry.async_get_device(identifiers={(DOMAIN, device_id)})
+            if device:
+                registry.async_update_device(device.id, remove_config_entry_id=entry.entry_id)
+            del known[device_id]
+        for device_id, screen in coordinator.data.items():
+            name = screen["name"]
+            if device_id not in known:
+                async_add_entities([PicPakSensor(coordinator, device_id, description)
+                                    for description in DESCRIPTIONS])
+            elif name != known[device_id]:
+                device = registry.async_get_device(identifiers={(DOMAIN, device_id)})
+                if device:
+                    registry.async_update_device(device.id, name=name)
+            known[device_id] = name
+
+    sync_screens()
+    entry.async_on_unload(coordinator.async_add_listener(sync_screens))
 
     # Subscribe through Home Assistant's shared Bluetooth scanner. This includes
     # ESPHome Bluetooth proxies and avoids starting a competing Bleak scanner.
@@ -82,7 +101,7 @@ class PicPakSensor(CoordinatorEntity[PicPakCoordinator], SensorEntity):
             "identifiers": {(DOMAIN, device_id)},
             "name": device.get("name", device_id),
             "manufacturer": "PicPak Builder",
-            "model": "Software simulator" if device_id == "simulator" else "PicPak",
+            "model": "Software simulator" if device.get("kind") == "simulator" else "PicPak",
             "sw_version": "PicPak Builder",
         }
 
@@ -100,7 +119,7 @@ class PicPakBleRssiSensor(SensorEntity):
     """Expose a PicPak-compatible BLE advertisement heard by Home Assistant."""
 
     _attr_has_entity_name = True
-    _attr_name = "BLE-signaal"
+    _attr_name = "Signal"
 
     def __init__(self, service_info: bluetooth.BluetoothServiceInfoBleak) -> None:
         self._address = service_info.address.upper()

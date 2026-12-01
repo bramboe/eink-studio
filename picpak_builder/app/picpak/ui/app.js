@@ -208,11 +208,18 @@
       const el = document.createElement("button"); el.type = "button"; el.className = "device" + (selected ? " sel" : ""); el.setAttribute("aria-pressed", String(selected));
       el.setAttribute("aria-label", `${device.name}, ${hs.name.toLowerCase()} case${device.current_item ? `, showing ${device.current_item.name}` : ""}`);
       el.innerHTML = `<div class="housing${device.case_color === "white" ? " light" : ""}" style="--h:${hs.h};--lab:${hs.lab}"><div class="panel"><div class="empty">Nothing on this screen yet</div></div>
-        <div class="label"><span class="nm">${esc(device.name)}</span><span class="sub">${hs.name}</span><span class="tags">${view.tags}</span></div></div>`;
+        <div class="label"><span class="nm">${esc(device.name)}</span><span class="sub">${hs.name}</span><span class="tags"><span class="tag">${device.pending?.length?"Waiting for screen":"Simulated"}</span>${view.tags}</span></div></div>`;
       const panel = el.querySelector(".panel");
       if (view.src) {
         const img = document.createElement("img"); img.alt = ""; img.src = view.src; img.onload = () => panel.classList.add("has-image"); img.onerror = () => img.remove(); panel.prepend(img);
         if (lastKey[device.id] !== undefined && lastKey[device.id] !== view.key) requestAnimationFrame(() => panel.classList.add("refresh"));
+      }
+      if (device.applied_settings?.rotate_180) panel.querySelector("img")?.style.setProperty("transform","rotate(180deg)");
+      if (Date.parse(device.status_until)>Date.now()) {
+        const status=document.createElement("div"); status.className="panel-status";
+        status.textContent=device.name+" · Simulated · "+(device.paused?"Paused":"Ready");
+        panel.append(status);
+        setTimeout(()=>status.remove(),Date.parse(device.status_until)-Date.now());
       }
       lastKey[device.id] = view.key;
       // A click selects just this screen; ⌘ or Ctrl (or Shift) adds or removes it. Touch screens have no such key,
@@ -234,7 +241,27 @@
       demo.title = demoPl ? `Play “${demoPl.name}” here as a quick preview` : "Create a playlist to see a demo";
       demo.setAttribute("aria-label", demoing ? `Stop the demo on ${device.name}` : `Play a playlist demo on ${device.name}`);
       demo.onclick = e => { e.stopPropagation(); if (demoing) stopDemo(); else startDemo(device); };
-      wrap.append(el, demo); list.append(wrap);
+      const manage = document.createElement("button"); manage.type = "button"; manage.className = "demo-btn manage-btn";
+      manage.textContent = "⚙"; manage.setAttribute("aria-label", "Manage "+device.name); manage.title = "Manage screen";
+      manage.onclick = () => openManage(device);
+      wrap.draggable = true; wrap.dataset.screenId = device.id;
+      wrap.ondragstart = e => e.dataTransfer.setData("application/x-picpak-screen",device.id);
+      wrap.ondragover = e => { if(e.dataTransfer.types.includes("application/x-picpak-screen")) e.preventDefault(); };
+      wrap.ondrop = e => { const id=e.dataTransfer.getData("application/x-picpak-screen"); if(state.devices.some(d=>d.id===id)){ e.preventDefault(); moveScreen(id,state.devices.indexOf(device)).catch(err=>toast(err.message)); } };
+      manage.onkeydown = e => {
+        if(e.key===" ") { e.preventDefault(); manage.dataset.grabbed=manage.dataset.grabbed==="yes"?"no":"yes"; toast(manage.dataset.grabbed==="yes"?"Use arrow keys to move this screen.":"Position saved."); }
+        if(manage.dataset.grabbed==="yes" && ["ArrowUp","ArrowLeft","ArrowRight","ArrowDown"].includes(e.key)) {
+          e.preventDefault(); const direction=["ArrowUp","ArrowLeft"].includes(e.key)?-1:1;
+          moveScreen(device.id,Math.max(0,Math.min(state.devices.length-1,state.devices.indexOf(device)+direction))).then(()=>{
+            const next=$(`[data-screen-id="${CSS.escape(device.id)}"] .manage-btn`); next.dataset.grabbed="yes"; next.focus();
+          }).catch(err=>toast(err.message));
+        }
+      };
+      const round = document.createElement("button");
+      round.type="button"; round.className="round-press"; round.setAttribute("aria-label","Press the round button on "+device.name);
+      round.title="Click, double-click or hold for one second";
+      wireRoundButton(round, device);
+      wrap.append(el, demo, manage, round); list.append(wrap);
     });
     const add = document.createElement("button"); add.type = "button"; add.className = "add-screen"; add.innerHTML = icon("plus") + "Add screen"; add.onclick = openScreenDialog; list.append(add);
     $("#dev-count").textContent = String(state.devices.length);
@@ -286,6 +313,7 @@
     if (!state.preview) {
       bar.innerHTML = `<span class="chip">${n} selected</span><span class="names">${esc(picked.map(d => d.name).join(", ") || "No screen")}</span><span class="grow"></span>` +
         (n ? `<button class="btn tint" id="sel-play" type="button" aria-haspopup="menu" aria-expanded="false">${icon("play")}Play playlist${icon("chev")}</button><button class="btn text" id="sel-clear" type="button">Clear</button>` : `<span class="muted">${touchFirst() ? "Tap screens on the left to show something." : "Select a screen on the left to show something."}</span>`);
+      if (picked.length === 1) { const b=document.createElement("button"); b.className="btn text"; b.textContent=picked[0].name; b.onclick=()=>openManage(picked[0]); $(".names",bar).replaceChildren(b); }
       if (n) {
         $("#sel-clear").onclick = () => { state.sel.clear(); renderAll(); };
         const btn = $("#sel-play");
@@ -1238,18 +1266,203 @@
   }
 
   /* ---------- screens dialog, theme, settings ---------- */
+  const gestureLabels = {single: "Single press", double: "Double press", long: "Long press"};
+  const actionLabels = {next_item: "Next item", previous_item: "Previous item", show_item: "Show a specific item",
+    switch_playlist: "Switch to playlist", toggle_pause: "Pause or resume playlist", show_status: "Show status",
+    refresh_now: "Refresh from Builder now", send_to_ha: "Send to Home Assistant", run_script: "Run a script", none: "Do nothing"};
+  const options = (pairs, selected) => pairs.map(([key, label]) =>
+    `<option value="${esc(key)}"${key === selected ? " selected" : ""}>${esc(label)}</option>`).join("");
+  const field = (label, control) => `<label class="fld"><span class="lbl">${esc(label)}</span>${control}</label>`;
+  const screenSelect = (name, pairs, selected) => `<select class="in" name="${name}">${options(pairs, selected)}</select>`;
+  const input = (name, value, type = "text") => `<input class="in" name="${name}" type="${type}" value="${esc(value)}">`;
+  const contentChoices = () => [...state.playlists.map(p => ["playlist:"+p.id, p.name]), ...state.designs.map(d => ["item:"+d.id, d.name]), ["", "Leave empty"]];
+  const contentKey = a => a?.type === "playlist" ? "playlist:"+a.playlist_id : a?.item_id ? "item:"+a.item_id : "";
+  function assignmentFor(value) {
+    if (!value) return null;
+    const [type, id] = value.split(":");
+    return type === "item" ? {type, item_id:id} : {type, playlist_id:id};
+  }
+  async function pressScreen(id, press) {
+    const event = await api(`devices/${enc(id)}/press`, json("POST", {press}));
+    await refresh("devices", "playlists");
+    toast(`${gestureLabels[press]} · ${actionLabels[event.action]}`);
+  }
+  function wireRoundButton(button, device) {
+    let singleTimer, holdTimer, second=false, held=false;
+    const run = gesture => pressScreen(device.id, gesture).catch(err=>toast(err.message));
+    const start = () => {
+      second = Boolean(singleTimer); clearTimeout(singleTimer); singleTimer=null; held=false;
+      holdTimer=setTimeout(()=>{ held=true; run("long"); }, 1000);
+    };
+    const release = () => {
+      clearTimeout(holdTimer);
+      if (held) return;
+      if (second) { run("double"); return; }
+      if (device.settings.button.double.action==="none") { run("single"); return; }
+      singleTimer=setTimeout(()=>{ singleTimer=null; run("single"); },400);
+    };
+    button.onpointerdown=e=>{ if(e.button!==0) return; button.setPointerCapture(e.pointerId); start(); };
+    button.onpointerup=e=>{ if(e.button===0) release(); };
+    button.onpointercancel=()=>{clearTimeout(holdTimer);clearTimeout(singleTimer);singleTimer=null;};
+    button.onkeydown=e=>{if([" ","Enter"].includes(e.key)){e.preventDefault();if(!e.repeat) start();}};
+    button.onkeyup=e=>{if([" ","Enter"].includes(e.key)){e.preventDefault();release();}};
+    button.onclick=e=>{if(e.detail===0 && !held && !singleTimer && e.isTrusted===false) run("single");};
+  }
+  async function moveScreen(id, target) {
+    const ids = state.devices.map(d => d.id);
+    ids.splice(ids.indexOf(id), 1);
+    ids.splice(target, 0, id);
+    state.devices = await api("devices/order", json("PUT", ids));
+    renderAll();
+  }
+  function openManage(device, defaultsOnly = false) {
+    const dialog = $("#manage-dialog"), form = $("#manage-form"), body = $(".sheet-body", dialog);
+    const cfg = structuredClone(device.settings), endpoint = `devices/${enc(device.id)}`;
+    const group = (title, html) => `<section class="manage-group"><h3>${title}</h3>${html}</section>`;
+    const hint = text => `<small class="hint">${esc(text)}</small>`;
+    const windowFields = (key, title) => `<fieldset><legend>${title}</legend><div class="form-grid">${field("From",input(key+"From",cfg[key]?.from,"time"))}${field("To",input(key+"To",cfg[key]?.to,"time"))}</div></fieldset>`;
+    $("#manage-title").textContent = defaultsOnly ? "New screens" : device.name;
+    $("#manage-message").textContent = "";
+    const pairs = Object.entries(actionLabels).filter(([a]) => haMode() || !["send_to_ha","run_script"].includes(a));
+    const gestures = Object.entries(gestureLabels).map(([g,label]) =>
+      `<div>${field(label,screenSelect(g,pairs,cfg.button[g].action))}<div data-target="${g}"></div><button type="button" class="btn text" data-try="${g}">Try saved action</button></div>`).join("");
+    body.innerHTML = group("Overview", field("Name",input("screenName",device.name)) + (haMode() ? field("Area",input("area",device.area_id)) : "") +
+      hint(`Simulated · ${device.current_item?.name || "Nothing showing"} · ${device.last_seen ? "Last seen "+new Date(device.last_seen).toLocaleString() : "No check-in yet"}`)) +
+      group("Content",field("Showing",screenSelect("content",contentChoices(),contentKey(device.assignment))) + windowFields("quiet","Quiet hours")) +
+      group("Button", gestures + hint("Hold 10 seconds · Setup mode (always)") + (haMode() ? hint("Every press is also sent to Home Assistant.") : "")) +
+      group("Behaviour", field("Check in every",screenSelect("minutes",[5,15,30,60,180].map(n=>[String(n),n+" minutes"]),String(cfg.checkin_minutes))) +
+        '<small class="hint" id="wake-estimate"></small>' + windowFields("night","Night mode") +
+        field("Status light",screenSelect("led",[["on_press","On press"],["off","Off"]],cfg.led)) +
+        ["wake_on_motion","rotate_180"].map((k,i)=>`<label class="check"><input type="checkbox" class="sw" name="${k}" ${cfg[k]?"checked":""}> ${["Wake on motion","Mounted upside down"][i]}</label>`).join("")) +
+      group("Connection",field("Connect over",screenSelect("connection",[["ble","Bluetooth"],["ble_wifi","Bluetooth and Wi-Fi"]],cfg.connection)) +
+        hint("Bluetooth uses less power. Wi-Fi can transfer images faster. Radio settings are simulated.")) +
+      group("Maintenance",'<button type="button" class="btn tint" id="manage-refresh">Check in now</button><button type="button" class="btn text" id="manage-remove">Remove screen…</button>' +
+        hint(device.pending?.length ? "Waiting for screen · next check-in "+new Date(device.next_checkin).toLocaleTimeString() : "Settings are up to date"));
+    if (defaultsOnly) {
+      const sections = $$(".manage-group",body);
+      for (const i of [0,1,5]) sections[i].hidden=true;
+      for (const el of $$("[data-try]",body)) el.hidden=true;
+      for (const el of $$("fieldset, .check",sections[3])) el.hidden=true;
+      $('[name="led"]',sections[3]).closest("label").hidden=true;
+    } else {
+      const reset=document.createElement("button"); reset.type="button"; reset.className="btn text"; reset.textContent="Use defaults";
+      $$(".manage-group",body)[2].append(reset);
+      reset.onclick=async()=>{try {
+        const defaults=await api("settings/new-screens"); cfg.button=defaults.button;
+        for(const g of Object.keys(gestureLabels)){controls[g].value=cfg.button[g].action; controls[g].dispatchEvent(new Event("change"));}
+      } catch(err){report(err);} };
+    }
+    const controls = form.elements;
+    controls.screenName.required = !defaultsOnly; controls.screenName.maxLength = 60;
+    const report = err => { $("#manage-message").textContent = err.message; };
+    const wakeEstimate = () => { $("#wake-estimate").textContent = `${1440/Number(controls.minutes.value)} scheduled wake-ups per day before night mode. Battery life has not been measured on this screen.`; };
+    wakeEstimate(); controls.minutes.onchange = wakeEstimate;
+    async function renderTarget(g) {
+      const action = controls[g].value, saved = cfg.button[g], box = $(`[data-target="${g}"]`,body);
+      box.replaceChildren();
+      let values, key;
+      if (action === "show_item") { values = state.designs.map(d=>[d.id,d.name]); key = "item_id"; }
+      if (action === "switch_playlist") { values = state.playlists.map(p=>[p.id,p.name]); key = "playlist_id"; }
+      if (action === "run_script") { values = (await loadEntities("script")).map(e=>[e.entity_id,e.name]); key = "entity_id"; }
+      if (key && controls[g].value === action) {
+        box.innerHTML = field("Target",screenSelect(g+"Target",values,saved[key]));
+        controls[g+"Target"].dataset.key = key; controls[g+"Target"].required = true;
+      }
+    }
+    for (const g of Object.keys(gestureLabels)) {
+      controls[g].onchange = () => renderTarget(g).catch(report);
+      renderTarget(g).catch(report);
+      $(`[data-try="${g}"]`,body).onclick = () => pressScreen(device.id,g).catch(report);
+    }
+    $("#manage-refresh").onclick = async () => { try { await api(endpoint+"/refresh",{method:"POST"}); await refresh("devices"); dialog.close(); openManage(state.devices.find(d=>d.id===device.id)); } catch(err){report(err);} };
+    $("#manage-remove").onclick = () => {
+      const remove = $("#remove-screen-dialog"); $("#remove-title").textContent = "Remove "+device.name+"?";
+      $("#remove-choice").value = "keep"; remove.showModal();
+      $("#confirm-remove").onclick = async () => { try {
+        await api(endpoint+"?clear="+($("#remove-choice").value==="clear"),{method:"DELETE"});
+        state.sel.delete(device.id); if (!state.sel.size) state.preview=null;
+        if (state.demo?.deviceId === device.id) stopDemo(false);
+        remove.close(); dialog.close(); await refresh("devices","playlists","rules");
+      } catch(err){remove.close();report(err);} };
+    };
+    form.onsubmit = async e => {
+      e.preventDefault();
+      try {
+        for (const g of Object.keys(gestureLabels)) {
+          const target = controls[g+"Target"];
+          cfg.button[g] = {action:controls[g].value};
+          if (target) cfg.button[g][target.dataset.key] = target.value;
+        }
+        cfg.checkin_minutes = Number(controls.minutes.value); cfg.connection = controls.connection.value;
+        cfg.led = controls.led.value;
+        for (const k of ["wake_on_motion","rotate_180"]) cfg[k]=controls[k].checked;
+        for (const k of ["quiet","night"]) {
+          const from=controls[k+"From"].value || null, to=controls[k+"To"].value || null;
+          cfg[k]=k==="night" && !from && !to ? null : {from,to};
+        }
+        if(defaultsOnly){
+          await api("settings/new-screens",json("PUT",{button:cfg.button,checkin_minutes:cfg.checkin_minutes,connection:cfg.connection}));
+          dialog.close();toast("Defaults saved for new screens.");return;
+        }
+        const updated=await api(endpoint+"/settings",json("PUT",cfg)); cfg.version=updated.settings.version;
+        await api(endpoint,json("PATCH",{name:controls.screenName.value,area_id:controls.area?.value || null}));
+        if (controls.content.value!==contentKey(device.assignment)) await api("devices/assign",json("POST",{device_ids:[device.id],assignment:assignmentFor(controls.content.value)}));
+        await refresh("devices","playlists"); dialog.close(); toast("Screen saved.");
+      } catch(err){report(err);}
+    };
+    dialog.showModal();
+  }
+  let addStep = 0;
+  function showAddStep(step) {
+    addStep=step;
+    $$("[data-add-step]").forEach(section=>{section.hidden=Number(section.dataset.addStep)!==step;});
+    $("#screen-step").textContent=`Step ${step+1} of 4`;
+    $("#screen-back").hidden=step===0;
+    $("#screen-next").textContent=step===3?"Add screen":"Next";
+    if(step===2) $("#screen-name").focus();
+    if(step===3) updateFirstPreview();
+  }
+  function updateFirstPreview() {
+    const assignment=assignmentFor($("#first-content").value);
+    const id=assignment?.item_id || playlistById(assignment?.playlist_id)?.design_ids[0];
+    const preview=$("#first-preview"); preview.hidden=!id;
+    if(id) preview.src=`api/designs/${enc(id)}/preview`;
+    preview.style.borderColor=HOUSINGS[$('#screen-colors input:checked').value].h;
+  }
+  $("#first-content").onchange=updateFirstPreview;
+  $("#screen-back").onclick=()=>showAddStep(addStep-1);
   function openScreenDialog() {
-    $("#screen-name").value = ""; $("#screen-status").textContent = "";
+    let n=1; while(state.devices.some(d=>d.name==="PicPak "+n)) n++;
+    $("#screen-name").value = "PicPak "+n;
+    const choices=contentChoices(), examples=state.playlists.find(p=>p.name==="Examples");
+    $("#first-content").innerHTML=options(choices, examples?"playlist:"+examples.id:choices[0][0]); $("#screen-status").textContent = "";
     const box = $("#screen-colors"); box.replaceChildren();
     Object.entries(HOUSINGS).forEach(([id, hs], i) => { const l = document.createElement("label"); l.className = "tg"; l.style.setProperty("--h", hs.h); l.innerHTML = `<input type="radio" name="case" value="${id}"${i === 0 ? " checked" : ""}><i></i>${hs.name}`; box.append(l); });
-    $("#screen-dialog").showModal(); $("#screen-name").focus();
+    showAddStep(0); $("#screen-dialog").showModal();
   }
   $$(".close-screen").forEach(el => el.addEventListener("click", () => $("#screen-dialog").close()));
   $("#screen-form").addEventListener("submit", async e => {
     e.preventDefault();
-    try { await api("devices", json("POST", { name: $("#screen-name").value.trim(), case_color: $('#screen-colors input:checked').value })); await refresh("devices"); $("#screen-dialog").close(); toast("Screen added."); }
+    if(addStep<3){showAddStep(addStep+1);return;}
+    if($("#screen-next").disabled) return;
+    $("#screen-next").disabled=true;
+    try {
+      const device=await api("devices",json("POST",{name:$("#screen-name").value.trim(),case_color:$('#screen-colors input:checked').value,
+        assignment:assignmentFor($("#first-content").value)}));
+      state.sel=new Set([device.id]); state.preview=null;
+      await refresh("devices","playlists"); $("#screen-dialog").close();
+      $(`[data-screen-id="${CSS.escape(device.id)}"]`)?.scrollIntoView({block:"nearest",inline:"nearest"});
+      toast("Screen added.");
+    }
     catch (error) { $("#screen-status").textContent = error.message; }
+    finally { $("#screen-next").disabled=false; }
   });
+  $("#new-screen-defaults").onclick=async()=>{
+    try {
+      const defaults=await api("settings/new-screens");
+      openManage({name:"New screen",settings:{...defaults,led:"on_press",night:null,quiet:{from:null,to:null}}},true);
+    } catch(err){toast(err.message);}
+  };
   $("#theme-toggle").addEventListener("click", () => { const dark = document.documentElement.dataset.theme !== "dark"; document.documentElement.dataset.theme = dark ? "dark" : "light"; localStorage.setItem("picpak-theme", dark ? "dark" : "light"); });
   document.documentElement.dataset.theme = localStorage.getItem("picpak-theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
   $("#settings-toggle").addEventListener("click", () => $("#settings-dialog").showModal()); $$(".close-settings").forEach(el => el.addEventListener("click", () => $("#settings-dialog").close()));

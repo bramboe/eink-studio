@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import json
 import uuid
-from datetime import datetime, timezone
+import re
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -40,34 +41,96 @@ def _device_file(settings: Settings) -> Path:
     return settings.data_dir / "devices.json"
 
 
+def initial_settings(settings: Settings) -> dict:
+    return {"version": 1, "checkin_minutes": 30, "connection": "ble", "night": None,
+            "quiet": {"from": None, "to": None}, "wake_on_motion": False,
+            "led": "on_press", "rotate_180": False,
+            "button": {"single": {"action": "next_item"}, "double": {"action": "show_status"},
+                       "long": {"action": "send_to_ha" if settings.is_ha_app else "none"}}}
+
+
+def default_preferences(settings: Settings) -> dict:
+    defaults = initial_settings(settings)
+    return _read(settings.data_dir / "new-screens.json",
+                 {k: defaults[k] for k in ("button", "checkin_minutes", "connection")})
+
+
+def update_device(settings: Settings, device_id: str, values: dict) -> dict:
+    inventory = _load_inventory(settings)
+    item = next((row for row in inventory if row["id"] == device_id), None)
+    if item is None:
+        raise HTTPException(404, "Screen not found")
+    item.update(values)
+    _write(_device_file(settings), inventory)
+    return item
+
+
+def reorder_devices(settings: Settings, ids: list) -> None:
+    inventory = _load_inventory(settings)
+    if (any(not isinstance(key, str) for key in ids) or len(ids) != len(inventory)
+            or set(ids) != {item["id"] for item in inventory}):
+        raise HTTPException(422, "Include every screen exactly once")
+    for item in inventory:
+        item["order"] = ids.index(item["id"])
+    _write(_device_file(settings), inventory)
+
+
+def remove_device(settings: Settings, device_id: str) -> None:
+    inventory = _load_inventory(settings)
+    _write(_device_file(settings), [item for item in inventory if item["id"] != device_id])
+
+
+def update_settings(settings: Settings, device_id: str, values: dict) -> dict:
+    device = get_device(settings, device_id)
+    current = device["settings"]
+    if values.get("version") != current["version"]:
+        raise HTTPException(409, "Screen settings changed. Reopen this screen and try again.")
+    if (set(values) != set(current)
+            or type(values["checkin_minutes"]) is not int or values["checkin_minutes"] not in (5, 15, 30, 60, 180)
+            or values["connection"] not in ("ble", "ble_wifi") or values["led"] not in ("on_press", "off")
+            or any(type(values[key]) is not bool for key in ("wake_on_motion", "rotate_180"))):
+        raise HTTPException(422, "Invalid screen settings")
+    for key in ("quiet", "night"):
+        window = values[key]
+        if key == "night" and window is None:
+            continue
+        if key == "quiet" and window == {"from": None, "to": None}:
+            continue
+        if (not isinstance(window, dict) or set(window) != {"from", "to"}
+                or any(not isinstance(t, str) or not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", t)
+                       for t in window.values()) or window["from"] == window["to"]):
+            raise HTTPException(422, "Choose a start and end time")
+    if values == current:
+        return device
+    values = {**values, "version": current["version"] + 1}
+    now = datetime.now(timezone.utc)
+    due = device.get("next_checkin") or (now + timedelta(minutes=current["checkin_minutes"])).isoformat()
+    return update_device(settings, device_id, {"settings": values, "applied_settings": device.get("applied_settings", current), "next_checkin": due,
+                         "pending": [{"kind": "settings", "since": now.isoformat()}]})
+
+
+def checkin(settings: Settings, device_id: str) -> dict:
+    device = get_device(settings, device_id)
+    return update_device(settings, device_id, {"applied_settings_version": device["settings"]["version"],
+                         "applied_settings": device["settings"], "pending": [], "next_checkin": None,
+                         "last_seen": datetime.now(timezone.utc).isoformat()})
+
+
 def _load_inventory(settings: Settings) -> list[dict]:
     path = _device_file(settings)
     devices = _read(path, None)
-    if not isinstance(devices, list) or not devices:
-        devices = [{
-            "id": device_id, "name": name, "case_color": color, "order": order,
-            "kind": "simulator", "assignment": None,
-        } for device_id, name, color, order in _SEED]
-        legacy = _read(settings.data_dir / "simulator" / "state.json", None)
-        if isinstance(legacy, dict):
-            devices[0]["legacy_state"] = legacy
+    if devices is None and not path.exists():
+        devices = [{"id": key, "name": name, "case_color": colour, "order": order,
+                    "kind": "simulator", "assignment": None}
+                   for key, name, colour, order in _SEED]
         _write(path, devices)
-    else:
-        present = {item.get("id") for item in devices if isinstance(item, dict)}
-        changed = False
-        for device_id, name, color, order in _SEED:
-            if device_id not in present:
-                devices.append({"id": device_id, "name": name, "case_color": color, "order": order,
-                                "kind": "simulator", "assignment": None})
-                changed = True
-        for item in devices:
-            if isinstance(item, dict):
-                item.setdefault("kind", "simulator")
-                item.setdefault("assignment", None)
-                item.setdefault("case_color", "black")
-                item.setdefault("order", 0)
-        if changed:
-            _write(path, devices)
+    if not isinstance(devices, list):
+        raise HTTPException(500, "Could not read the screen inventory")
+    for item in devices:
+        item.setdefault("settings", initial_settings(settings))
+        item.setdefault("applied_settings_version", item["settings"]["version"])
+        item.setdefault("firmware", {"mode": "simulator", "version": None})
+        item.setdefault("area_id", None)
     return devices
 
 
@@ -85,12 +148,22 @@ def _state_dir(settings: Settings, device_id: str) -> Path:
 def list_devices(settings: Settings) -> list[dict]:
     result = []
     for device in sorted(_load_inventory(settings), key=lambda item: int(item.get("order", 0))):
+        due = device.get("next_checkin")
+        night = (device.get("applied_settings") or device["settings"])["night"]
+        local_time = datetime.now().strftime("%H:%M")
+        sleeping = False
+        if night:
+            start, end = night["from"], night["to"]
+            sleeping = start <= local_time < end if start < end else local_time >= start or local_time < end
+        if due and not sleeping and datetime.fromisoformat(due) <= datetime.now(timezone.utc):
+            device = checkin(settings, device["id"])
         folder = _state_dir(settings, device["id"])
         state = _read(folder / "state.json", None)
         if state is None and device["id"] == "simulator":
             state = device.get("legacy_state") or _read(settings.data_dir / "simulator" / "state.json", None)
         state = state if isinstance(state, dict) else {}
         result.append({
+            **device,
             "id": device["id"], "name": device["name"], "case_color": device["case_color"],
             "order": device["order"], "kind": device.get("kind", "simulator"),
             "assignment": device.get("assignment"), "available": True,
@@ -99,8 +172,8 @@ def list_devices(settings: Settings) -> list[dict]:
             "current_design": state.get("current_design"),
             "shown_item": state.get("shown_item"),
             "updated_at": state.get("updated_at"), "battery_percent": None,
-            "charging": None, "last_seen": state.get("updated_at"),
-            "expected_checkin_seconds": None, "pending": [],
+            "charging": None, "last_seen": device.get("last_seen") or state.get("updated_at"),
+            "expected_checkin_seconds": device["settings"]["checkin_minutes"] * 60, "pending": device.get("pending", []),
         })
     return result
 
@@ -147,6 +220,8 @@ def create_simulated_device(settings: Settings, name: str, case_color: str) -> d
         "case_color": case_color, "order": max((int(device.get("order", 0)) for device in inventory), default=-1) + 1,
         "kind": "simulator", "assignment": None,
     }
+    item.update(settings={**initial_settings(settings), **default_preferences(settings)}, firmware={"mode": "simulator", "version": None},
+                applied_settings_version=1, area_id=None)
     inventory.append(item)
     _write(_device_file(settings), inventory)
     return item

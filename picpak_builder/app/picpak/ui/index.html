@@ -193,19 +193,30 @@
     </form>
   </dialog>
 
-  <dialog id="screen-dialog" class="small-dialog" aria-labelledby="screen-title">
-    <form id="screen-form" class="small-sheet">
-      <h2 id="screen-title">Add screen</h2>
-      <label class="fld"><span class="lbl">Name</span><input class="in" id="screen-name" required maxlength="40" placeholder="For example, Hallway"></label>
-      <div class="group"><span class="lbl">Case colour</span><div class="toggles" id="screen-colors"></div></div>
-      <p class="hint">Adds a simulated screen. Real PicPak frames are discovered over Bluetooth later.</p>
-      <div class="form-actions"><span id="screen-status" class="muted grow" role="status"></span><button class="btn text close-screen" type="button">Cancel</button><button class="btn pri" type="submit">Add</button></div>
+  <dialog id="screen-dialog" class="sheet-dialog" aria-labelledby="screen-title">
+    <form id="screen-form" class="sheet">
+      <header class="sheet-head"><div class="grow"><p class="eyebrow" id="screen-step"></p><h2 id="screen-title">Add screen</h2></div><button type="button" class="hbtn close-screen" aria-label="Close">×</button></header>
+      <div class="sheet-body">
+        <section data-add-step="0"><h3>Simulated screen</h3><p class="hint">Try a screen and its round button without a frame.</p></section>
+        <section data-add-step="1"><h3>Choose a case colour</h3><div class="toggles" id="screen-colors"></div></section>
+        <section data-add-step="2"><label class="fld"><span class="lbl">Screen name</span><input class="in" id="screen-name" required maxlength="60"></label></section>
+        <section data-add-step="3"><label class="fld"><span class="lbl">First content</span><select class="in" id="first-content"></select></label>
+        <img id="first-preview" alt="First item on this screen" style="width:100%;margin-top:16px;border:8px solid;border-radius:12px"></section>
+      </div>
+      <footer class="sheet-foot"><span id="screen-status" class="muted grow" role="status"></span><button class="btn text" type="button" id="screen-back">Back</button><button class="btn pri" id="screen-next" type="submit">Next</button></footer>
     </form>
   </dialog>
-
+  <dialog id="manage-dialog" class="sheet-dialog" aria-labelledby="manage-title">
+    <form class="sheet" id="manage-form"><header class="sheet-head"><h2 id="manage-title" class="grow">Manage screen</h2><button type="button" class="hbtn" aria-label="Close" onclick="this.closest('dialog').close()">×</button></header>
+    <div class="sheet-body"></div><footer class="sheet-foot"><span class="grow muted" role="status" id="manage-message"></span><button type="button" class="btn text" onclick="this.closest('dialog').close()">Cancel</button><button class="btn pri">Save</button></footer></form>
+  </dialog>
+  <dialog id="remove-screen-dialog" class="small-dialog" aria-labelledby="remove-title"><div class="small-sheet"><h2 id="remove-title">Remove screen?</h2>
+    <label class="fld">What should the screen show afterwards?<select class="in" id="remove-choice"><option value="keep">Keep the last image</option><option value="clear">Clear the screen</option></select></label>
+    <div class="form-actions"><button class="btn text" onclick="this.closest('dialog').close()">Cancel</button><button class="btn pri" id="confirm-remove">Remove screen</button></div></div></dialog>
   <dialog id="settings-dialog" class="small-dialog">
     <div class="small-sheet">
       <h2>Settings</h2>
+      <button class="btn tint" type="button" id="new-screen-defaults">New screens</button>
       <p id="settings-content" class="hint"></p>
       <div class="group"><span class="lbl">Examples</span><p class="hint" id="examples-hint">Adds a few ready-made items to your library.</p>
         <div><button class="btn tint" type="button" id="add-examples">Add examples</button></div></div>

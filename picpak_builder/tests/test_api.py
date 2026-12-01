@@ -38,6 +38,47 @@ class BuilderApiTests(unittest.TestCase):
         self.client.__exit__(None, None, None)
         self.tempdir.cleanup()
 
+    def test_manage_screen_order_remove_and_empty_inventory(self):
+        ids = [row["id"] for row in self.client.get("/api/devices").json()]
+        result = self.client.put("/api/devices/order", json=ids[::-1])
+        self.assertEqual([row["id"] for row in result.json()], ids[::-1])
+        self.assertEqual(self.client.put("/api/devices/order", json=ids[:1]).status_code, 422)
+        self.assertEqual(self.client.patch("/api/devices/" + ids[0], json={"name": "Hall"}).json()["name"], "Hall")
+        for key in ids:
+            self.assertEqual(self.client.delete("/api/devices/" + key).status_code, 204)
+        self.assertEqual(self.client.get("/api/devices").json(), [])
+
+    def test_new_defaults_apply_only_to_new_screens(self):
+        path = "/api/settings/new-screens"
+        defaults = self.client.get(path).json()
+        defaults["button"]["single"] = {"action": "toggle_pause"}
+        self.assertEqual(self.client.put(path, json=defaults).status_code, 200)
+        screen = self.client.post("/api/devices", json={"name": "Hall"}).json()
+        self.assertEqual(screen["settings"]["button"]["single"]["action"], "toggle_pause")
+        self.assertEqual(self.client.get("/api/devices").json()[0]["settings"]["button"]["single"]["action"], "next_item")
+        defaults["button"]["setup"] = {"action": "none"}
+        self.assertEqual(self.client.put(path, json=defaults).status_code, 422)
+
+    def test_simulated_press_applies_pending_mapping_and_rejects_reserved_hold(self):
+        root = "/api/devices/simulator"
+        settings = self.client.get("/api/devices").json()[0]["settings"]
+        settings["button"]["single"] = {"action": "toggle_pause"}
+        updated = self.client.put(root + "/settings", json=settings).json()
+        self.assertEqual(updated["pending"][0]["kind"], "settings")
+        self.assertGreater(updated["settings"]["version"], updated["applied_settings_version"])
+        self.assertEqual(self.client.put(root + "/settings", json=settings).status_code, 409)
+        self.assertEqual(self.client.post(root + "/press", json={"press": "hold_10"}).status_code, 422)
+        result = self.client.post(root + "/press", json={"press": "single"}).json()
+        self.assertEqual(result["action"], "toggle_pause")
+        after = self.client.get("/api/devices").json()[0]
+        self.assertTrue(after["paused"])
+        self.assertEqual(after["pending"], [])
+        settings = after["settings"]
+        for invalid in ({"action":"run_script", "entity_id":"script.example"}, {"action":"unknown"},
+                        {"action":"show_item"}, {"action":"none", "item_id":"unexpected"}):
+            settings["button"]["long"] = invalid
+            self.assertEqual(self.client.put(root + "/settings", json=settings).status_code, 422)
+
     def test_templates_designs_and_simulator_round_trip(self):
         templates = self.client.get("/api/templates").json()
         self.assertEqual({item["id"] for item in templates}, {

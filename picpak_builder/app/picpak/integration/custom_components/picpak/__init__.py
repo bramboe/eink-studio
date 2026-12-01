@@ -17,7 +17,7 @@ from .coordinator import PicPakCoordinator
 from .ble import async_echo_test, async_protocol_test, async_read_characteristic, async_write_characteristic
 
 DOMAIN = "picpak"
-PLATFORMS = (Platform.SENSOR,)
+PLATFORMS = (Platform.SENSOR, Platform.EVENT)
 SERVICE_SHOW = "show"
 SERVICE_NOTIFY = "notify"
 _LOGGER = logging.getLogger(__name__)

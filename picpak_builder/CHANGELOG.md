@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.51
+
+- Add simulated screens with a name, case colour and initial content. Manage, reorder and remove screens from the Screens page.
+- Set default and per-screen actions for single, double and long presses. Try them from the management sheet or use the simulated round button. Settings take effect at the next simulated check-in.
+- The bundled Home Assistant integration exposes a Button event entity and emits picpak_button events. Physical discovery, stock frame identification and device firmware are scheduled separately.
+
 ## 0.0.50
 
 - Every screen has a Demo button. It plays the screen's own playlist (or else the first playlist) right there in the app, one item every few seconds with the e-ink refresh flash, so you see how it will look. After one round the screen shows its real content again; Stop ends it early. Nothing is sent to the screen.
