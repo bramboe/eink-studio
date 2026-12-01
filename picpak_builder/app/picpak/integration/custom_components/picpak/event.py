@@ -45,8 +45,12 @@ class ScreenButton(EventEntity):
 
     def __init__(self, screen_id, name):
         self._attr_unique_id = f"{screen_id}_button"
-        self._attr_device_info = {"identifiers": {(DOMAIN, screen_id)}, "name": name,
-                                  "manufacturer": "PicPak Builder", "model": "Software simulator"}
+        self._attr_device_info = {
+            "identifiers": {(DOMAIN, screen_id)},
+            "name": name,
+            "manufacturer": "PicPak Builder",
+            "model": "Software simulator",
+        }
 
     @callback
     def pressed(self, data):

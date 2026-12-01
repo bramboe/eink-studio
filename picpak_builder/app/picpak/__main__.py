@@ -13,7 +13,7 @@ from .main import create_app
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="picpak")
-    parser.add_argument("--host", default="0.0.0.0")
+    parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8099)
     args = parser.parse_args()
 

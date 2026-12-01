@@ -40,7 +40,8 @@ class PicPakApi:
         devices = await self.async_devices()
         targets = target_device_ids or [device["id"] for device in devices]
         return await self._request(
-            "POST", "/api/devices/assign",
+            "POST",
+            "/api/devices/assign",
             json={"device_ids": targets, "assignment": {"type": "item", "item_id": design_id}},
         )
 
@@ -55,11 +56,11 @@ class PicPakApi:
         except (aiohttp.ClientError, TimeoutError) as err:
             raise HomeAssistantError(f"PicPak Builder frame request failed: {err}") from err
 
-    async def async_notify(self, title: str, message: str, target_device_ids: list[str] | None = None) -> dict:
+    async def async_notify(
+        self, title: str, message: str, target_device_ids: list[str] | None = None
+    ) -> dict:
         """Render and display a notification through PicPak Builder."""
         payload = {"title": title, "message": message}
         if target_device_ids:
             payload["target_device_ids"] = target_device_ids
-        return await self._request(
-            "POST", "/api/notify", json=payload
-        )
+        return await self._request("POST", "/api/notify", json=payload)

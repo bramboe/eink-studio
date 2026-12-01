@@ -42,7 +42,11 @@ def validate_profile(payload: dict) -> dict[str, float]:
 
 def estimate(profile: dict, interval_minutes: int) -> dict[str, float | int]:
     """Estimate runtime assuming one full refresh per interval and constant sleep draw."""
-    if isinstance(interval_minutes, bool) or not isinstance(interval_minutes, int) or not 1 <= interval_minutes <= 10080:
+    if (
+        isinstance(interval_minutes, bool)
+        or not isinstance(interval_minutes, int)
+        or not 1 <= interval_minutes <= 10080
+    ):
         raise BatteryProfileError("Refresh interval must be between 1 minute and 7 days")
     profile = validate_profile(profile)
     usable_capacity = profile["capacity_mah"] * (1 - profile["reserve_percent"] / 100)

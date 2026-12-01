@@ -2,35 +2,20 @@
 
 from __future__ import annotations
 
-import json
 import re
 import uuid
 from datetime import datetime
-from pathlib import Path
 from typing import Any
 
 from fastapi import HTTPException
 
 from .config import Settings
+from .storage import _read_json as _read, write_json as _write, transaction
 
 _TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 _ID = re.compile(r"^[0-9a-f]{32}$")
 _ENTITY_ID = re.compile(r"^[a-z0-9_]+\.[a-z0-9_]+$")
 _DEVICE_ID = re.compile(r"^[a-z0-9-]{1,64}$")
-
-
-def _read(path: Path, fallback: Any) -> Any:
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return fallback
-
-
-def _write(path: Path, value: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_suffix(path.suffix + ".tmp")
-    temp.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
-    temp.replace(path)
 
 
 def _valid_time(value: Any, label: str, *, optional: bool = False) -> str | None:
@@ -49,7 +34,11 @@ def _known_design(settings: Settings, design_id: Any) -> bool:
 
 def _known_devices(settings: Settings, raw: Any, *, default: list[str] | None = None) -> list[str]:
     values = default if raw is None else raw
-    if not isinstance(values, list) or len(values) > 32 or any(not isinstance(value, str) or not _DEVICE_ID.fullmatch(value) for value in values):
+    if (
+        not isinstance(values, list)
+        or len(values) > 32
+        or any(not isinstance(value, str) or not _DEVICE_ID.fullmatch(value) for value in values)
+    ):
         raise HTTPException(422, "Choose valid target screens")
     inventory = _read(settings.data_dir / "devices.json", None)
     known = {item.get("id") for item in inventory} if isinstance(inventory, list) else {"simulator"}
@@ -68,6 +57,7 @@ def list_playlists(settings: Settings) -> list[dict]:
     return _read(settings.data_dir / "playlists.json", [])
 
 
+@transaction("playlists.json")
 def save_playlist(settings: Settings, payload: dict, playlist_id: str | None = None) -> dict:
     name = payload.get("name")
     ids = payload.get("design_ids", payload.get("item_ids"))
@@ -87,18 +77,32 @@ def save_playlist(settings: Settings, payload: dict, playlist_id: str | None = N
         raise HTTPException(422, "Interval must be between 60 seconds and 7 days")
 
     current = list_playlists(settings)
-    existing = next((entry for entry in current if entry.get("id") == playlist_id), None) if playlist_id else None
+    existing = (
+        next((entry for entry in current if entry.get("id") == playlist_id), None) if playlist_id else None
+    )
     if playlist_id and existing is None:
         raise HTTPException(404, "Playlist not found")
-    targets = _known_devices(settings, payload.get("target_device_ids"), default=existing.get("target_device_ids", []) if existing else [])
+    targets = _known_devices(
+        settings,
+        payload.get("target_device_ids"),
+        default=existing.get("target_device_ids", []) if existing else [],
+    )
     saved = {
         "id": playlist_id or uuid.uuid4().hex,
         "name": name.strip(),
         "design_ids": ids,
         "interval_seconds": interval,
         "target_device_ids": targets,
-        "quiet_start": _valid_time(payload.get("quiet_start", existing.get("quiet_start") if existing else None), "Quiet hours start", optional=True),
-        "quiet_end": _valid_time(payload.get("quiet_end", existing.get("quiet_end") if existing else None), "Quiet hours end", optional=True),
+        "quiet_start": _valid_time(
+            payload.get("quiet_start", existing.get("quiet_start") if existing else None),
+            "Quiet hours start",
+            optional=True,
+        ),
+        "quiet_end": _valid_time(
+            payload.get("quiet_end", existing.get("quiet_end") if existing else None),
+            "Quiet hours end",
+            optional=True,
+        ),
         "enabled": _enabled(payload.get("enabled", existing.get("enabled", True) if existing else True)),
         "position": int(existing.get("position", 0)) % len(ids) if existing else 0,
         "updated_at": datetime.now().astimezone().isoformat(),
@@ -111,6 +115,7 @@ def save_playlist(settings: Settings, payload: dict, playlist_id: str | None = N
     return saved
 
 
+@transaction("playlists.json")
 def delete_playlist(settings: Settings, playlist_id: str) -> None:
     current = list_playlists(settings)
     kept = [entry for entry in current if entry.get("id") != playlist_id]
@@ -133,6 +138,7 @@ def list_rules(settings: Settings) -> list[dict]:
     return _read(settings.data_dir / "rules.json", [])
 
 
+@transaction("rules.json")
 def save_rule(settings: Settings, payload: dict, rule_id: str | None = None) -> dict:
     name = payload.get("name")
     design_id = payload.get("design_id", payload.get("item_id"))
@@ -148,7 +154,12 @@ def save_rule(settings: Settings, payload: dict, rule_id: str | None = None) -> 
         trigger = {"type": "time", "at": at}
     else:
         entity_id, to_state = trigger.get("entity_id"), trigger.get("to_state")
-        if not isinstance(entity_id, str) or not _ENTITY_ID.fullmatch(entity_id) or not isinstance(to_state, str) or not to_state:
+        if (
+            not isinstance(entity_id, str)
+            or not _ENTITY_ID.fullmatch(entity_id)
+            or not isinstance(to_state, str)
+            or not to_state
+        ):
             raise HTTPException(422, "Enter a Home Assistant entity and target state")
         trigger = {"type": "state", "entity_id": entity_id, "to_state": to_state}
 
@@ -158,18 +169,41 @@ def save_rule(settings: Settings, payload: dict, rule_id: str | None = None) -> 
         raise HTTPException(404, "Rule not found")
     duration = payload.get("duration", existing.get("duration", 600) if existing else 600)
     if duration != "until_change":
-        if isinstance(duration, bool) or not isinstance(duration, int) or duration not in {60, 120, 600, 1800}:
-            raise HTTPException(422, "Choose a duration of 1, 2, 10, or 30 minutes, or until the state changes")
+        if (
+            isinstance(duration, bool)
+            or not isinstance(duration, int)
+            or duration not in {60, 120, 600, 1800}
+        ):
+            raise HTTPException(
+                422, "Choose a duration of 1, 2, 10, or 30 minutes, or until the state changes"
+            )
     elif trigger["type"] != "state":
-        raise HTTPException(422, "Until the state changes is only available for a Home Assistant state trigger")
-    targets = _known_devices(settings, payload.get("target_device_ids"), default=existing.get("target_device_ids", ["simulator"]) if existing else ["simulator"])
+        raise HTTPException(
+            422, "Until the state changes is only available for a Home Assistant state trigger"
+        )
+    targets = _known_devices(
+        settings,
+        payload.get("target_device_ids"),
+        default=existing.get("target_device_ids", ["simulator"]) if existing else ["simulator"],
+    )
     saved = {
         "id": rule_id or uuid.uuid4().hex,
-        "name": name.strip(), "design_id": design_id, "trigger": trigger,
-        "target_device_ids": targets, "duration": duration,
+        "name": name.strip(),
+        "design_id": design_id,
+        "trigger": trigger,
+        "target_device_ids": targets,
+        "duration": duration,
         "enabled": _enabled(payload.get("enabled", existing.get("enabled", True) if existing else True)),
-        "quiet_start": _valid_time(payload.get("quiet_start", existing.get("quiet_start") if existing else None), "Quiet hours start", optional=True),
-        "quiet_end": _valid_time(payload.get("quiet_end", existing.get("quiet_end") if existing else None), "Quiet hours end", optional=True),
+        "quiet_start": _valid_time(
+            payload.get("quiet_start", existing.get("quiet_start") if existing else None),
+            "Quiet hours start",
+            optional=True,
+        ),
+        "quiet_end": _valid_time(
+            payload.get("quiet_end", existing.get("quiet_end") if existing else None),
+            "Quiet hours end",
+            optional=True,
+        ),
         "updated_at": datetime.now().astimezone().isoformat(),
     }
     if existing:
@@ -180,6 +214,7 @@ def save_rule(settings: Settings, payload: dict, rule_id: str | None = None) -> 
     return saved
 
 
+@transaction("rules.json")
 def delete_rule(settings: Settings, rule_id: str) -> None:
     current = list_rules(settings)
     kept = [entry for entry in current if entry.get("id") != rule_id]

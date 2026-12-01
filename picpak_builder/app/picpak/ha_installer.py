@@ -78,7 +78,9 @@ def ensure_integration(settings: Settings) -> InstallResult:
 
     if target.exists() and any(target.iterdir()) and (current is None or current.get("domain") != DOMAIN):
         return InstallResult(
-            "refused", bundled, detail=f"{target} already exists and is not the PicPak integration; no files were changed"
+            "refused",
+            bundled,
+            detail=f"{target} already exists and is not the PicPak integration; no files were changed",
         )
 
     installed = current.get("version") if current else None

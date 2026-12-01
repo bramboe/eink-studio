@@ -1,0 +1,5 @@
+target-version = "py312"
+line-length = 110
+
+[lint.per-file-ignores]
+"picpak_builder/tests/test_*.py" = ["E402"]

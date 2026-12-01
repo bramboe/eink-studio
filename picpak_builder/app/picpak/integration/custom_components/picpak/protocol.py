@@ -30,6 +30,7 @@ def _u16(value: int) -> bytes:
 
 # ---------- builders [ref] ----------
 
+
 def image_packets(image_id: int, data: bytes, chunk: int = CHUNK) -> list[bytes]:
     """AA 01 | id(u16) | idx(u8) | is_last(u8) | len(u16) | chunk | FF."""
     if not 1 <= image_id <= 700:
@@ -41,7 +42,7 @@ def image_packets(image_id: int, data: bytes, chunk: int = CHUNK) -> list[bytes]
         raise ValueError("too many packets for a u8 index")
     packets = []
     for idx in range(count):
-        part = data[idx * chunk:(idx + 1) * chunk]
+        part = data[idx * chunk : (idx + 1) * chunk]
         last = 1 if idx == count - 1 else 0
         packets.append(_frame(0x01, _u16(image_id) + bytes([idx, last]) + _u16(len(part)) + part))
     return packets
@@ -65,6 +66,7 @@ def display_packet(image_id: int) -> bytes:
 
 
 # The parser requires len >= 4, so requests without arguments carry one 00 byte.
+
 
 def get_all_packet() -> bytes:
     return _frame(0x34, b"\x00")
@@ -96,11 +98,12 @@ def ota_data_packets(data: bytes, chunk: int = CHUNK) -> list[bytes]:
     return [
         _frame(0x11, _u16(i) + bytes([1 if i == count - 1 else 0, len(part)]) + part)
         for i in range(count)
-        for part in [data[i * chunk:(i + 1) * chunk]]
+        for part in [data[i * chunk : (i + 1) * chunk]]
     ]
 
 
 # ---------- parsers ----------
+
 
 def split_frame(frame: bytes) -> tuple[int, bytes]:
     """Validate AA … FF framing and return (type, payload)."""
@@ -125,7 +128,7 @@ def parse_image_chunk(frame: bytes) -> ImageChunk:
     length = int.from_bytes(p[4:6], "little")
     if len(p) != 6 + length:
         raise ValueError("image chunk length mismatch")
-    return ImageChunk(int.from_bytes(p[0:2], "little"), p[2], bool(p[3]), p[6:6 + length])
+    return ImageChunk(int.from_bytes(p[0:2], "little"), p[2], bool(p[3]), p[6 : 6 + length])
 
 
 def parse_status(frame: bytes, expected_type: int) -> tuple[int, int]:
@@ -160,7 +163,7 @@ def parse_device_version(frame: bytes) -> dict:
     pos = 3
     for key in ("hw_version", "sw_version", "serial"):
         length = p[pos]
-        out[key] = p[pos + 1:pos + 1 + length].decode(errors="replace")
+        out[key] = p[pos + 1 : pos + 1 + length].decode(errors="replace")
         pos += 1 + length
     return out
 

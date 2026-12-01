@@ -18,19 +18,34 @@ from picpak.main import create_app  # noqa: E402
 
 
 def _settings(folder: str, token: str | None) -> Settings:
-    return Settings(data_dir=Path(folder), log_level="error", install_integration=False, supervisor_token=token, ha_config_dir=None)
+    return Settings(
+        data_dir=Path(folder),
+        log_level="error",
+        install_integration=False,
+        supervisor_token=token,
+        ha_config_dir=None,
+    )
 
 
 class StandaloneExampleTests(unittest.TestCase):
     def test_empty_library_gets_generic_examples_once(self):
-        with tempfile.TemporaryDirectory() as folder, TestClient(create_app(_settings(folder, None))) as client:
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            TestClient(create_app(_settings(folder, None))) as client,
+        ):
             items = client.get("/api/designs").json()
-            self.assertEqual({item["template"] for item in items}, {"text", "agenda", "reminders", "weekly_menu", "notification"})
+            self.assertEqual(
+                {item["template"] for item in items},
+                {"text", "agenda", "reminders", "weekly_menu", "notification"},
+            )
             playlists = client.get("/api/playlists").json()
             self.assertEqual([pl["name"] for pl in playlists], ["Examples"])
             self.assertEqual(len(playlists[0]["design_ids"]), 4)  # the notification stays out
             devices = client.get("/api/devices").json()
-            self.assertTrue(devices and all((d.get("assignment") or {}).get("playlist_id") == playlists[0]["id"] for d in devices))
+            self.assertTrue(
+                devices
+                and all((d.get("assignment") or {}).get("playlist_id") == playlists[0]["id"] for d in devices)
+            )
             self.assertTrue(all(d["current_item"] for d in devices))
             for item in items:
                 client.delete(f"/api/designs/{item['id']}")
@@ -42,7 +57,15 @@ class StandaloneExampleTests(unittest.TestCase):
 
 
 STATES = [
-    {"entity_id": "sensor.garden", "state": "6.37", "attributes": {"friendly_name": "Garden temperature", "unit_of_measurement": "°C", "device_class": "temperature"}},
+    {
+        "entity_id": "sensor.garden",
+        "state": "6.37",
+        "attributes": {
+            "friendly_name": "Garden temperature",
+            "unit_of_measurement": "°C",
+            "device_class": "temperature",
+        },
+    },
     {"entity_id": "calendar.family", "state": "off", "attributes": {"friendly_name": "Family"}},
     {"entity_id": "todo.shopping_list", "state": "2", "attributes": {"friendly_name": "Shopping"}},
 ]
@@ -62,15 +85,26 @@ class HomeAssistantExampleTests(unittest.TestCase):
     def test_examples_come_from_the_users_home_assistant(self):
         patches = [
             patch("picpak.main.ensure_integration"),
-            patch("picpak.main._ha_api_get", side_effect=_fake_get),
-            patch("picpak.main._ha_template", AsyncMock(return_value="sensor.garden\tGarden\n")),
-            patch("picpak.main._ha_api_post", AsyncMock(return_value={"service_response": {"todo.shopping_list": {
-                "items": [{"summary": "Milk", "status": "needs_action"}]}}})),
+            patch("picpak.ha_client._ha_api_get", side_effect=_fake_get),
+            patch("picpak.ha_client._ha_template", AsyncMock(return_value="sensor.garden\tGarden\n")),
+            patch(
+                "picpak.ha_client._ha_api_post",
+                AsyncMock(
+                    return_value={
+                        "service_response": {
+                            "todo.shopping_list": {"items": [{"summary": "Milk", "status": "needs_action"}]}
+                        }
+                    }
+                ),
+            ),
         ]
         for item in patches:
             item.start()
         try:
-            with tempfile.TemporaryDirectory() as folder, TestClient(create_app(_settings(folder, "test"))) as client:
+            with (
+                tempfile.TemporaryDirectory() as folder,
+                TestClient(create_app(_settings(folder, "test"))) as client,
+            ):
                 items = {item["template"]: item for item in client.get("/api/designs").json()}
                 self.assertEqual(items["text"]["name"], "Welcome to Paradise")
                 self.assertEqual(items["sensor"]["source_refresh"]["sensor_entity"], "sensor.garden")

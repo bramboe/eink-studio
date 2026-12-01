@@ -94,7 +94,7 @@ def quantize_flat(rgb: bytes, width: int = WIDTH, height: int = HEIGHT) -> bytea
     codes = bytearray(n)
     w0, w1, w2 = _LW
     for i in range(n):
-        red, green, blue = rgb[i * 3:i * 3 + 3]
+        red, green, blue = rgb[i * 3 : i * 3 + 3]
         best, best_distance = 0, float("inf")
         for code, (pr, pg, pb) in enumerate(PALETTE):
             dr, dg, db = red - pr, green - pg, blue - pb
@@ -155,7 +155,7 @@ def fit_image(img: Image.Image, mode: str = "cover") -> Image.Image:
 @dataclass
 class RenderResult:
     codes: bytearray  # Upright, one code per pixel.
-    frame: bytes      # 30,000 bytes ready for transmission.
+    frame: bytes  # 30,000 bytes ready for transmission.
 
     def preview_image(self) -> Image.Image:
         """Return a preview using the measured panel colours."""

@@ -6,8 +6,15 @@ import sys
 import unittest
 from pathlib import Path
 
-_PATH = (Path(__file__).resolve().parents[1] / "app" / "picpak" / "integration"
-         / "custom_components" / "picpak" / "protocol.py")
+_PATH = (
+    Path(__file__).resolve().parents[1]
+    / "app"
+    / "picpak"
+    / "integration"
+    / "custom_components"
+    / "picpak"
+    / "protocol.py"
+)
 _spec = importlib.util.spec_from_file_location("picpak_protocol", _PATH)
 proto = importlib.util.module_from_spec(_spec)
 sys.modules[_spec.name] = proto
@@ -61,14 +68,20 @@ class ControlFrames(unittest.TestCase):
         self.assertEqual(proto.device_version_packet(), bytes([0xAA, 0x08, 0x02, 0xFF]))
         self.assertEqual(proto.capability_packet(), bytes([0xAA, 0x09, 0x00, 0xFF]))
         # The stock parser rejects frames shorter than 4 bytes.
-        for frame in (proto.capability_packet(), proto.get_all_packet(), proto.get_display_state_packet(),
-                      proto.device_version_packet(), proto.read_request(1)):
+        for frame in (
+            proto.capability_packet(),
+            proto.get_all_packet(),
+            proto.get_display_state_packet(),
+            proto.device_version_packet(),
+            proto.read_request(1),
+        ):
             self.assertGreaterEqual(len(frame), 4)
 
     def test_capability_values_from_reference(self):
         frame = bytes([0xAA, 0x09, 3, 0xF4, 0x01, 0xBC, 0x02, 0x02, 0x02, 0, 0, 0, 0, 0xFF])
-        self.assertEqual(proto.parse_capability(frame),
-                         {"legacy": 3, "max_images": 500, "att": 700, "flags": 0x202})
+        self.assertEqual(
+            proto.parse_capability(frame), {"legacy": 3, "max_images": 500, "att": 700, "flags": 0x202}
+        )
 
     def test_status_and_error_frames(self):
         self.assertEqual(proto.parse_status(bytes([0xAA, 0x04, 7, 0, 0, 0xFF]), 0x04), (7, 0))
@@ -77,19 +90,35 @@ class ControlFrames(unittest.TestCase):
 
     def test_bitmap_and_display_state(self):
         bitmap = bytearray(88)
-        bitmap[0] = 0b101      # ids 1 and 3
-        bitmap[87] = 0b1000    # id 700
+        bitmap[0] = 0b101  # ids 1 and 3
+        bitmap[87] = 0b1000  # id 700
         frame = bytes([0xAA, 0x34]) + bitmap + b"\xff"
         self.assertEqual(proto.parse_bitmap(frame), [1, 3, 700])
-        self.assertEqual(proto.parse_display_state(bytes([0xAA, 0x38, 3, 0, 1, 1, 0xFF])),
-                         {"image_id": 3, "busy": True, "present": True})
+        self.assertEqual(
+            proto.parse_display_state(bytes([0xAA, 0x38, 3, 0, 1, 1, 0xFF])),
+            {"image_id": 3, "busy": True, "present": True},
+        )
 
     def test_device_version(self):
-        frame = bytes([0xAA, 0x08, 0x3C, 0x0F, 87, 2]) + b"HW" + bytes([3]) + b"0.5" + bytes([2]) + b"SN" + b"\xff"
-        self.assertEqual(proto.parse_device_version(frame), {
-            "battery_mv": 3900, "battery_percent": 87, "hw_version": "HW",
-            "sw_version": "0.5", "serial": "SN",
-        })
+        frame = (
+            bytes([0xAA, 0x08, 0x3C, 0x0F, 87, 2])
+            + b"HW"
+            + bytes([3])
+            + b"0.5"
+            + bytes([2])
+            + b"SN"
+            + b"\xff"
+        )
+        self.assertEqual(
+            proto.parse_device_version(frame),
+            {
+                "battery_mv": 3900,
+                "battery_percent": 87,
+                "hw_version": "HW",
+                "sw_version": "0.5",
+                "serial": "SN",
+            },
+        )
 
 
 class OtaFrames(unittest.TestCase):

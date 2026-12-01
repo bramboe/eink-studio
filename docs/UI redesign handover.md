@@ -1,5 +1,7 @@
 # PicPak Builder — UI Redesign Handover
 
+Current product choices are recorded in [Decisions](Decisions.md).
+
 30 November 2026 · for the developer or agent who builds this into the app
 
 This document hands over an approved UI/UX redesign. The design was iterated with the product owner in an interactive demo and is now settled. Your job is to build it into the real app (`picpak_builder/app/picpak/ui/`) on top of the existing FastAPI core, and to extend the backend where the demo shows behaviour the core does not support yet.

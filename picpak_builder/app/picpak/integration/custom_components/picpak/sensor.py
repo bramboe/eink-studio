@@ -38,14 +38,22 @@ async def async_setup_entry(
             del known[device_id]
         for device_id, screen in coordinator.data.items():
             name = screen["name"]
+            area = screen.get("area_id")
             if device_id not in known:
-                async_add_entities([PicPakSensor(coordinator, device_id, description)
-                                    for description in DESCRIPTIONS])
-            elif name != known[device_id]:
+                async_add_entities(
+                    [PicPakSensor(coordinator, device_id, description) for description in DESCRIPTIONS]
+                )
+            if known.get(device_id) != (name, area):
                 device = registry.async_get_device(identifiers={(DOMAIN, device_id)})
                 if device:
-                    registry.async_update_device(device.id, name=name)
-            known[device_id] = name
+                    registry.async_update_device(
+                        device.id,
+                        name=name,
+                        **({"area_id": area} if area or (device_id in known and known[device_id][1]) else {}),
+                    )
+                    known[device_id] = (name, area)
+                else:
+                    known[device_id] = (name, None)
 
     sync_screens()
     entry.async_on_unload(coordinator.async_add_listener(sync_screens))

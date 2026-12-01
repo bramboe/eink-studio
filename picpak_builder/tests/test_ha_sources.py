@@ -14,7 +14,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "picpak_builder" / "app"))
 
 from picpak.config import Settings  # noqa: E402
-from picpak.main import _sensor_display, create_app  # noqa: E402
+from picpak.ha_client import _sensor_display
+from picpak.main import create_app  # noqa: E402
 
 
 def _state(entity_id, state, name, unit=None, device_class=None):
@@ -61,15 +62,33 @@ class SensorDisplayTests(unittest.TestCase):
 class HaSourceApiTests(unittest.TestCase):
     def setUp(self):
         self.tempdir = tempfile.TemporaryDirectory()
-        settings = Settings(data_dir=Path(self.tempdir.name), log_level="error", install_integration=False,
-                            supervisor_token="test", ha_config_dir=None)
+        settings = Settings(
+            data_dir=Path(self.tempdir.name),
+            log_level="error",
+            install_integration=False,
+            supervisor_token="test",
+            ha_config_dir=None,
+        )
         self.client = TestClient(create_app(settings))
         self.patches = [
             patch("picpak.main.ensure_integration"),
-            patch("picpak.main._ha_api_get", side_effect=_fake_get),
-            patch("picpak.main._ha_template", AsyncMock(return_value="sensor.outside\tGarden\n")),
-            patch("picpak.main._ha_api_post", AsyncMock(return_value={"service_response": {"todo.shopping_list": {
-                "items": [{"summary": "Milk", "status": "needs_action"}, {"summary": "Old", "status": "completed"}]}}})),
+            patch("picpak.ha_client._ha_api_get", side_effect=_fake_get),
+            patch("picpak.ha_client._ha_template", AsyncMock(return_value="sensor.outside\tGarden\n")),
+            patch(
+                "picpak.ha_client._ha_api_post",
+                AsyncMock(
+                    return_value={
+                        "service_response": {
+                            "todo.shopping_list": {
+                                "items": [
+                                    {"summary": "Milk", "status": "needs_action"},
+                                    {"summary": "Old", "status": "completed"},
+                                ]
+                            }
+                        }
+                    }
+                ),
+            ),
         ]
         for item in self.patches:
             item.start()
@@ -91,24 +110,38 @@ class HaSourceApiTests(unittest.TestCase):
         self.assertNotIn("todo.shopping_list", [item["entity_id"] for item in sensors])
 
     def test_fill_sensor_sets_title_value_and_area(self):
-        values = self.client.post("/api/home-assistant/fill", json={
-            "template_id": "sensor", "values": {"friendly_name": "Temperature", "alert": "auto"},
-            "refresh": {"sensor_entity": "sensor.outside"}}).json()
-        self.assertEqual((values["friendly_name"], values["value"], values["unit"], values["subline"]),
-                         ("Outside", "6.4", "°C", "Garden"))
+        values = self.client.post(
+            "/api/home-assistant/fill",
+            json={
+                "template_id": "sensor",
+                "values": {"friendly_name": "Temperature", "alert": "auto"},
+                "refresh": {"sensor_entity": "sensor.outside"},
+            },
+        ).json()
+        self.assertEqual(
+            (values["friendly_name"], values["value"], values["unit"], values["subline"]),
+            ("Outside", "6.4", "°C", "Garden"),
+        )
 
     def test_fill_binary_sensor_marks_alert(self):
-        values = self.client.post("/api/home-assistant/fill", json={
-            "template_id": "sensor", "values": {}, "refresh": {"sensor_entity": "binary_sensor.leak"}}).json()
+        values = self.client.post(
+            "/api/home-assistant/fill",
+            json={"template_id": "sensor", "values": {}, "refresh": {"sensor_entity": "binary_sensor.leak"}},
+        ).json()
         self.assertEqual((values["value"], values["alert_active"]), ("Wet", "true"))
 
     def test_fill_reminders_skips_completed_items(self):
-        values = self.client.post("/api/home-assistant/fill", json={
-            "template_id": "reminders", "values": {}, "refresh": {"todo_entity": "todo.shopping_list"}}).json()
+        values = self.client.post(
+            "/api/home-assistant/fill",
+            json={"template_id": "reminders", "values": {}, "refresh": {"todo_entity": "todo.shopping_list"}},
+        ).json()
         self.assertEqual((values["list"], values["items"]), ("Shopping", "Milk"))
 
     def test_auto_alert_preview_renders(self):
-        response = self.client.post("/api/templates/sensor/preview", data={"values": '{"value": "Wet", "alert": "auto", "alert_active": "true"}'})
+        response = self.client.post(
+            "/api/templates/sensor/preview",
+            data={"values": '{"value": "Wet", "alert": "auto", "alert_active": "true"}'},
+        )
         self.assertEqual(response.status_code, 200)
 
 
@@ -118,33 +151,48 @@ if __name__ == "__main__":
 
 class ShortTitleAndFitTests(unittest.TestCase):
     def test_short_title_drops_brand_and_room(self):
-        from picpak.main import _short_sensor_name
-        self.assertEqual(_short_sensor_name("Aqara - Temperature - Attic - Bedroom Temperature", "Attic Bedroom", "temperature"), "Temperature")
-        self.assertEqual(_short_sensor_name("IKEA - Climate - 1st Floor - Louise's Room Temperature", "Hugo & Louise Room", "temperature"), "Temperature")
+        from picpak.ha_client import _short_sensor_name
+
+        self.assertEqual(
+            _short_sensor_name(
+                "Aqara - Temperature - Attic - Bedroom Temperature", "Attic Bedroom", "temperature"
+            ),
+            "Temperature",
+        )
+        self.assertEqual(
+            _short_sensor_name(
+                "IKEA - Climate - 1st Floor - Louise's Room Temperature", "Hugo & Louise Room", "temperature"
+            ),
+            "Temperature",
+        )
         self.assertEqual(_short_sensor_name("Kitchen", "Kitchen", "humidity"), "Humidity")
         self.assertEqual(_short_sensor_name("Voordeur", "Hal", "door"), "Voordeur")
 
     def test_fit_keeps_long_text_inside_its_box(self):
         from PIL import Image, ImageDraw
         from picpak.render.templates import _fit
+
         draw = ImageDraw.Draw(Image.new("RGB", (400, 300), (255, 255, 255)))
         bottom = _fit(draw, "word " * 200, (20, 20, 380, 80), size=24, min_size=14, max_lines=2)
         self.assertLessEqual(bottom, 80 + 14)
         image = Image.new("RGB", (400, 300), (255, 255, 255))
         _fit(ImageDraw.Draw(image), "x" * 300, (20, 20, 120, 50), size=24, min_size=14)
         from PIL import ImageOps
+
         self.assertIsNone(ImageOps.invert(image.crop((121, 0, 400, 300))).getbbox())
 
 
 class ColourChoiceTests(unittest.TestCase):
     def test_any_panel_colour_pair_is_allowed(self):
         from picpak.render.templates import create_template
+
         image = create_template("text", {"text": "Hi", "colour_scheme": "yellow-yellow"})
         self.assertEqual(image.getpixel((5, 5)), (255, 255, 0))
         self.assertEqual(set(image.getdata()), {(255, 255, 0)})
 
     def test_header_text_is_readable_by_default(self):
         from picpak.render.templates import _text_on
+
         self.assertEqual(_text_on((255, 255, 0)), (0, 0, 0))
         self.assertEqual(_text_on((255, 0, 0)), (255, 255, 255))
         self.assertEqual(_text_on((255, 255, 0), "yellow"), (255, 255, 0))
@@ -153,11 +201,19 @@ class ColourChoiceTests(unittest.TestCase):
 class CacheBustingTests(unittest.TestCase):
     def test_index_links_versioned_assets_and_is_not_cached(self):
         from picpak import __version__
+
         with tempfile.TemporaryDirectory() as folder:
-            settings = Settings(data_dir=Path(folder), log_level="error", install_integration=False,
-                                supervisor_token=None, ha_config_dir=None)
+            settings = Settings(
+                data_dir=Path(folder),
+                log_level="error",
+                install_integration=False,
+                supervisor_token=None,
+                ha_config_dir=None,
+            )
             with TestClient(create_app(settings)) as client:
                 page = client.get("/")
                 self.assertIn(f"ui/app.js?v={__version__}", page.text)
                 self.assertEqual(page.headers["cache-control"], "no-cache")
-                self.assertEqual(client.get(f"/ui/app.js?v={__version__}").headers["cache-control"], "no-cache")
+                self.assertEqual(
+                    client.get(f"/ui/app.js?v={__version__}").headers["cache-control"], "no-cache"
+                )

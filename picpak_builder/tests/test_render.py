@@ -17,7 +17,16 @@ sys.path.insert(0, str(ROOT / "picpak_builder" / "app"))
 from PIL import Image  # noqa: E402
 
 from picpak.render import (  # noqa: E402
-    FRAME_BYTES, HEIGHT, WIDTH, pack, quantize_dither, quantize_flat, render_flat, render_image, render_rgb, unpack,
+    FRAME_BYTES,
+    HEIGHT,
+    WIDTH,
+    pack,
+    quantize_dither,
+    quantize_flat,
+    render_flat,
+    render_image,
+    render_rgb,
+    unpack,
 )
 
 REF_JS = ROOT / "tools" / "reference_topicpak.js"
@@ -61,11 +70,11 @@ class RenderTests(unittest.TestCase):
     def test_frame_size_and_solid_colours(self):
         self.assertEqual(FRAME_BYTES, 30000)
         self.assertEqual(render_rgb(CASES["white"]).frame, bytes([0x55]) * 30000)  # code 1
-        self.assertEqual(render_rgb(CASES["black"]).frame, bytes(30000))           # code 0
+        self.assertEqual(render_rgb(CASES["black"]).frame, bytes(30000))  # code 0
         yellow = bytes([255, 255, 0]) * (WIDTH * HEIGHT)
-        self.assertEqual(render_rgb(yellow).frame, bytes([0xAA]) * 30000)          # code 2
+        self.assertEqual(render_rgb(yellow).frame, bytes([0xAA]) * 30000)  # code 2
         red = bytes([255, 0, 0]) * (WIDTH * HEIGHT)
-        self.assertEqual(render_rgb(red).frame, bytes([0xFF]) * 30000)             # code 3
+        self.assertEqual(render_rgb(red).frame, bytes([0xFF]) * 30000)  # code 3
 
     def test_blue_is_black(self):
         blue = bytes([0, 0, 255]) * (WIDTH * HEIGHT)
@@ -84,7 +93,12 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(unpack(frame), codes)
         # First byte maps to the bottom-left group; MSB is the leftmost pixel.
         last_row = (HEIGHT - 1) * WIDTH
-        expect = (codes[last_row] << 6) | (codes[last_row + 1] << 4) | (codes[last_row + 2] << 2) | codes[last_row + 3]
+        expect = (
+            (codes[last_row] << 6)
+            | (codes[last_row + 1] << 4)
+            | (codes[last_row + 2] << 2)
+            | codes[last_row + 3]
+        )
         self.assertEqual(frame[0], expect)
 
     def test_render_image_any_size(self):

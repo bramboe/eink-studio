@@ -22,7 +22,7 @@ def _mk(fn):
     for y in range(H):
         for x in range(W):
             i = (y * W + x) * 3
-            out[i:i + 3] = bytes(fn(x, y))
+            out[i : i + 3] = bytes(fn(x, y))
     return bytes(out)
 
 
@@ -38,8 +38,16 @@ def make_inputs():
         return (state[0] >> 8) & 255
 
     charts["lcg_noise"] = _mk(lambda x, y: (rnd(), rnd(), rnd()))
-    pal = [(0, 0, 0), (255, 255, 255), (255, 255, 0), (255, 0, 0),
-           (0, 128, 0), (0, 0, 255), (128, 128, 128), (255, 128, 0)]
+    pal = [
+        (0, 0, 0),
+        (255, 255, 255),
+        (255, 255, 0),
+        (255, 0, 0),
+        (0, 128, 0),
+        (0, 0, 255),
+        (128, 128, 128),
+        (255, 128, 0),
+    ]
     charts["swatches"] = _mk(lambda x, y: pal[(x // 50 + 8 * (y // 150)) % 8])
     return charts
 

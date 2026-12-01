@@ -31,13 +31,25 @@ class ImmichTests(unittest.TestCase):
             self.assertEqual((root / "immich.json").stat().st_mode & 0o777, 0o600)
 
     def test_asset_parser_keeps_only_safe_display_fields(self):
-        assets = parse_assets({"assets": {"items": [
-            {"id": "abc", "originalFileName": "photo.jpg", "fileCreatedAt": "2026-11-30", "type": "IMAGE", "originalPath": "/private/path"},
-            {"originalFileName": "no-id.jpg"},
-        ]}})
-        self.assertEqual(assets, [{
-            "id": "abc", "name": "photo.jpg", "created_at": "2026-11-30", "type": "IMAGE"
-        }])
+        assets = parse_assets(
+            {
+                "assets": {
+                    "items": [
+                        {
+                            "id": "abc",
+                            "originalFileName": "photo.jpg",
+                            "fileCreatedAt": "2026-11-30",
+                            "type": "IMAGE",
+                            "originalPath": "/private/path",
+                        },
+                        {"originalFileName": "no-id.jpg"},
+                    ]
+                }
+            }
+        )
+        self.assertEqual(
+            assets, [{"id": "abc", "name": "photo.jpg", "created_at": "2026-11-30", "type": "IMAGE"}]
+        )
 
 
 if __name__ == "__main__":
