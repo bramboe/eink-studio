@@ -212,9 +212,12 @@ main{flex:1;min-height:0}
 /* Forms */
 .fld{display:grid;gap:6px;min-width:0}
 .lbl{font-size:13px;font-weight:600}
-.in{font:inherit;background:var(--fill);border:0;border-bottom:1px solid var(--mute);border-radius:6px 6px 0 0;padding:9px 12px;color:var(--fg);width:100%;min-width:0}
+.in{font:inherit;background:var(--fill);border:0;border-bottom:1px solid var(--mute);border-radius:6px 6px 0 0;padding:9px 12px;color:var(--fg);width:100%;min-width:0;transition:background .15s,border-color .15s,box-shadow .15s}
+.in:hover:not(:disabled):not(:focus){border-bottom-color:var(--control)}
+.in::placeholder{color:var(--mute);opacity:.68}
 textarea.in{min-height:84px;resize:vertical}
-.in:focus{outline:none;box-shadow:0 0 0 2px var(--primary)}
+.in:focus{outline:none;border-bottom:2px solid var(--primary);padding-bottom:8px;box-shadow:0 0 0 2px var(--primary)}
+.in:disabled{color:var(--mute);opacity:.68;cursor:not-allowed}
 .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .form-span{grid-column:1/-1}
 .trigger-fields{display:grid;grid-template-columns:1fr 1fr;gap:14px}

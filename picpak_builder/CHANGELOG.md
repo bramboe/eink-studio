@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.32
+
+- Refined form fields to match Home Assistant's filled controls, including hover, focus, placeholder, and disabled states.
+
 ## 0.0.31
 
 - The Screens page and header now use the full window width instead of stopping at 1360 px.
