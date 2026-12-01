@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.25
+
+- Applied mobile layouts to touch-only devices as well as narrow viewports, to accommodate Home Assistant webviews with a wider iframe viewport.
+- Constrained mobile grids and tile content to the available width to prevent desktop columns from clipping off-screen.
+
 ## 0.0.24
 
 - Improved mobile layouts across navigation, screen selection, upload, content creation, library cards, playlists, rules, and editors.
