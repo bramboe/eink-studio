@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.40
+
+- Fixed: after an update the browser could keep using the old app.js and app.css, so new features (such as the colour swatches from 0.0.39) did not appear. The page now links versioned asset URLs and tells the browser to revalidate the UI files.
+
 ## 0.0.39
 
 - Colours are chosen with swatches of the four panel colours instead of fixed combinations. Any pairing is allowed, yellow on yellow included.

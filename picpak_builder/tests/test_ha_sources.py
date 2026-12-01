@@ -148,3 +148,16 @@ class ColourChoiceTests(unittest.TestCase):
         self.assertEqual(_text_on((255, 255, 0)), (0, 0, 0))
         self.assertEqual(_text_on((255, 0, 0)), (255, 255, 255))
         self.assertEqual(_text_on((255, 255, 0), "yellow"), (255, 255, 0))
+
+
+class CacheBustingTests(unittest.TestCase):
+    def test_index_links_versioned_assets_and_is_not_cached(self):
+        from picpak import __version__
+        with tempfile.TemporaryDirectory() as folder:
+            settings = Settings(data_dir=Path(folder), log_level="error", install_integration=False,
+                                supervisor_token=None, ha_config_dir=None)
+            with TestClient(create_app(settings)) as client:
+                page = client.get("/")
+                self.assertIn(f"ui/app.js?v={__version__}", page.text)
+                self.assertEqual(page.headers["cache-control"], "no-cache")
+                self.assertEqual(client.get(f"/ui/app.js?v={__version__}").headers["cache-control"], "no-cache")

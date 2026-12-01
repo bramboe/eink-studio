@@ -1425,8 +1425,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return FileResponse(path, media_type="application/octet-stream", filename="picpak-frame.bin")
 
     @app.get("/")
-    async def index() -> FileResponse:
-        return FileResponse(UI_DIR / "index.html")
+    async def index() -> Response:
+        # Versioned asset URLs, so an update is never hidden behind a cached app.js or app.css.
+        html = (UI_DIR / "index.html").read_text(encoding="utf-8")
+        for asset in ("ui/app.css", "ui/app.js"):
+            html = html.replace(f'"{asset}"', f'"{asset}?v={__version__}"')
+        return Response(html, media_type="text/html", headers={"Cache-Control": "no-cache"})
+
+    @app.middleware("http")
+    async def _revalidate_ui(request, call_next):
+        response = await call_next(request)
+        if request.url.path.startswith("/ui/"):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
 
     app.mount("/ui", StaticFiles(directory=UI_DIR), name="ui")
     return app
