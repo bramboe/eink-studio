@@ -1,6 +1,7 @@
 import { $$, $, state } from "./state.js";
 import { api } from "./api.js";
-import { renderScreens, renderSelbar } from "./screens.js";
+import { renderScreens } from "./screens.js";
+import { renderPanel } from "./on-screen.js";
 import { renderGallery, renderTiles } from "./library.js";
 import { renderPlaylists } from "./playlists.js";
 import { renderRules } from "./rules.js";
@@ -11,7 +12,7 @@ function setPage(page) {
   $("#page-home").hidden = page !== "home"; $("#page-rules").hidden = page !== "rules"; $("#new-rule").hidden = page !== "rules" || !$("#rule-editor").hidden;
   $(".search").style.visibility = page === "home" ? "" : "hidden";
 }
-$$("nav button").forEach(b => b.addEventListener("click", () => setPage(b.dataset.page)));
+$$("nav button").forEach(b => b.addEventListener("click", () => {state.ruleScreen=null; renderRules(); setPage(b.dataset.page); }));
 function setView(view) {
   state.view = view;
   $$(".content-head .seg button").forEach(b => { const on = b.dataset.view === view; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); });
@@ -35,6 +36,6 @@ async function refresh(...keys) {
   keys.forEach((k, i) => { state[k] = values[i]; });
   renderAll();
 }
-function renderAll() { renderScreens(); renderSelbar(); renderGallery(); renderPlaylists(); renderRules(); $("#pl-count").textContent = state.playlists.length ? `(${state.playlists.length})` : ""; }
+function renderAll() { renderScreens(); renderPanel(); renderGallery(); renderPlaylists(); renderRules(); $("#pl-count").textContent = state.playlists.length ? `(${state.playlists.length})` : ""; }
 
-export { renderAll, refresh, setView, loadAll };
+export { setPage, renderAll, refresh, setView, loadAll };

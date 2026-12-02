@@ -61,14 +61,13 @@ function openManage(device, defaultsOnly = false) {
   const group = (title, html) => `<section class="manage-group"><h3>${title}</h3>${html}</section>`;
   const hint = text => `<small class="hint">${esc(text)}</small>`;
   const windowFields = (key, title) => `<fieldset><legend>${title}</legend><div class="form-grid">${field("From",input(key+"From",cfg[key]?.from,"time"))}${field("To",input(key+"To",cfg[key]?.to,"time"))}</div></fieldset>`;
-  $("#manage-title").textContent = defaultsOnly ? "New screens" : device.name;
+  $("#manage-title").textContent = defaultsOnly ? "New screens" : "Screen settings · "+device.name;
   $("#manage-message").textContent = "";
   const pairs = Object.entries(actionLabels).filter(([a]) => haMode() || !["send_to_ha","run_script"].includes(a));
   const gestures = Object.entries(gestureLabels).map(([g,label]) =>
     `<div>${field(label,screenSelect(g,pairs,cfg.button[g].action))}<div data-target="${g}"></div><button type="button" class="btn text" data-try="${g}">Try</button></div>`).join("");
   body.innerHTML = group("Overview", field("Name",input("screenName",device.name)) + (defaultsOnly ? "" : field("Area",haMode() ? screenSelect("area", [["","No area"], ...(device.area_id ? [[device.area_id,device.area_id]] : [])],device.area_id) : input("area",device.area_id))) +
     hint(`${device.ble_address ? "C6 test board · "+device.firmware.version+" · Local preview" : "Simulated"} · ${device.current_item?.name || "Nothing showing"} · ${device.last_seen ? "Last seen "+new Date(device.last_seen).toLocaleString() : "No check-in yet"}`)) +
-    group("Content",field("Showing",screenSelect("content",contentChoices(),contentKey(device.assignment))) + windowFields("quiet","Quiet hours")) +
     group("Button", gestures + hint("Hold 10 seconds · Setup mode (always)") + (haMode() ? hint("Every press is also sent to Home Assistant.") : "")) +
     group("Behaviour", field("Check in every",screenSelect("minutes",[5,15,30,60,180].map(n=>[String(n),n+" minutes"]),String(cfg.checkin_minutes))) +
       '<small class="hint" id="wake-estimate"></small>' + windowFields("night","Night mode") +
@@ -95,13 +94,13 @@ function openManage(device, defaultsOnly = false) {
   }
   if (defaultsOnly) {
     const sections = $$(".manage-group",body);
-    for (const i of [0,1,5]) sections[i].hidden=true;
+    for (const i of [0,4]) sections[i].hidden=true;
     for (const el of $$("[data-try]",body)) el.hidden=true;
-    for (const el of $$("fieldset, .check",sections[3])) el.hidden=true;
-    $('[name="led"]',sections[3]).closest("label").hidden=true;
+    for (const el of $$("fieldset, .check",sections[2])) el.hidden=true;
+    $('[name="led"]',sections[2]).closest("label").hidden=true;
   } else {
     const reset=document.createElement("button"); reset.type="button"; reset.className="btn text"; reset.textContent="Use defaults";
-    $$(".manage-group",body)[2].append(reset);
+    $$(".manage-group",body)[1].append(reset);
     reset.onclick=async()=>{try {
       const defaults=await api("settings/new-screens"); cfg.button=defaults.button;
       for(const g of Object.keys(gestureLabels)){setField(controls[g], cfg.button[g].action); controls[g].dispatchEvent(new Event("change"));}
@@ -164,7 +163,7 @@ function openManage(device, defaultsOnly = false) {
       cfg.checkin_minutes = Number(controls.minutes.value); cfg.connection = controls.connection.value;
       cfg.led = controls.led.value;
       for (const k of ["wake_on_motion","rotate_180"]) cfg[k]=controls[k].checked;
-      for (const k of ["quiet","night"]) {
+      for (const k of ["night"]) {
         const from=controls[k+"From"].value || null, to=controls[k+"To"].value || null;
         cfg[k]=k==="night" && !from && !to ? null : {from,to};
       }
@@ -174,7 +173,6 @@ function openManage(device, defaultsOnly = false) {
       }
       const updated=await api(endpoint+"/settings",json("PUT",cfg)); cfg.version=updated.settings.version;
       await api(endpoint,json("PATCH",{name:controls.screenName.value,...(controls.area?.disabled ? {} : {area_id:controls.area?.value || null})}));
-      if (controls.content.value!==contentKey(device.assignment)) await api("devices/assign",json("POST",{device_ids:[device.id],assignment:assignmentFor(controls.content.value)}));
       await refresh("devices","playlists"); dialog.close(); toast("Screen saved.");
     } catch(err){report(err);}
   };
@@ -189,4 +187,4 @@ function openManage(device, defaultsOnly = false) {
   dialog.showModal();
 }
 
-export { options, openManage, moveScreen, wireRoundButton, assignmentFor, contentChoices };
+export { actionLabels,gestureLabels,pressScreen,options, openManage, moveScreen, wireRoundButton, assignmentFor, contentChoices };

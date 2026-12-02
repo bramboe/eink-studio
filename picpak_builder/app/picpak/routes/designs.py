@@ -4,6 +4,8 @@ import base64
 import io
 import json
 import shutil
+import uuid
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -372,6 +374,23 @@ def build_router(settings: Settings):
             assignment = device.get("assignment") or {}
             if current.get("id") == design_id and assignment.get("type") != "playlist":
                 display_item(settings, device["id"], metadata, assignment=assignment)
+        return metadata
+
+    @router.post("/api/designs/{design_id}/duplicate", status_code=201)
+    def duplicate_design(design_id: str):
+        source = _design_path(settings, design_id)
+        metadata = _read_design(source)
+        new_id = uuid.uuid4().hex
+        metadata.update(
+            id=new_id,
+            name=(metadata["name"][:73] + " (copy)"),
+            updated_at=datetime.now(timezone.utc).isoformat(),
+        )
+        with tempfile.TemporaryDirectory(dir=settings.data_dir) as temp:
+            clone = Path(temp) / new_id
+            shutil.copytree(source, clone)
+            (clone / "design.json").write_text(json.dumps(metadata), encoding="utf-8")
+            clone.rename(source.parent / new_id)
         return metadata
 
     @router.delete("/api/designs/{design_id}", status_code=204)

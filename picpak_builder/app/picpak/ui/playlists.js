@@ -1,7 +1,8 @@
 import { $, state, esc, icon, plural, enc, HOUSINGS, setField, $$ } from "./state.js";
 import { intervalLabel, designById, toast, api, json, playlistById } from "./api.js";
 import { refresh, setView } from "./navigation.js";
-import { playPlaylist, selectedOrder } from "./screens.js";
+import {showMenu} from "./menu.js";
+import {renderAll} from "./navigation.js";
 
 /* ---------- playlists ---------- */
 function renderPlaylists() {
@@ -12,17 +13,21 @@ function renderPlaylists() {
     c.innerHTML = `<div class="pl-head"><h3>${esc(pl.name)}</h3><span class="chip ${pl.enabled ? "ok" : ""}">${icon(pl.enabled ? "play" : "pause")}${pl.enabled ? "Playing" : "Paused"}</span></div>
       <div class="pl-meta"><span>${plural(pl.design_ids.length, "item", "items")}</span><span>·</span><span>Changes ${esc(intervalLabel(pl.interval_seconds))}</span><span>·</span><span>${screens.length ? esc(screens.map(d => d.name).join(", ")) : "No screens"}</span>${pl.quiet_start && pl.quiet_end ? `<span>·</span><span>Quiet ${esc(pl.quiet_start)}–${esc(pl.quiet_end)}</span>` : ""}</div>
       <div class="strip"></div>
-      <div class="pl-foot"><button type="button" class="btn tint a-play">${icon("play")}Play on selected</button><button type="button" class="btn a-pause">${icon(pl.enabled ? "pause" : "play")}${pl.enabled ? "Pause" : "Resume"}</button><span class="grow"></span><button type="button" class="btn text a-edit">Edit</button><button type="button" class="btn warn a-del">Delete</button></div>`;
+      <div class="panel-actions targets"></div><div class="pl-foot"><button class="btn tint a-edit">Edit</button><button class="btn more" aria-label="Playlist actions">⋯</button></div>`;
+    for(const d of screens){const b=document.createElement("button");b.className="chip";b.textContent=d.name;b.onclick=()=>{state.sel=new Set([d.id]);renderAll();$("#on-screen").scrollIntoView({block:"nearest"});};$(".targets",c).append(b);}
     const strip = c.querySelector(".strip");
     pl.design_ids.forEach((id, i) => { const d = designById(id); if (!d) return; const s = document.createElement("div"); s.className = "st"; s.innerHTML = `<img alt="" loading="lazy" src="api/designs/${enc(id)}/preview?v=${enc(d.updated_at || "")}"><span class="ord">${i + 1}</span><span class="n">${esc(d.name)}</span>`; strip.append(s); });
     if (!strip.children.length) strip.outerHTML = '<p class="pl-empty">This playlist is empty.</p>';
-    c.querySelector(".a-play").onclick = () => { if (!state.sel.size) return toast("Tap screens first."); playPlaylist(pl, selectedOrder()); };
-    c.querySelector(".a-pause").onclick = async () => { try { await api(`playlists/${pl.id}`, json("PUT", { ...pl, enabled: !pl.enabled })); await refresh("playlists"); } catch (error) { toast(error.message); } };
-    c.querySelector(".a-edit").onclick = () => openPlaylist(pl);
-    c.querySelector(".a-del").onclick = async () => { if (!confirm(`Delete playlist “${pl.name}”?`)) return; try { await api(`playlists/${pl.id}`, { method: "DELETE" }); await refresh("playlists", "devices"); } catch (error) { toast(error.message); } };
+    $(".a-edit",c).onclick=()=>openPlaylist(pl);
+    const more=$(".more",c);
+    more.onclick=()=>showMenu(more,[
+      {label:pl.enabled?"Pause everywhere":"Resume everywhere",run:()=>change("PUT",{...pl,enabled:!pl.enabled})},
+      {label:"Duplicate",run:()=>change("POST",{...pl,name:pl.name.slice(0,73)+" (copy)",target_device_ids:[]})},
+      {label:"Delete",run:()=>{if(confirm("Delete "+pl.name+"?"))change("DELETE");}}]);
+    async function change(method,data){try{await api("playlists"+(method==="POST"?"":"/"+pl.id),json(method,data));await refresh("playlists","devices");}catch(e){toast(e.message);}}
     box.append(c);
   });
-  const add = document.createElement("button"); add.type = "button"; add.className = "new-pl"; add.innerHTML = icon("plus") + "New playlist"; add.onclick = () => openPlaylist(null, { targets: selectedOrder() }); box.append(add);
+  const add = document.createElement("button"); add.type = "button"; add.className = "new-pl"; add.innerHTML = icon("plus") + "New playlist"; add.onclick = () => openPlaylist(); box.append(add);
 }
 function screenToggles(container, checkedIds, name, type = "checkbox") {
   container.replaceChildren();
@@ -47,13 +52,12 @@ function openPlaylist(pl = null, preset = {}) {
     down.onclick = e => { e.preventDefault(); const next = row.nextElementSibling; if (next) box.insertBefore(next, row); };
     box.append(row);
   });
-  screenToggles($("#playlist-targets"), pl?.target_device_ids || preset.targets || [], "pl-target");
   $("#playlist-status").textContent = ""; $("#playlist-dialog").showModal();
 }
 $$(".close-playlist").forEach(el => el.addEventListener("click", () => $("#playlist-dialog").close()));
 $("#playlist-form").addEventListener("submit", async e => {
   e.preventDefault(); const id = $("#playlist-id").value, existing = id ? playlistById(id) : null;
-  const body = { name: $("#playlist-name").value.trim(), interval_seconds: Number($("#playlist-interval").value), design_ids: $$("#playlist-items input:checked").map(i => i.value), target_device_ids: $$("#playlist-targets input:checked").map(i => i.value), quiet_start: $("#playlist-quiet-start").value || null, quiet_end: $("#playlist-quiet-end").value || null, enabled: existing ? existing.enabled : true };
+  const body = { name: $("#playlist-name").value.trim(), interval_seconds: Number($("#playlist-interval").value), design_ids: $$("#playlist-items input:checked").map(i => i.value), target_device_ids: existing?.target_device_ids || [], quiet_start: $("#playlist-quiet-start").value || null, quiet_end: $("#playlist-quiet-end").value || null, enabled: existing ? existing.enabled : true };
   try { await api(`playlists${id ? `/${id}` : ""}`, json(id ? "PUT" : "POST", body)); await refresh("playlists", "devices"); $("#playlist-dialog").close(); setView("playlists"); toast("Playlist saved."); }
   catch (error) { $("#playlist-status").textContent = error.message; }
 });

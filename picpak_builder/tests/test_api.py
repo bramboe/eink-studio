@@ -320,6 +320,37 @@ class BuilderApiTests(unittest.TestCase):
         )
         self.assertEqual(restored["assignment"], {"type": "playlist", "playlist_id": playlist["id"]})
 
+    def test_independent_playback_and_manual_override(self):
+        items = [
+            self.client.post(
+                "/api/designs/template", data={"name": name, "template_id": "text", "values": "{}"}
+            ).json()["id"]
+            for name in ("One", "Two")
+        ]
+        screens = [d["id"] for d in self.client.get("/api/devices").json()[:2]]
+        playlist = self.client.post("/api/playlists", json={"name": "Shared", "design_ids": items}).json()
+        response = self.client.post(
+            "/api/devices/assign",
+            json={"device_ids": screens, "assignment": {"type": "playlist", "playlist_id": playlist["id"]}},
+        )
+        self.assertEqual(response.status_code, 200)
+        endpoint = "/api/devices/" + screens[0] + "/playback"
+        self.assertEqual(self.client.post(endpoint, json={"action": "jump", "index": 1}).status_code, 200)
+        listed = self.client.get("/api/devices").json()
+        self.assertEqual([d["playback"]["index"] for d in listed[:2]], [1, 0])
+        self.assertTrue(listed[0]["playback"]["next_at"])
+        self.assertEqual(
+            self.client.post(
+                endpoint, json={"action": "temporary", "item_id": items[0], "duration": "manual"}
+            ).status_code,
+            200,
+        )
+        self.assertEqual(self.client.get("/api/devices").json()[0]["override"]["rule_id"], "manual")
+        self.assertEqual(self.client.post(endpoint, json={"action": "return"}).status_code, 200)
+        screen = self.client.get("/api/devices").json()[0]
+        self.assertEqual(screen["current_item"]["id"], items[1])
+        self.assertIsNone(screen["override"])
+
     def test_photo_split_preview_and_assignment(self):
         image = BytesIO()
         Image.new("RGB", (800, 300), (200, 30, 50)).save(image, format="PNG")

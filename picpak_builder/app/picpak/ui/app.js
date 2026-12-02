@@ -8,7 +8,7 @@ import "./playlists.js";
 import "./editor.js";
 import "./drawing.js";
 import "./rules.js";
-import "./manage-screen.js";
+import "./screen-settings.js";
 import "./add-screen.js";
 import { start } from "./settings.js";
 start();

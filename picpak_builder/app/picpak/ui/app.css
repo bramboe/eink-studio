@@ -441,3 +441,19 @@ dialog::backdrop{background:rgba(0,0,0,.34)}
 @media(max-width:600px){.housing .label .sub,.housing .label .tag~.tag{display:none}.housing .label .nm{min-width:0}}
 @media(hover:hover) and (pointer:fine){.demo-btn{opacity:0}.device-wrap:focus-within .demo-btn,.device-wrap:hover .demo-btn,.demo-btn.on{opacity:1}}
 .manage-group{padding:12px;gap:9px}
+
+/* Selected screens and workspace settings */
+.screen-panel{padding:16px;margin-bottom:16px;min-width:0}
+.screen-panel h2{margin:0 0 12px}
+.current-image{width:min(42%,240px);height:auto;float:left;margin:0 16px 10px 0;border-radius:8px}
+.summary p{margin:4px 0;overflow-wrap:anywhere}
+.panel-actions,.picker-list{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.screen-panel>.panel-actions{clear:both;padding-top:12px}
+.panel-actions [aria-pressed=true],.picker-list [aria-pressed=true]{outline:2px solid var(--primary)}
+.picker-list{max-height:45vh;overflow:auto;margin:12px 0}
+.toast.show:has(button){pointer-events:auto}
+.toast button{margin-left:10px}
+#settings-dialog section{padding:12px 0;border-bottom:1px solid var(--line)}
+#source-settings form{margin:12px 0}
+#default-fields{display:grid;gap:8px}
+@media(max-width:600px){.current-image{float:none;width:min(100%,240px)}.screen-panel .btn{white-space:normal}}

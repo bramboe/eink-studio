@@ -2,7 +2,7 @@ import { $, enc, setField, $$, HOUSINGS, state } from "./state.js";
 import { api, playlistById, json, toast } from "./api.js";
 import { refresh } from "./navigation.js";
 import { haMode } from "./library.js";
-import { assignmentFor, contentChoices, options } from "./manage-screen.js";
+import { assignmentFor, contentChoices, options } from "./screen-settings.js";
 
 let addStep = 0;
 let nearbyChoice = null, scanGeneration = 0, scanTimer;

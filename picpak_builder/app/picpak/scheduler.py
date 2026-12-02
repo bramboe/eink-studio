@@ -43,6 +43,14 @@ async def _schedule_tick(settings: Settings) -> None:
     """Advance each assigned playlist and apply/restore targeted rule overrides."""
     now = datetime.now().astimezone()
     await _refresh_dynamic_designs(settings, now)
+    rules = list_rules(settings)
+    # Fetch remote states before reading runtime files. All mutations below run in one event-loop turn.
+    states = {}
+    for rule in rules:
+        trigger = rule.get("trigger", {})
+        entity = trigger.get("entity_id")
+        if trigger.get("type") == "state" and entity and entity not in states:
+            states[entity] = await ha_client._ha_entity_state(settings, entity)
     playlists = {item.get("id"): item for item in list_playlists(settings)}
     playback_file = settings.data_dir / "playback.json"
     playback = _read_json(playback_file, {})
@@ -70,7 +78,7 @@ async def _schedule_tick(settings: Settings) -> None:
             )
             trigger = source_rule.get("trigger", {}) if source_rule else {}
             if trigger.get("type") == "state":
-                observed = await ha_client._ha_entity_state(settings, trigger["entity_id"])
+                observed = states.get(trigger["entity_id"])
                 expired = observed is not None and observed != trigger["to_state"]
         if expired:
             prior = state.get("assignment")
@@ -86,6 +94,15 @@ async def _schedule_tick(settings: Settings) -> None:
                     set_assignment(settings, device["id"], None)
             else:
                 set_assignment(settings, device["id"], prior)
+                if prior and prior.get("playlist_id") in playlists:
+                    pl = playlists[prior["playlist_id"]]
+                    ids = pl.get("design_ids", [])
+                    if ids:
+                        record = playback.get("screens", {}).get(device["id"], {})
+                        index = int(record.get("index", 0)) % len(ids)
+                        design = _read_json(settings.data_dir / "designs" / ids[index] / "design.json", None)
+                        if design:
+                            display_item(settings, device["id"], design)
             runtime["overrides"].pop(device["id"], None)
             changed = True
 
@@ -113,27 +130,33 @@ async def _schedule_tick(settings: Settings) -> None:
         assigned = [device for device in assigned if device["id"] in targets and not screen_is_quiet(device)]
         if not assigned:
             continue
-        record = playback.get(playlist["id"], {})
-        try:
-            elapsed = (now - datetime.fromisoformat(record.get("last_at", ""))).total_seconds()
-        except (ValueError, TypeError):
-            elapsed = float("inf")
-        if record.get("last_at") and elapsed < int(playlist.get("interval_seconds", 3600)):
-            continue
-        index = int(record.get("index", -1) + 1) % len(playlist["design_ids"])
-        design = _read_json(
-            settings.data_dir / "designs" / playlist["design_ids"][index] / "design.json", None
-        )
-        if design:
-            for device in assigned:
-                display_item(
-                    settings,
-                    device["id"],
-                    design,
-                    assignment={"type": "playlist", "playlist_id": playlist["id"]},
+        for device in assigned:
+            key = device["id"]
+            record = playback.get("screens", {}).get(key, {})
+            if record.get("playlist_id") != playlist["id"]:
+                record = playback.get(playlist["id"], {})
+            try:
+                due = datetime.fromisoformat(record["last_at"]) + timedelta(
+                    seconds=playlist["interval_seconds"]
                 )
-            playback[playlist["id"]] = {"index": index, "last_at": now.isoformat()}
-            changed = True
+            except (KeyError, ValueError, TypeError):
+                due = now
+            if now < due:
+                continue
+            index = (int(record.get("index", -1)) + 1) % len(playlist["design_ids"])
+            design = _read_json(
+                settings.data_dir / "designs" / playlist["design_ids"][index] / "design.json", None
+            )
+            if design:
+                display_item(
+                    settings, key, design, assignment={"type": "playlist", "playlist_id": playlist["id"]}
+                )
+                playback.setdefault("screens", {})[key] = {
+                    "playlist_id": playlist["id"],
+                    "index": index,
+                    "last_at": now.isoformat(),
+                }
+                changed = True
 
     def apply_override(rule: dict) -> None:
         design = _read_json(settings.data_dir / "designs" / rule["design_id"] / "design.json", None)
@@ -165,7 +188,7 @@ async def _schedule_tick(settings: Settings) -> None:
             }
         runtime.setdefault("rules", {})[rule["id"]] = {"fired": now.isoformat()}
 
-    for rule in list_rules(settings):
+    for rule in rules:
         if not rule.get("enabled"):
             continue
         trigger = rule["trigger"]
@@ -175,7 +198,7 @@ async def _schedule_tick(settings: Settings) -> None:
             previous = runtime.get("rules", {}).get(rule["id"], {}).get("fired")
             should_fire = now.strftime("%H:%M") == trigger["at"] and previous != fire_key
         else:
-            observed = await ha_client._ha_entity_state(settings, trigger["entity_id"])
+            observed = states.get(trigger["entity_id"])
             previous = runtime.setdefault("rules", {}).get(rule["id"], {}).get("state")
             should_fire = observed == trigger["to_state"] and previous != observed
             runtime["rules"].setdefault(rule["id"], {})["state"] = observed

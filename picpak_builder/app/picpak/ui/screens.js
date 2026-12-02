@@ -1,10 +1,10 @@
 import { state, enc, icon, esc, $, HOUSINGS, touchFirst, plural } from "./state.js";
 import { playlistById, toast, designById, api, json } from "./api.js";
-import { openMenu, closeMenu, showMenu } from "./menu.js";
+import {renderPanel, screenStatus} from "./on-screen.js";
 import { renderAll, refresh } from "./navigation.js";
 import { renderGallery } from "./library.js";
 import { openPlaylist } from "./playlists.js";
-import { openManage, moveScreen, wireRoundButton } from "./manage-screen.js";
+import { openManage, moveScreen, wireRoundButton } from "./screen-settings.js";
 import { openScreenDialog } from "./add-screen.js";
 
 /* ---------- screens ---------- */
@@ -22,25 +22,25 @@ function demoPlaylistFor(device) {
 function stopDemo(redraw = true) {
   if (!state.demo) return;
   clearInterval(state.demo.timer); state.demo = null;
-  if (redraw) renderScreens();
+  if (redraw) { renderScreens(); renderPanel(); }
 }
-function startDemo(device) {
+function startDemo(device, ids=[device.id]) {
   const pl = demoPlaylistFor(device);
   if (!pl) return toast("Create a playlist first: the demo plays it on this screen.");
   stopDemo(false);
-  state.demo = { deviceId: device.id, playlist: pl, index: 0 };
+  state.demo = { deviceId: device.id, deviceIds: ids, playlist: pl, index: 0 };
   state.demo.timer = setInterval(() => {
     if(document.hidden) return;
     if (!state.demo) return;
     state.demo.index += 1;
     if (state.demo.index >= state.demo.playlist.design_ids.length) { stopDemo(); return; }
-    renderScreens();
+    renderScreens(); renderPanel();
   }, DEMO_MS);
-  renderScreens();
+  renderScreens(); renderPanel();
 }
 function screenView(device) {
   const a = device.assignment || null;
-  if (state.demo && state.demo.deviceId === device.id) {
+  if (state.demo && state.demo.deviceIds.includes(device.id)) {
     const { playlist, index } = state.demo, id = playlist.design_ids[index], item = designById(id);
     return { src: `api/designs/${enc(id)}/preview?v=${enc(item?.updated_at || "")}`, key: `demo${id}`,
       tags: `<span class="tag prev">${icon("play")}Demo ${index + 1}/${playlist.design_ids.length}</span>` };
@@ -64,7 +64,7 @@ function renderScreens() {
     const el = document.createElement("button"); el.type = "button"; el.className = "device" + (selected ? " sel" : ""); el.setAttribute("aria-pressed", String(selected));
     el.setAttribute("aria-label", `${device.name}, ${hs.name.toLowerCase()} case${device.current_item ? `, showing ${device.current_item.name}` : ""}`);
     el.innerHTML = `<div class="housing${device.case_color === "white" ? " light" : ""}" style="--h:${hs.h};--lab:${hs.lab}"><div class="panel"><div class="empty">Nothing on this screen yet</div></div>
-      <div class="label"><span class="nm">${esc(device.name)}</span><span class="sub">${hs.name}</span><span class="tags"><span class="tag">${device.pending?.length?"Waiting for screen":device.ble_address?"C6 test board":"Simulated"}</span>${view.tags}</span></div></div>`;
+      <div class="label"><span class="nm">${esc(device.name)}</span><span class="tags"><span class="tag">${esc(screenStatus(device))}</span></span></div></div>`;
     const panel = el.querySelector(".panel");
     if (view.src) {
       const img = document.createElement("img"); img.alt = ""; img.src = view.src; img.onload = () => panel.classList.add("has-image"); img.onerror = () => img.remove(); panel.prepend(img);
@@ -87,39 +87,23 @@ function renderScreens() {
       else if (selected && state.sel.size === 1) state.sel.clear();
       else { state.sel.clear(); state.sel.add(device.id); }
       if (!state.sel.size) state.preview = null;
-      renderScreens(); renderSelbar(); renderGallery();
+      renderAll();
     };
-    // The demo button sits beside the screen button (buttons cannot be nested), over the screen's top-right corner.
     const wrap = document.createElement("div"); wrap.className = "device-wrap";
-    const demoing = state.demo?.deviceId === device.id, demoPl = demoPlaylistFor(device);
-    const demo = document.createElement("button"); demo.type = "button"; demo.className = "demo-btn" + (demoing ? " on" : "");
-    demo.innerHTML = demoing ? `${icon("pause")}Stop` : `${icon("play")}Demo`;
-    demo.title = demoPl ? `Play “${demoPl.name}” here as a quick preview` : "Create a playlist to see a demo";
-    demo.setAttribute("aria-label", demoing ? `Stop the demo on ${device.name}` : `Play a playlist demo on ${device.name}`);
-    demo.onclick = e => { e.stopPropagation(); if (demoing) stopDemo(); else startDemo(device); };
-    const manage = document.createElement("button"); manage.type = "button"; manage.className = "demo-btn manage-btn";
-    manage.textContent = "⚙"; manage.setAttribute("aria-label", "Manage "+device.name); manage.title = "Manage screen";
-    manage.onclick = () => openManage(device);
     wrap.draggable = true; wrap.dataset.screenId = device.id;
     wrap.ondragstart = e => e.dataTransfer.setData("application/x-picpak-screen",device.id);
     wrap.ondragover = e => { if(e.dataTransfer.types.includes("application/x-picpak-screen")) e.preventDefault(); };
     wrap.ondrop = e => { const id=e.dataTransfer.getData("application/x-picpak-screen"); if(state.devices.some(d=>d.id===id)){ e.preventDefault(); moveScreen(id,state.devices.indexOf(device)).catch(err=>toast(err.message)); } };
-    manage.onkeydown = e => {
-      if(e.key===" ") { e.preventDefault(); manage.dataset.grabbed=manage.dataset.grabbed==="yes"?"no":"yes"; toast(manage.dataset.grabbed==="yes"?"Use arrow keys to move this screen.":"Position saved."); }
-      if(manage.dataset.grabbed==="yes" && ["ArrowUp","ArrowLeft","ArrowRight","ArrowDown"].includes(e.key)) {
-        e.preventDefault(); const direction=["ArrowUp","ArrowLeft"].includes(e.key)?-1:1;
-        moveScreen(device.id,Math.max(0,Math.min(state.devices.length-1,state.devices.indexOf(device)+direction))).then(()=>{
-          const next=$(`[data-screen-id="${CSS.escape(device.id)}"] .manage-btn`); next.dataset.grabbed="yes"; next.focus();
-        }).catch(err=>toast(err.message));
+    el.onkeydown = e => {
+      if(e.altKey && ["ArrowUp","ArrowLeft","ArrowRight","ArrowDown"].includes(e.key)) {
+        e.preventDefault();
+        const step=["ArrowUp","ArrowLeft"].includes(e.key)?-1:1;
+        moveScreen(device.id,Math.max(0,Math.min(state.devices.length-1,state.devices.indexOf(device)+step))).catch(err=>toast(err.message));
       }
     };
-    const round = document.createElement("button");
-    round.type="button"; round.className="round-press"; round.setAttribute("aria-label","Press the round button on "+device.name);
-    round.title="Click, double-click or hold for one second";
-    wireRoundButton(round, device);
-    wrap.append(el, demo, manage, round); list.append(wrap);
+    wrap.append(el); list.append(wrap);
   });
-  const add = document.createElement("button"); add.type = "button"; add.className = "add-screen"; add.innerHTML = icon("plus") + "Add screen"; add.onclick = openScreenDialog; list.append(add);
+  const add = document.createElement("button"); add.type = "button"; add.className = "add-screen"; add.innerHTML = icon("plus") + "Add screen"; add.title = "Add a PicPak or a simulated screen"; add.onclick = openScreenDialog; list.append(add);
   $("#dev-count").textContent = String(state.devices.length);
   if (isRow()) list.scrollLeft = keep; else list.scrollTop = keep;
 }
@@ -165,46 +149,4 @@ const selectedOrder = () => state.devices.filter(d => state.sel.has(d.id)).map(d
   addEventListener("resize", () => { stop(); pull = 0; const st = stops(); idx = Math.min(idx, st.length - 1); set(st[idx] || 0); });
 })();
 
-/* ---------- selection bar ---------- */
-function renderSelbar() {
-  const bar = $("#selbar"), n = state.sel.size, picked = state.devices.filter(d => state.sel.has(d.id)); bar.classList.toggle("live", !!state.preview);
-  if (!state.preview) {
-    bar.innerHTML = `<span class="chip">${n} selected</span><span class="names">${esc(picked.map(d => d.name).join(", ") || "No screen")}</span><span class="grow"></span>` +
-      (n ? `<button class="btn tint" id="sel-play" type="button" aria-haspopup="menu" aria-expanded="false">${icon("play")}Play playlist${icon("chev")}</button><button class="btn text" id="sel-clear" type="button">Clear</button>` : `<span class="muted">${touchFirst() ? "Tap a screen to show something." : "Select a screen to show something."}</span>`);
-    if (picked.length === 1) { const b=document.createElement("button"); b.className="btn text"; b.textContent=picked[0].name; b.onclick=()=>openManage(picked[0]); $(".names",bar).replaceChildren(b); }
-    if (n) {
-      $("#sel-clear").onclick = () => { state.sel.clear(); renderAll(); };
-      const btn = $("#sel-play");
-      btn.onclick = () => {
-        if (openMenu && openMenu.anchor === btn) return closeMenu();
-        const items = state.playlists.map(pl => {
-          const on = picked.filter(d => d.assignment?.type === "playlist" && d.assignment.playlist_id === pl.id).length;
-          return { label: pl.name, icon: "play", meta: on === picked.length && on ? "playing" : plural(pl.design_ids.length, "item", "items"), run: () => playPlaylist(pl, selectedOrder()) };
-        });
-        showMenu(btn, [...items, ...(items.length ? ["-"] : []), { label: "New playlist", icon: "plus", accent: true, run: () => openPlaylist(null, { targets: selectedOrder() }) }], { title: `Play on ${plural(n, "screen", "screens")}` });
-      };
-    }
-    return;
-  }
-  const split = state.preview.split && n > 1;
-  bar.innerHTML = `<span class="chip accent">Preview</span><span class="names"><b>${esc(state.preview.item.name)}</b> on ${plural(n, "screen", "screens")}${split ? ", split" : ""}</span><span class="grow"></span>
-    <button class="btn text" id="cancel-preview" type="button">Cancel</button><button class="btn pri" id="apply-preview" type="button">Put on ${n === 1 ? "screen" : "screens"}</button>`;
-  $("#cancel-preview").onclick = () => { state.preview = null; renderAll(); };
-  $("#apply-preview").onclick = applyPreview;
-}
-async function applyPreview() {
-  const targets = selectedOrder(), p = state.preview; if (!p || !targets.length) return;
-  const assignment = { type: "item", item_id: p.item.id }; if (p.split && targets.length > 1) assignment.slice = { count: targets.length };
-  try {
-    await api("devices/assign", json("POST", { device_ids: targets, assignment }));
-    state.preview = null; await refresh("devices", "playlists");
-    toast(`${p.item.name} is on ${plural(targets.length, "screen", "screens")}${assignment.slice ? ", split" : ""}.`);
-  } catch (error) { toast(error.message); }
-}
-async function playPlaylist(pl, targets) {
-  if (!pl.design_ids.length) return toast(`${pl.name} is empty.`);
-  try { await api("devices/assign", json("POST", { device_ids: targets, assignment: { type: "playlist", playlist_id: pl.id } })); if (!pl.enabled) await api(`playlists/${pl.id}`, json("PUT", { ...pl, enabled: true })); state.preview = null; await refresh("devices", "playlists"); toast(`${pl.name} plays on ${plural(targets.length, "screen", "screens")}.`); }
-  catch (error) { toast(error.message); }
-}
-
-export { renderScreens, renderSelbar, selectedOrder, playPlaylist, stopDemo };
+export {renderScreens, selectedOrder, screenView, startDemo, stopDemo};
