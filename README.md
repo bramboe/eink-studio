@@ -1,15 +1,106 @@
 # PicPak Builder
 
-Manage PicPak test screens and prepare four-colour e-ink images in Home Assistant or standalone. The app includes a library, drawing and template editors, playlists, rules, software screens and Bluetooth support for the C6 test board. See the [changelog](picpak_builder/CHANGELOG.md) for delivered features and [project status](docs/Project%20status.md) for hardware validation.
+PicPak Builder turns PicPak e-ink frames (4.2-inch, 400×300, black / white / red / yellow) into smart displays you control from Home Assistant, or from a small standalone web app. It finds frames over Bluetooth, adds them in a few taps, and keeps each one showing the right thing: photos, your agenda, a sensor, the weekly menu, a drawing, or a notice when the front door opens.
+
+Everything lives in one app. There is no separate server, firmware download or HACS integration to install: the Home Assistant integration comes bundled.
+
+## Features
+
+### Screens
+- **Add a screen like you add a device in Home Assistant.** Add screen opens a dialog with every PicPak your Bluetooth proxies can hear, the signal in plain words and the proxy that hears it best.
+- **Device info read automatically:** model, hardware, firmware, battery and serial number. The case colour (black, white, blue or red) is taken from the serial number.
+- **Smart defaults when you set it up:** the name and Home Assistant area come from the proxy that hears the frame best, and you pick what it shows first, with a preview.
+- **Identify:** not sure which frame is which? Identify shows a big number, the colour name and the four panel colours on the frame itself.
+- **Simulated screens** for trying everything without hardware. They behave like a real frame, round button included.
+- **On this screen:** select a screen to see what it shows, its playlist, the next change, quiet hours and rules that can interrupt it. Change content, show something now, jump ahead or pause, for each screen on its own.
+- **Screen settings:** check-in interval and connection (Bluetooth or Wi-Fi), each with its effect on battery life explained. Also button actions, quiet hours and device info.
+- **Removing a screen:** keep its last image, or clear it. A cleared screen gets a blank image at its next check-in and is removed then. Until then, *Keep this screen* undoes it.
+
+### The round button
+- Single, double and long press each do what you choose: next item, show status, send an event to Home Assistant, or nothing.
+- App-wide defaults, overridable per screen. Turn double press off and a single press acts at once.
+- Presses arrive in Home Assistant as a `picpak_button` event and an event entity, ready for automations.
+
+### Library
+Content is made from items. Every item is rendered into the panel's four colours, with a live preview.
+
+| Item | What it shows |
+| --- | --- |
+| Photo | Any photo, dithered for the panel, with adjustments and an original/panel toggle. Can be split across up to four screens. |
+| Drawing | Draw with a finger, mouse or pen. Tools: pen, line, arrow, shapes, text and eraser. Fullscreen on phones and tablets too. |
+| Agenda | Upcoming events from a Home Assistant calendar or a direct ICS feed, recurring events included. |
+| Reminders | Open items from a to-do list, such as the shopping list. |
+| Weekly menu | Seven days of meals from a to-do list, a calendar or your own text. |
+| Sensor | A live Home Assistant value with its name and area, red for alerts such as a leak. |
+| Notification | A short notice for rules and automations. |
+| Text | A note in your own words. |
+
+- **Never an empty canvas:** new items open already filled in from your own Home Assistant data, such as your outdoor temperature, first calendar or shopping list. A new install starts with example items and an Examples playlist.
+- **Styling:** colours per element from the four panel colours, a choice of bundled open-source typefaces, weight, size and header style. Text always fits: it shrinks, then wraps, then shows "+N more".
+- **Live refresh:** items from Home Assistant, calendars and ICS update by themselves. If a source fails, the last good image stays.
+- **Photo sources:** upload from a phone or computer, import a local folder, or pick from Immich.
+
+### Playlists
+- Rotate items on one or more screens, from every few minutes to once a day.
+- Quiet hours, pause and resume, and a Demo that plays a playlist on the screen in the app, e-ink refresh flash included.
+
+### Rules
+- **When → Show → Then.** When something happens (a time, or a Home Assistant entity changing state), show an item on chosen screens for a while or until it changes back, then return to the playlist.
+- Each rule reads as a sentence, for example "Front door opens · shows *Front door open* until it closes · on Hallway".
+- Rules start with an example rule: in Home Assistant it uses your front door, otherwise a morning agenda. It stays off until you switch it on. *Test now* shows a rule right away.
+
+### Home Assistant
+- Runs as a Home Assistant app in the sidebar (ingress), in Home Assistant's look and feel, on desktop, phone and in the companion app.
+- The bundled `picpak` integration adds sensors, a button event entity and actions:
+  - `picpak.show` puts an item on one or more screens;
+  - `picpak.notify` shows a notification;
+  - `picpak.ble_scan` and `picpak.ble_probe` find a PicPak and read it, without changing anything.
+- Bluetooth goes through Home Assistant's own Bluetooth stack, so ESPHome Bluetooth proxies extend the range across the house.
+
+## How it works
+
+```
+ PicPak frame  ──Bluetooth──▶  HA Bluetooth proxy  ──▶  Home Assistant
+                                                          │  picpak integration
+                                                          ▼
+                                                   PicPak Builder app
+                                       library · playlists · rules · renderer
+```
+
+1. **Discover.** Home Assistant's Bluetooth scanner and proxies report nearby PicPak frames to the integration.
+2. **Add.** Add screen reads the frame (read-only), suggests a name, area and colour, and links it.
+3. **Compose.** You build items in the library, put them in playlists and add rules.
+4. **Render.** The app renders each item into the frame's exact 400×300, four-colour image.
+5. **Deliver.** At each check-in the screen gets its next image. Button presses come back as events.
+6. **Firmware (next).** Stock frames work over Bluetooth today. The next stage is installing PicPak Builder firmware, always with a verified backup of the frame first and a one-click restore of the stock firmware.
 
 ## Install in Home Assistant
 
-Add this repository to the app store, install **PicPak Builder** and start it. When prompted, restart Home Assistant to load the bundled integration. Under **Settings → Devices & services → Add integration**, choose **PicPak**. Open the app and choose **Screens → Add screen**.
+1. Add `https://github.com/bramboe/picpak-builder` as a repository in the app store.
+2. Install **PicPak Builder** and start it.
+3. When asked, restart Home Assistant to load the bundled integration.
+4. Under **Settings → Devices & services → Add integration**, choose **PicPak**.
+5. Open **PicPak** in the sidebar and choose **Screens → Add screen**.
 
 ## Standalone
 
-From `picpak_builder/`, install `app/requirements.txt` in a virtual environment and run `PYTHONPATH=app python -m picpak`. Open http://127.0.0.1:8099. For Docker, publish the container port on loopback with `-p 127.0.0.1:8099:8099`. Standalone has no login. Keep its data directory private. The ICS feed URL and Immich API key are stored there in plaintext.
+From `picpak_builder/`, install `app/requirements.txt` in a virtual environment and run:
+
+```bash
+PYTHONPATH=app python -m picpak
+```
+
+Open http://127.0.0.1:8099. With Docker, publish the port on loopback only: `-p 127.0.0.1:8099:8099`.
+
+Standalone mode has no login and no Home Assistant data, so items that need Home Assistant are hidden. Keep its data directory private: the ICS feed URL and the Immich API key are stored there.
 
 ## Development
 
-[Build plan](docs/Build%20plan.md) · [Product decisions](docs/Decisions.md) · [Contribution and release workflow](CONTRIBUTING.md) · [C6 simulator firmware](firmware/c6_ble_simulator)
+- [Contribution and release workflow](CONTRIBUTING.md)
+- [Product decisions](docs/Decisions.md) · [Build plan](docs/Build%20plan.md) · [Project status](docs/Project%20status.md)
+- [Changelog](picpak_builder/CHANGELOG.md)
+- [C6 test-board firmware](firmware/c6_ble_simulator): an ESP32-C6 that speaks the PicPak Bluetooth protocol, for development without a frame.
+
+## License
+
+[AGPL-3.0](LICENSE)
