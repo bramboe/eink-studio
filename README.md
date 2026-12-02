@@ -1,5 +1,7 @@
 # PicPak Builder
 
+[![Sponsor on GitHub](https://img.shields.io/badge/Sponsor-GitHub-EA4AAA?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/bramboe?frequency=one-time) [![Sponsor bunq.me](https://img.shields.io/badge/Sponsor-bunq.me-2E9AD0)](https://bunq.me/bramboe)
+
 PicPak Builder turns PicPak e-ink frames (4.2-inch, 400×300, black / white / red / yellow) into smart displays you control from Home Assistant, or from a small standalone web app. It finds frames over Bluetooth, adds them in a few taps, and keeps each one showing the right thing: photos, your agenda, a sensor, the weekly menu, a drawing, or a notice when the front door opens.
 
 Everything lives in one app. There is no separate server, firmware download or HACS integration to install: the Home Assistant integration comes bundled.
