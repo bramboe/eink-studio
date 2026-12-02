@@ -436,10 +436,6 @@ dialog::backdrop{background:rgba(0,0,0,.34)}
 .panel-status{position:absolute;inset:0;display:grid;place-content:center;background:#eee;color:#171717;text-align:center;padding:1em}
 .manage-group[hidden]{display:none}
 
-.screen-choices{border:0;padding:0;margin:0;display:grid;gap:12px}
-.screen-choices label{display:flex;align-items:center;gap:12px;padding:16px;border:1px solid var(--line);border-radius:12px;cursor:pointer}
-.screen-choices label:has(:checked){border-color:var(--primary);background:var(--fill)}
-.screen-choices label[hidden]{display:none}.screen-choices small{display:block;color:var(--mute)}
 @media(max-width:600px){.housing .label .sub,.housing .label .tag~.tag{display:none}.housing .label .nm{min-width:0}}
 @media(hover:hover) and (pointer:fine){.demo-btn{opacity:0}.device-wrap:focus-within .demo-btn,.device-wrap:hover .demo-btn,.demo-btn.on{opacity:1}}
 .manage-group{padding:12px;gap:9px}
@@ -599,3 +595,42 @@ dialog::backdrop{background:rgba(0,0,0,.34)}
 #rule-form details .hint{margin:8px 0 0}
 #rule-trigger-type option[hidden]{display:none}
 @media(max-width:600px){.rule-steps{grid-template-columns:1fr}}
+/* Add screen: a centred dialog like Home Assistant's add-device flow. */
+.flow-dialog{border:0;padding:0;border-radius:16px;background:var(--card);color:var(--fg);width:min(560px,calc(100vw - 24px));max-height:min(86vh,720px);box-shadow:var(--shadow)}
+.flow-dialog[open]{animation:pop .18s ease}
+.flow-dialog::backdrop{background:rgba(0,0,0,.4)}
+.flow-dialog form{display:flex;flex-direction:column;max-height:inherit}
+.flow-head{display:flex;align-items:center;gap:12px;padding:16px 12px 12px 24px;border-bottom:0;background:none}
+.flow-head h2{flex:1;font-size:20px;margin:0}
+.flow-body{padding:4px 24px 8px;overflow-y:auto;display:grid;gap:20px;align-content:start}
+.flow-body section{display:grid;gap:20px}
+.flow-body section[hidden]{display:none}
+.flow-lead{margin:0}
+.flow-group{display:grid;gap:8px}
+.flow-group[hidden]{display:none}
+.flow-group-head{display:flex;align-items:center;justify-content:space-between;font-size:12px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--mute)}
+.searching{display:inline-flex;align-items:center;gap:8px;text-transform:none;letter-spacing:0;font-weight:500}
+.searching[hidden]{display:none}
+.flow-list{border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.flow-row{display:flex;align-items:center;gap:14px;padding:12px 16px;min-height:64px}
+.flow-row+.flow-row{border-top:1px solid var(--line)}
+.fr-ic,.ok-ic{flex:none;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:var(--chip);color:var(--primary)}
+.ok-ic{background:rgba(70,150,90,.16);color:var(--ok)}
+.fr-text{flex:1;min-width:0;display:grid;gap:2px}
+.fr-text strong{font-size:15px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fr-text small{font-size:13px;color:var(--mute)}
+.flow-empty{margin:0;padding:16px;color:var(--mute);font-size:14px}
+.flow-progress{justify-items:center;text-align:center;padding:32px 0 24px}
+.flow-progress h3{margin:0;font-size:17px}
+.flow-progress p{margin:0;max-width:40ch}
+.flow-found{display:flex;align-items:center;gap:14px;padding:12px 16px;border-radius:12px;background:var(--fill)}
+.flow-setup .group{gap:8px}
+.setup-first{display:grid;grid-template-columns:minmax(0,1fr) 140px;gap:16px;align-items:center}
+.setup-first img{width:140px;aspect-ratio:4/3;border:6px solid;border-radius:10px;display:block;object-fit:cover;image-rendering:pixelated;background:var(--paper)}
+.setup-first img[hidden]{display:none}
+.flow-foot{display:flex;align-items:center;gap:8px;padding:12px 16px 16px 24px}
+.spin{width:14px;height:14px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--primary);animation:spin .8s linear infinite;display:inline-block}
+.spin.big{width:40px;height:40px;border-width:3px}
+.spin[hidden]{display:none}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media(max-width:600px){.flow-dialog{width:100vw;max-width:100vw;max-height:100dvh;height:100dvh;border-radius:0}.setup-first{grid-template-columns:1fr}.setup-first img{width:100%}}
