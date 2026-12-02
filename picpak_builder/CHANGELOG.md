@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.57
+
+- Settings: one spacing rhythm throughout. Group labels get room above them, fields sit 8 px under their label, and the Save row is set apart by a divider.
+- Settings: removed the divider pressed under every card's description; cards and source rows have even inner padding.
+
 ## 0.0.56
 
 - On this screen is reorganised so different kinds of actions no longer look the same:

@@ -455,9 +455,6 @@ dialog::backdrop{background:rgba(0,0,0,.34)}
 .picker-list{max-height:45vh;overflow:auto;margin:12px 0}
 .toast.show:has(button){pointer-events:auto}
 .toast button{margin-left:10px}
-#settings-dialog section{padding:12px 0;border-bottom:1px solid var(--line)}
-#source-settings form{margin:12px 0}
-#default-fields{display:grid;gap:8px}
 @media(max-width:600px){.current-image{float:none;width:min(100%,240px)}.screen-panel .btn{white-space:normal}}
 
 /* ===== On this screen (redesign 0.0.56): actions grouped by kind ===== */
@@ -554,3 +551,23 @@ dialog::backdrop{background:rgba(0,0,0,.34)}
   .sp-sim-label{flex:1 1 100%}
   .sp-image{max-width:none}
 }
+
+/* Settings spacing: one 4/8/12/16/24 rhythm. Cards 16 apart, 20 inside; a group label sits 8 above
+   its fields and 24 below the previous group; the save row is separated by a rule. */
+.settings-body{gap:16px}
+#settings-dialog section.set-card{padding:20px;gap:16px}
+.set-card>header p{margin-top:4px;line-height:1.45}
+#default-form{display:grid;gap:8px}
+#default-form>.set-sub{margin:16px 0 0}
+#default-form>.set-sub:first-child{margin-top:0}
+.set-list{gap:12px}
+.set-press{gap:8px}
+.set-grid{gap:12px}
+.set-foot{margin-top:16px;padding-top:16px;border-top:1px solid var(--line);gap:12px}
+.set-row{gap:12px}
+.source-list{gap:12px}
+.source-row{padding:16px}
+.source-main{gap:12px}
+.source-form{gap:12px;margin-top:16px;padding-top:16px;border-top:1px solid var(--line)}
+.source-form .form-actions{margin-top:4px}
+.set-card>header{border-bottom:0;background:none}
