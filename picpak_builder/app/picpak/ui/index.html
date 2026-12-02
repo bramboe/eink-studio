@@ -214,14 +214,44 @@
     <label class="fld">What should the screen show afterwards?<select class="in" id="remove-choice"><option value="keep">Keep the last image</option><option value="clear">Clear the screen</option></select></label>
     <div class="form-actions"><button class="btn text" onclick="this.closest('dialog').close()">Cancel</button><button class="btn pri" id="confirm-remove">Remove screen</button></div></div></dialog>
   <dialog id="settings-dialog" class="sheet-dialog" aria-labelledby="settings-heading">
-    <div class="sheet"><header class="sheet-head"><h2 id="settings-heading" class="grow">Settings</h2><button class="hbtn close-settings" aria-label="Close settings">×</button></header>
-    <div class="sheet-body">
-    <section><h3>Appearance</h3><label>Theme <select id="theme-choice" class="in"><option value="system">Follow system</option><option value="light">Light</option><option value="dark">Dark</option></select></label></section>
-    <section><h3>New screens</h3><form id="default-form"><div id="default-fields"></div><button class="btn" type="submit" disabled>Save defaults</button></form></section>
-    <section><h3>Home Assistant</h3><p id="integration-status"></p><button class="btn" id="reload-entities">Refresh entity lists</button></section>
-    <section><h3>Sources</h3><div id="source-settings"></div></section>
-    <section><h3>Library</h3><p class="hint" id="examples-hint"></p><button class="btn" id="add-examples">Add examples</button></section>
-    <section><h3>About</h3><p id="about-version"></p><p id="settings-content" class="hint"></p><a href="https://github.com/bramboe/picpak-builder/releases" target="_blank" rel="noopener">Changelog</a> · <a href="https://github.com/bramboe/picpak-builder/tree/main/docs" target="_blank" rel="noopener">Documentation</a></section>
+    <div class="sheet settings-sheet"><header class="sheet-head"><div class="grow"><p class="eyebrow">PicPak Builder</p><h2 id="settings-heading">Settings</h2></div><button class="hbtn close-settings" aria-label="Close settings"><svg class="i"><use href="#i-x"/></svg></button></header>
+    <nav class="set-nav" aria-label="Settings sections">
+      <a href="#set-appearance">Appearance</a><a href="#set-defaults">New screens</a><a href="#set-ha">Home Assistant</a><a href="#set-sources">Sources</a><a href="#set-library">Library</a><a href="#set-about">About</a>
+    </nav>
+    <div class="sheet-body settings-body">
+      <section class="set-card" id="set-appearance">
+        <header><h3>Appearance</h3><p>How PicPak Builder looks in this browser.</p></header>
+        <div class="seg theme-seg" role="radiogroup" aria-label="Theme">
+          <button type="button" role="radio" data-theme-choice="system">Follow system</button><button type="button" role="radio" data-theme-choice="light">Light</button><button type="button" role="radio" data-theme-choice="dark">Dark</button>
+        </div>
+      </section>
+      <section class="set-card" id="set-defaults">
+        <header><h3>Defaults for new screens</h3><p>Every screen you add starts with these. Change one screen in its Screen settings.</p></header>
+        <form id="default-form">
+          <h4 class="set-sub">Round button</h4><div id="default-button" class="set-list"></div>
+          <h4 class="set-sub">Behaviour</h4><div id="default-fields" class="set-grid"></div>
+          <div class="set-foot"><span id="defaults-status" class="hint grow" role="status"></span><button class="btn pri" type="submit" disabled>Save defaults</button></div>
+        </form>
+      </section>
+      <section class="set-card" id="set-ha">
+        <header><h3>Home Assistant</h3><p>The connection PicPak Builder uses for sensors, calendars, lists and the PicPak integration.</p></header>
+        <div class="set-row"><span id="ha-chip" class="chip">Checking…</span><span id="integration-status" class="grow"></span></div>
+        <p id="restart-banner" class="banner" hidden>Restart Home Assistant to finish updating the PicPak integration.</p>
+        <div class="set-row"><span class="hint grow">Sensor, calendar and list choices are remembered for speed. Refresh after adding them in Home Assistant.</span><button class="btn" id="reload-entities" type="button">Refresh lists</button></div>
+      </section>
+      <section class="set-card" id="set-sources">
+        <header><h3>Sources</h3><p>Calendars and photo libraries outside Home Assistant.</p></header>
+        <div id="source-settings" class="source-list"></div>
+      </section>
+      <section class="set-card" id="set-library">
+        <header><h3>Library</h3><p id="examples-hint"></p></header>
+        <div class="set-row"><span class="grow"></span><button class="btn tint" id="add-examples" type="button">Add examples</button></div>
+      </section>
+      <section class="set-card" id="set-about">
+        <header><h3>About</h3><p id="about-version"></p></header>
+        <p id="settings-content" class="hint"></p>
+        <div class="set-row"><a class="btn text" href="https://github.com/bramboe/picpak-builder/releases" target="_blank" rel="noopener">Changelog</a><a class="btn text" href="https://github.com/bramboe/picpak-builder/tree/main/docs" target="_blank" rel="noopener">Documentation</a></div>
+      </section>
     </div></div>
   </dialog>
 

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.0.56
+
+- On this screen is reorganised so different kinds of actions no longer look the same:
+  - The header holds what concerns the screen itself: its status, Preview playlist, Screen settings (gear) and Close.
+  - The facts read as a list (showing, playlist, next, order, quiet hours, rules, status). Quiet hours and rules have small inline Edit/View links instead of buttons.
+  - One action bar for changing what it shows: Change content (primary), Show something now, Pause.
+  - Simulated screens get a separate "Round button" strip for single, double and long presses.
+- Change content, Show something now and Split a photo use a picker with thumbnails, clear Items/Playlists tabs, a selected state and a short explanation. Double-click a choice to use it.
+- Settings is rebuilt as cards with a purpose line and a section bar: a segmented theme choice, round-button defaults and behaviour in the app's field style with a saved/unsaved state, a Home Assistant status chip with a restart banner when needed, and sources as rows whose connect form opens only when needed.
+- Quiet hours open in a small dialog with "Turn off". Library card buttons keep one height.
+
 ## 0.0.55
 
 - New Home Assistant actions for a real PicPak, safe to use before any backup:
