@@ -6,7 +6,7 @@ import {renderPanel} from "./on-screen.js";
 import {loadEntities} from "./editor.js";
 import {json} from "./api.js";
 import { haMode } from "./library.js";
-import { actionLabels,gestureLabels,options } from "./screen-settings.js";
+import { actionLabels,gestureLabels,options,actionPairs,batteryImpact } from "./screen-settings.js";
 
 /* Settings: everything that applies to the whole app, in cards. Each card says what it is for;
    fields use the app's filled style; long forms (sources) stay closed until you choose Connect. */
@@ -34,11 +34,12 @@ async function defaultsForm() {
   const form = $("#default-form"), list = $("#default-button"), box = $("#default-fields"), save = form.querySelector("button[type=submit]");
   const status = $("#defaults-status");
   save.disabled = true; list.replaceChildren(); box.replaceChildren(); status.textContent = "";
+  form.querySelectorAll(".set-impact").forEach(p => p.remove());
   const cfg = await api("settings/new-screens");
   const read = {};
   for (const [key, label] of Object.entries(gestureLabels)) {
     const row = document.createElement("div"); row.className = "set-press"; list.append(row);
-    const c = select(row, label, Object.entries(actionLabels).filter(([a]) => haMode() || !["run_script", "send_to_ha"].includes(a)), cfg.button[key].action);
+    const c = select(row, label, actionPairs(key, Object.entries(actionLabels).filter(([a]) => haMode() || !["run_script", "send_to_ha"].includes(a))), cfg.button[key].action);
     const slot = document.createElement("div"); slot.className = "set-target"; row.append(slot);
     let target, prop;
     async function update() {
@@ -54,7 +55,11 @@ async function defaultsForm() {
   }
   const minutes = select(box, "Check in every", [5, 15, 30, 60, 180].map(n => [String(n), n >= 60 ? (n / 60) + (n === 60 ? " hour" : " hours") : n + " minutes"]), String(cfg.checkin_minutes));
   const connection = select(box, "Connect over", [["ble", "Bluetooth"], ["ble_wifi", "Bluetooth and Wi-Fi"]], cfg.connection);
-  for (const c of [minutes, connection]) c.onchange = () => { status.textContent = "Unsaved changes"; };
+  const impact = document.createElement("p"); impact.className = "hint set-impact"; box.after(impact);
+  const why = document.createElement("p"); why.className = "hint set-impact"; impact.after(why);
+  const showImpact = () => { const i = batteryImpact(minutes.value, connection.value); impact.textContent = i.line; why.textContent = i.why; };
+  showImpact();
+  for (const c of [minutes, connection]) c.onchange = () => { status.textContent = "Unsaved changes"; showImpact(); };
   save.disabled = false;
   form.onsubmit = async e => {
     e.preventDefault(); save.disabled = true;

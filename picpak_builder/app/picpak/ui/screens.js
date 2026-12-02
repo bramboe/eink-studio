@@ -39,6 +39,9 @@ function startDemo(device, ids=[device.id]) {
   renderScreens(); renderPanel();
 }
 function screenView(device) {
+  const ident = state.identify?.[device.id];
+  if (ident && ident.until > Date.now())
+    return { src: `api/identify-image?number=${ident.number}&colour=${enc(ident.colour || "")}`, key: `id${ident.number}`, tags: `<span class="tag prev">Identify ${ident.number}</span>` };
   if (state.demo && state.demo.deviceIds.includes(device.id)) {
     const { playlist, index } = state.demo, id = playlist.design_ids[index], item = designById(id);
     return { src: `api/designs/${enc(id)}/preview?v=${enc(item?.updated_at || "")}`, key: `demo${id}`,
@@ -145,4 +148,11 @@ const selectedOrder = () => state.devices.filter(d => state.sel.has(d.id)).map(d
   addEventListener("resize", () => { stop(); pull = 0; const st = stops(); idx = Math.min(idx, st.length - 1); set(st[idx] || 0); });
 })();
 
-export {renderScreens, selectedOrder, screenView, startDemo, stopDemo};
+// Identify on a simulator: the card shows the identify image for 15 seconds.
+function showIdentify(deviceId, number, colour) {
+  state.identify = { ...(state.identify || {}), [deviceId]: { number, colour, until: Date.now() + 15000 } };
+  renderScreens();
+  document.querySelector(`[data-screen-id="${CSS.escape(deviceId)}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  setTimeout(renderScreens, 15100);
+}
+export {showIdentify, renderScreens, selectedOrder, screenView, startDemo, stopDemo};

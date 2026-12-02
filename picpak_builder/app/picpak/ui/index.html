@@ -221,8 +221,10 @@
         </section>
         <section data-flow="setup" class="flow-setup" hidden>
           <div class="flow-found" id="setup-found"></div>
-          <label class="fld"><span class="lbl">Name</span><input class="in" id="screen-name" required maxlength="60"></label>
+          <div class="setup-names"><label class="fld"><span class="lbl">Name</span><input class="in" id="screen-name" required maxlength="60"></label>
+          <label class="fld" id="screen-area-field" hidden><span class="lbl">Area</span><select class="in" id="screen-area"><option value="">No area</option></select></label></div>
           <div class="group"><span class="lbl">Case colour</span><div class="toggles" id="screen-colors"></div></div>
+          <div class="flow-firmware" id="setup-firmware" hidden></div>
           <div class="setup-first"><label class="fld"><span class="lbl">Show first</span><select class="in" id="first-content"></select></label><img id="first-preview" alt="What this screen shows first"></div>
         </section>
       </div>
@@ -235,6 +237,7 @@
   </dialog>
   <dialog id="remove-screen-dialog" class="small-dialog" aria-labelledby="remove-title"><div class="small-sheet"><h2 id="remove-title">Remove screen?</h2>
     <label class="fld">What should the screen show afterwards?<select class="in" id="remove-choice"><option value="keep">Keep the last image</option><option value="clear">Clear the screen</option></select></label>
+    <p class="hint remove-hint"><b>Keep the last image:</b> removed now; the frame keeps showing what it shows. <b>Clear the screen:</b> the frame gets a blank image at its next check-in and is removed then. Until that you can keep it after all.</p>
     <div class="form-actions"><button class="btn text" onclick="this.closest('dialog').close()">Cancel</button><button class="btn pri" id="confirm-remove">Remove screen</button></div></div></dialog>
   <dialog id="settings-dialog" class="sheet-dialog" aria-labelledby="settings-heading">
     <div class="sheet settings-sheet"><header class="sheet-head"><div class="grow"><p class="eyebrow">PicPak Builder</p><h2 id="settings-heading">Settings</h2></div><button class="hbtn close-settings" aria-label="Close settings"><svg class="i"><use href="#i-x"/></svg></button></header>

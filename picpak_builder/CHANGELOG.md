@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.0.63
+
+Completes the product owner's decisions in the screens and button handover (§12).
+
+- Identify: a frame can show an identify image (a big number, its colour name and the four panel colours), also on stock firmware. In Add screen every discovered frame has Identify, which asks first because it replaces what the frame shows and takes about a minute. Screen settings has Identify for every screen; a simulator shows the image on its card for 15 seconds.
+- Case colour from the serial number: a stock serial (D2 + unit id + N/W/B/R) sets the colour by itself.
+- Add screen, setup step: the name comes from the area of the proxy that hears the frame best (else PicPak + the unit id), there is a Home Assistant area picker prefilled with that area, and a firmware panel (stock: works now over Bluetooth, PicPak Builder firmware "coming soon", backup first). The list says which proxy hears a frame by name.
+- Removing with "Clear the screen" now waits for the screen: it gets a blank image at its next check-in (at once for a linked frame in reach) and is removed then. Until that it shows "Removing… (waiting for screen)" with Keep this screen, which brings its content and rules back. The dialog explains both choices.
+- Battery impact next to Check in every and Connect over, in Screen settings and in the defaults for new screens: relative to the default, updated live, with why. Estimate until measured on a frame.
+- The double-press row offers "No double press (single press acts at once)".
+- Check-in intervals of an hour or more read as hours.
+
 ## 0.0.62
 
 - Discovered frames: a placeholder serial number made of zeros (as the C6 test board sends) is no longer shown, and a serial that already starts with "SN" is not shown as "SN SN…".

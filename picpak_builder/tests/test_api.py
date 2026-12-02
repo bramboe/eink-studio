@@ -40,6 +40,48 @@ class BuilderApiTests(unittest.TestCase):
         self.client.__exit__(None, None, None)
         self.tempdir.cleanup()
 
+    def test_case_colour_and_name_come_from_a_stock_serial(self):
+        from picpak.devices import colour_from_serial, name_from_serial
+
+        self.assertEqual(colour_from_serial("D2AB12N"), "black")
+        self.assertEqual(colour_from_serial("d2ab12r"), "red")
+        self.assertIsNone(colour_from_serial("SN000000000000"))
+        self.assertIsNone(colour_from_serial(None))
+        self.assertEqual(name_from_serial("D2AB12B"), "PicPak AB12")
+        self.assertIsNone(name_from_serial("C6SIM-0001"))
+
+    def test_identify_image_and_simulator_identify(self):
+        response = self.client.get("/api/identify-image?number=3&colour=blue")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(Image.open(BytesIO(response.content)).size, (400, 300))
+        self.assertEqual(self.client.get("/api/identify-image?number=0").status_code, 422)
+        screen = self.client.post("/api/devices", json={"name": "Hall", "case_color": "red"}).json()
+        result = self.client.post(f"/api/devices/{screen['id']}/identify").json()
+        self.assertEqual(result["colour"], "red")
+        self.assertFalse(result["sent"])  # a simulator only shows it in the app
+
+    def test_new_screen_gets_its_area(self):
+        screen = self.client.post("/api/devices", json={"name": "Hall", "area_id": "hallway"}).json()
+        self.assertEqual(screen["area_id"], "hallway")
+
+    def test_remove_with_clear_waits_for_the_screen_and_can_be_cancelled(self):
+        item = self.client.post(
+            "/api/designs/template", data={"name": "Note", "template_id": "text", "values": '{"text": "Hi"}'}
+        ).json()
+        screen = self.client.post(
+            "/api/devices", json={"name": "Hall", "assignment": {"type": "item", "item_id": item["id"]}}
+        ).json()
+        self.assertEqual(self.client.delete(f"/api/devices/{screen['id']}?clear=true").status_code, 204)
+        listed = {d["id"]: d for d in self.client.get("/api/devices").json()}
+        self.assertTrue(listed[screen["id"]]["removing"])  # still there, waiting for its check-in
+        self.assertEqual(listed[screen["id"]]["pending"][0]["kind"], "remove")
+        kept = self.client.post(f"/api/devices/{screen['id']}/cancel-removal").json()
+        self.assertFalse(kept.get("removing"))
+        self.assertEqual(kept["assignment"]["item_id"], item["id"])  # content back
+        self.client.delete(f"/api/devices/{screen['id']}?clear=true")
+        self.client.post(f"/api/devices/{screen['id']}/refresh")  # the check-in clears and removes it
+        self.assertNotIn(screen["id"], [d["id"] for d in self.client.get("/api/devices").json()])
+
     def test_a_photo_upload_without_the_file_explains_itself(self):
         for path in ("/api/designs", "/api/render/preview"):
             response = self.client.post(path, data={"name": "IMG_1234"})

@@ -14,7 +14,7 @@ import os
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
 import voluptuous as vol
-from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import area_registry as ar, config_validation as cv, device_registry as dr
 
 from .coordinator import PicPakCoordinator
 from .ble import (
@@ -47,10 +47,30 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     if not hass.services.has_service(DOMAIN, "nearby"):
 
+        def proxy(source):
+            """The proxy's name and Home Assistant area, so a new screen can be named and placed."""
+            devices, areas = dr.async_get(hass), ar.async_get(hass)
+            mac = source.lower()
+            device = devices.async_get_device(
+                connections={(dr.CONNECTION_BLUETOOTH, mac)}
+            ) or devices.async_get_device(connections={(dr.CONNECTION_NETWORK_MAC, mac)})
+            area = areas.async_get_area(device.area_id) if device and device.area_id else None
+            return {
+                "proxy_name": (device.name_by_user or device.name) if device else None,
+                "proxy_area": area.id if area else None,
+                "proxy_area_name": area.name if area else None,
+            }
+
         async def list_nearby(call):
             return {
                 "screens": [
-                    {"address": address, "name": info.name, "rssi": info.rssi, "proxy": info.source}
+                    {
+                        "address": address,
+                        "name": info.name,
+                        "rssi": info.rssi,
+                        "proxy": info.source,
+                        **proxy(info.source),
+                    }
                     for address, info in nearby(hass).items()
                 ]
             }
