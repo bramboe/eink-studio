@@ -1,6 +1,6 @@
 # Actions review — PicPak Builder v0.0.53 (2 December 2026)
 
-**For:** the implementer (ChatGPT/Codex), with decisions from the product owner. **Status:** proposal, nothing built.
+**For:** the implementer (ChatGPT/Codex), with decisions from the product owner. **Status:** implemented in v0.0.54 (PR #2). Library import/export remains a later feature.
 **Based on:** `main` at `b7ec9b4` (v0.0.53, after PR #1), walked through in a browser against a simulated Home Assistant.
 **Question from the product owner:** what is the difference between *Settings* (top right) and *Add screen*? Settings should be central. The screen cards are too busy. It is unclear what is loaded on a screen, and there is no place to manage that once you tap a screen. Two sections, "Content" and "Content loaded on screen"?
 
@@ -203,13 +203,13 @@ Net effect:
 
 ## 6. Acceptance checklist
 
-- [ ] One place to change what a screen shows (*Change content*), plus the library shortcut. Both act immediately and offer Undo.
-- [ ] Selecting a screen shows: current image, source, now/next with times, order, quiet hours, interrupting rules, status.
-- [ ] Screen cards have no overlay buttons; one status chip at most.
-- [ ] Library cards: one primary button that names its target, plus a ⋯ menu.
-- [ ] Settings holds all app-wide options in sections; no device or content actions in it. The header has only Search and ⚙.
-- [ ] Screen settings has no content fields.
-- [ ] Works on a phone: the panel sits between the screen row and the library.
+- [x] One place to change what a screen shows (*Change content*), plus the library shortcut. Both act immediately and offer Undo.
+- [x] Selecting a screen shows: current image, source, now/next with times, order, quiet hours, interrupting rules, status.
+- [x] Screen cards have no overlay buttons; one status chip at most.
+- [x] Library cards: one primary button that names its target, plus a ⋯ menu.
+- [x] Settings holds all app-wide options in sections; no device or content actions in it. The header has only Search and ⚙.
+- [x] Screen settings has no content fields.
+- [x] Works on a phone: the panel sits between the screen row and the library.
 
 ## 7. Questions for the product owner
 

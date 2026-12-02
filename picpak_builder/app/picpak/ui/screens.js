@@ -4,7 +4,7 @@ import {renderPanel, screenStatus} from "./on-screen.js";
 import { renderAll, refresh } from "./navigation.js";
 import { renderGallery } from "./library.js";
 import { openPlaylist } from "./playlists.js";
-import { openManage, moveScreen, wireRoundButton } from "./screen-settings.js";
+import { moveScreen } from "./screen-settings.js";
 import { openScreenDialog } from "./add-screen.js";
 
 /* ---------- screens ---------- */
@@ -39,7 +39,6 @@ function startDemo(device, ids=[device.id]) {
   renderScreens(); renderPanel();
 }
 function screenView(device) {
-  const a = device.assignment || null;
   if (state.demo && state.demo.deviceIds.includes(device.id)) {
     const { playlist, index } = state.demo, id = playlist.design_ids[index], item = designById(id);
     return { src: `api/designs/${enc(id)}/preview?v=${enc(item?.updated_at || "")}`, key: `demo${id}`,
@@ -50,12 +49,8 @@ function screenView(device) {
     if (state.preview.split && order.length >= 2 && order.length <= 4) return { src: `api/designs/${enc(item.id)}/preview-slice?index=${index}&count=${order.length}`, key: `p${item.id}/${index}/${order.length}`, tags: `<span class="tag prev">Preview</span><span class="tag">${index + 1}/${order.length}</span>` };
     return { src: `api/designs/${enc(item.id)}/preview`, key: `p${item.id}`, tags: '<span class="tag prev">Preview</span>' };
   }
-  let tags = "";
-  if (a?.rule_id) tags = `<span class="tag alert">${icon("bell")}Rule</span>`;
-  else if (a?.type === "playlist") { const pl = playlistById(a.playlist_id); if (pl) tags = `<span class="tag">${icon(pl.enabled ? "play" : "pause")}${esc(pl.name)}</span>`; }
-  if (a?.slice && a.slice.count > 1) tags += `<span class="tag">${a.slice.index + 1}/${a.slice.count}</span>`;
-  if (!device.current_item && !device.updated_at) return { src: "", key: "", tags };
-  return { src: `api/devices/${enc(device.id)}/preview?updated=${enc(device.updated_at || "")}`, key: `d${device.updated_at || ""}`, tags };
+  if (!device.current_item && !device.updated_at) return { src: "", key: "" };
+  return { src: `api/devices/${enc(device.id)}/preview?updated=${enc(device.updated_at || "")}`, key: `d${device.updated_at || ""}` };
 }
 function renderScreens() {
   const list = $("#screen-list"), keep = isRow() ? list.scrollLeft : list.scrollTop; list.replaceChildren();
@@ -82,6 +77,7 @@ function renderScreens() {
     // so a tap there adds or removes. Clicking the only selected screen again clears the selection.
     el.addEventListener("pointerdown", e => { el.dataset.touch = String(e.pointerType === "touch" || e.pointerType === "pen"); });
     el.onclick = e => {
+      stopDemo(false);
       const multi = e.metaKey || e.ctrlKey || e.shiftKey || el.dataset.touch === "true";
       if (multi) { if (selected) state.sel.delete(device.id); else state.sel.add(device.id); }
       else if (selected && state.sel.size === 1) state.sel.clear();

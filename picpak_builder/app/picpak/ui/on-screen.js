@@ -38,6 +38,7 @@ export async function assign(assignment,targets=picked()){
   });
 }
 function picker(devices,mode="content"){
+  stopDemo(false);
   const dlg=document.createElement("dialog");dlg.className="small-dialog";
   dlg.innerHTML='<div class="small-sheet"><h2></h2><div class="panel-actions tabs"></div><div class="picker-list"></div><div class="duration"></div><div class="panel-actions foot"></div></div>';
   document.body.append(dlg); $("h2",dlg).textContent={content:"Change content",temporary:"Show something now",split:"Split a photo"}[mode];

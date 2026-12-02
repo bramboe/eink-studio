@@ -43,7 +43,7 @@ function renderRules() {
   const list = $("#rule-list"); list.replaceChildren(); $("#rule-count").textContent = state.rules.length ? String(state.rules.length) : "";
   if(state.ruleScreen){const clear=document.createElement("button"); clear.className="btn text"; clear.textContent="Show all rules"; clear.onclick=()=>{state.ruleScreen=null;renderRules();};list.append(clear);}
   if (!state.rules.length) { list.innerHTML = '<div class="card empty-card">No rules yet. Add one to show an item when a time or Home Assistant state matches.</div>'; return; }
-  state.rules.filter(r => !state.ruleScreen || r.target_device_ids?.includes(state.ruleScreen)).forEach(rule => {
+  state.rules.filter(r => !state.ruleScreen || (r.enabled && r.target_device_ids?.includes(state.ruleScreen))).forEach(rule => {
     const item = designById(rule.design_id), on = rule.enabled !== false, time = rule.trigger.type === "time";
     const screens = state.devices.filter(d => (rule.target_device_ids || []).includes(d.id));
     const c = document.createElement("article"); c.className = "card rule" + (on ? "" : " off");

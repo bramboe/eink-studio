@@ -99,7 +99,7 @@ $("#screen-form").addEventListener("submit", async e => {
     if (linked && first) {
       toast("Screen added. Sending the first image to the C6…");
       try { await api("devices/"+enc(device.id)+"/send-frame",{method:"POST"}); toast("First image confirmed by the C6."); }
-      catch(error) { toast("Screen added. Retry the image from Manage. "+error.message); }
+      catch(error) { toast("Screen added. Retry the image from Screen settings. "+error.message); }
     } else toast("Screen added.");
   }
   catch (error) { $("#screen-status").textContent = error.message; }
