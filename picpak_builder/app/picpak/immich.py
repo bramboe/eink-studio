@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote, urlencode, urlsplit, urlunsplit
+from urllib.parse import urlsplit, urlunsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 MAX_RESPONSE = 20 * 1024 * 1024
@@ -98,10 +98,12 @@ def parse_assets(response: Any) -> list[dict]:
     for item in items:
         if not isinstance(item, dict) or not isinstance(item.get("id"), str):
             continue
-        normalized.append({
-            "id": item["id"],
-            "name": item.get("originalFileName") or item.get("fileName") or "Immich photo",
-            "created_at": item.get("fileCreatedAt"),
-            "type": item.get("type", "IMAGE"),
-        })
+        normalized.append(
+            {
+                "id": item["id"],
+                "name": item.get("originalFileName") or item.get("fileName") or "Immich photo",
+                "created_at": item.get("fileCreatedAt"),
+                "type": item.get("type", "IMAGE"),
+            }
+        )
     return normalized

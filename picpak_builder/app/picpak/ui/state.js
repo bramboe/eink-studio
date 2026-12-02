@@ -1,0 +1,43 @@
+
+const $ = (s, root = document) => root.querySelector(s);
+const $$ = (s, root = document) => [...root.querySelectorAll(s)];
+const icon = id => `<svg class="i"><use href="#i-${id}"/></svg>`;
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+// Phones and tablets have no ⌘/Ctrl key: there a tap adds or removes a screen.
+const pointer = {last:null};
+const touchFirst = () => pointer.last ? pointer.last !== "mouse" : matchMedia("(pointer: coarse)").matches;
+function setField(control, value, property = "value") { control[property] = value; control._syncSel?.(); }
+const enc = encodeURIComponent;
+
+const state = {
+  info: null, devices: [], designs: [], playlists: [], rules: [], templates: [],
+  sel: new Set(), preview: null, filter: "all", view: "items", showOriginal: new Set(),
+  edit: null, editorTemplate: "photo", previewTimer: null,
+};
+
+const HOUSINGS = {
+  black: { h: "#1d1e20", lab: "#f4f5f3", name: "Black" },
+  white: { h: "#e9e9e5", lab: "#3a3c3a", name: "White" },
+  blue: { h: "#2c5891", lab: "#f4f5f3", name: "Blue" },
+  red: { h: "#b3352c", lab: "#fff", name: "Red" },
+};
+const TYPES = {
+  photo: { label: "Photo", plural: "Photos", icon: "image" },
+  photo_clock: { label: "Photo and clock", plural: "Photo and clock", icon: "image" },
+  text: { label: "Text", plural: "Text", icon: "type", sub: "Typography" },
+  agenda: { label: "Agenda", plural: "Agendas", icon: "cal", sub: "Live from HA", subLocal: "Your events" },
+  weather_calendar: { label: "Weather and calendar", plural: "Weather and calendar", icon: "cal" },
+  drawing: { label: "Drawing", plural: "Drawings", icon: "edit", sub: "Draw by hand" },
+  weekly_menu: { label: "Weekly menu", plural: "Weekly menus", icon: "food", sub: "What we eat" },
+  reminders: { label: "Reminders", plural: "Reminders", icon: "checks", sub: "Lists" },
+  sensor: { label: "Sensor", plural: "Sensors", icon: "gauge", sub: "Value from HA" },
+  energy: { label: "Energy", plural: "Energy", icon: "gauge" },
+  notification: { label: "Notification", plural: "Notifications", icon: "bell" },
+};
+const TILE_TYPES = ["text", "drawing", "agenda", "weekly_menu", "reminders", "sensor"];
+const typeOf = item => item.template || item.type || "photo";
+const typeInfo = id => TYPES[id] || { label: id.replace(/_/g, " "), plural: id.replace(/_/g, " "), icon: "image" };
+const isPhoto = item => typeOf(item) === "photo" || item.type === "photo";
+
+export { $, state, plural, icon, esc, $$, setField, enc, HOUSINGS, touchFirst, TILE_TYPES, typeInfo, typeOf, TYPES, isPhoto, pointer };

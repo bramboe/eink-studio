@@ -1,0 +1,403 @@
+from __future__ import annotations
+
+import base64
+import re
+import shutil
+from datetime import datetime, timedelta, timezone
+
+from fastapi import Body, HTTPException
+from fastapi.responses import FileResponse, Response
+
+from picpak.config import Settings
+from picpak.schedule import (
+    _write as _write_schedule,
+    list_playlists,
+    list_rules,
+)
+from picpak.devices import (
+    display_item,
+    get_device,
+    get_device_state,
+    image_path as device_image_path,
+    list_devices as get_devices,
+    create_simulated_device,
+    default_preferences,
+    update_device,
+    update_settings,
+    remove_device,
+    reorder_devices,
+    checkin,
+    set_assignments,
+)
+
+from fastapi import APIRouter
+from picpak.designs_store import _design_path, _read_design, _save_simulator_state
+from picpak import ha_client
+from picpak.scheduler import _detach_devices_from_playlists
+
+
+def build_router(settings: Settings):
+    router = APIRouter()
+
+    @router.get("/api/devices")
+    async def list_devices() -> list[dict]:
+        """Return the ordered screen inventory and last known display state."""
+        return get_devices(settings)
+
+    async def c6_service(service, payload):
+        result = await ha_client._ha_api_post(
+            settings,
+            "services/picpak/" + service,
+            payload,
+            return_response=True,
+            timeout=110 if "frame" in payload else 25,
+        )
+        response = result.get("service_response") if isinstance(result, dict) else None
+        if not isinstance(response, dict):
+            raise HTTPException(502, "Update the PicPak integration and restart Home Assistant")
+        return response
+
+    @router.get("/api/devices/discovered")
+    async def discovered_screens():
+        if not settings.is_ha_app:
+            return []
+        rows = (await c6_service("nearby", {})).get("screens", [])
+        linked = {d.get("ble_address") for d in get_devices(settings)}
+        return [{**r, "already_added": r["address"] in linked} for r in rows]
+
+    @router.post("/api/devices/discovered/{address}/identify")
+    async def identify_nearby(address: str):
+        return await c6_service("contact_c6", {"address": address})
+
+    @router.post("/api/devices/{device_id}/send-frame")
+    async def send_c6_frame(device_id: str):
+        device = get_device(settings, device_id)
+        if not device.get("ble_address"):
+            raise HTTPException(422, "Choose a linked C6")
+        path = device_image_path(settings, device_id, "frame.bin")
+        if not path.is_file():
+            raise HTTPException(409, "Choose content for this screen first")
+        return await c6_service(
+            "contact_c6",
+            {"address": device["ble_address"], "frame": base64.b64encode(path.read_bytes()).decode("ascii")},
+        )
+
+    @router.post("/api/devices", status_code=201)
+    async def add_device(payload: dict = Body(...)) -> dict:
+        """Add a development simulator representing another PicPak screen."""
+        kind = payload.get("kind", "simulator")
+        if kind not in ("simulator", "c6"):
+            raise HTTPException(422, "Choose a simulated screen")
+        assignment = payload.get("assignment")
+        design = None
+        if assignment is not None:
+            if not isinstance(assignment, dict):
+                raise HTTPException(422, "Choose first content")
+            if assignment.get("type") == "playlist":
+                playlist = next(
+                    (p for p in list_playlists(settings) if p["id"] == assignment.get("playlist_id")), None
+                )
+                if not playlist or not playlist.get("design_ids"):
+                    raise HTTPException(422, "Choose a playlist with content")
+                first_id = playlist["design_ids"][0]
+            elif assignment.get("type") == "item" and isinstance(assignment.get("item_id"), str):
+                first_id = assignment["item_id"]
+            else:
+                raise HTTPException(422, "Choose an item or playlist")
+            design = _read_design(_design_path(settings, first_id))
+        address = None
+        if kind == "c6":
+            address = payload.get("discovery_token")
+            if not isinstance(address, str) or not any(
+                r["address"] == address for r in await discovered_screens()
+            ):
+                raise HTTPException(422, "Choose a nearby C6")
+            identity = await identify_nearby(address)
+            if identity.get("hw_version") != "C6-SIM":
+                raise HTTPException(422, "Unexpected board identity")
+            if any(d.get("ble_address") == address for d in get_devices(settings)):
+                raise HTTPException(409, "Screen already added")
+        screen = create_simulated_device(settings, payload.get("name"), payload.get("case_color", "black"))
+        if address:
+            update_device(
+                settings,
+                screen["id"],
+                {
+                    "ble_address": address,
+                    "firmware": {"mode": "c6", "version": identity.get("sw_version")},
+                    "serial": identity.get("serial"),
+                },
+            )
+        if assignment:
+            try:
+                await assign_screens({"device_ids": [screen["id"]], "assignment": assignment})
+                if assignment["type"] == "playlist":
+                    display_item(settings, screen["id"], design)
+            except Exception:
+                _detach_devices_from_playlists(settings, [screen["id"]])
+                remove_device(settings, screen["id"])
+                raise
+        return get_device(settings, screen["id"])
+
+    @router.post("/api/devices/assign")
+    async def assign_screens(payload: dict = Body(...)) -> dict:
+        device_ids = payload.get("device_ids")
+        assignment = payload.get("assignment")
+        if (
+            not isinstance(device_ids, list)
+            or not device_ids
+            or any(not isinstance(value, str) for value in device_ids)
+        ):
+            raise HTTPException(422, "Choose one or more screens")
+        if len(set(device_ids)) != len(device_ids):
+            raise HTTPException(422, "Choose each screen only once")
+        for device_id in device_ids:
+            get_device(settings, device_id)
+        if assignment is not None:
+            if not isinstance(assignment, dict) or assignment.get("type") not in {"item", "playlist"}:
+                raise HTTPException(422, "Choose an item or playlist assignment")
+            if assignment["type"] == "item":
+                item_id = assignment.get("item_id")
+                if not isinstance(item_id, str):
+                    raise HTTPException(422, "An item assignment needs an item ID")
+                design = _read_design(_design_path(settings, item_id))
+                split = assignment.get("slice")
+                if split is not None and (
+                    not isinstance(split, dict)
+                    or isinstance(split.get("count"), bool)
+                    or split.get("count") not in {2, 3, 4}
+                    or len(device_ids) != split.get("count")
+                    or len(set(device_ids)) != len(device_ids)
+                ):
+                    raise HTTPException(422, "Choose 2–4 unique screens, one for each image slice")
+                _detach_devices_from_playlists(settings, device_ids)
+                set_assignments(settings, device_ids, assignment)
+                devices = [get_device(settings, device_id) for device_id in device_ids]
+                for position, device in enumerate(devices):
+                    slice_info = {"index": position, "count": len(devices)} if split else None
+                    display_item(
+                        settings,
+                        device["id"],
+                        design,
+                        assignment={"type": "item", "item_id": item_id, "slice": slice_info},
+                        slice_info=slice_info,
+                    )
+                return {"devices": get_devices(settings)}
+            playlist_id = assignment.get("playlist_id")
+            playlists = list_playlists(settings)
+            playlist = next((item for item in playlists if item.get("id") == playlist_id), None)
+            if playlist is None:
+                raise HTTPException(404, "Playlist not found")
+            playlists = _detach_devices_from_playlists(settings, device_ids, keep_playlist=playlist_id)
+            playlist = next(item for item in playlists if item.get("id") == playlist_id)
+            set_assignments(settings, device_ids, assignment)
+            playlist["target_device_ids"] = sorted(
+                set(playlist.get("target_device_ids", [])) | set(device_ids)
+            )
+            _write_schedule(settings.data_dir / "playlists.json", playlists)
+        else:
+            _detach_devices_from_playlists(settings, device_ids)
+            set_assignments(settings, device_ids, None)
+        return {"devices": get_devices(settings)}
+
+    @router.patch("/api/devices/{device_id}")
+    async def rename_device(device_id: str, payload: dict = Body(...)) -> dict:
+        if not payload or set(payload) - {"name", "area_id"}:
+            raise HTTPException(422, "Choose a screen name or area")
+        if "name" in payload:
+            name = payload["name"]
+            if not isinstance(name, str) or not 1 <= len(name.strip()) <= 60:
+                raise HTTPException(422, "Enter a screen name of up to 60 characters")
+            payload["name"] = name.strip()
+        area = payload.get("area_id")
+        if area is not None and (not isinstance(area, str) or len(area) > 100):
+            raise HTTPException(422, "Invalid area")
+        return update_device(settings, device_id, payload)
+
+    @router.put("/api/devices/order")
+    async def order_screens(payload: list = Body(...)) -> list:
+        reorder_devices(settings, payload)
+        return get_devices(settings)
+
+    async def validate_mapping(mapping: dict) -> None:
+        if not isinstance(mapping, dict) or set(mapping) != {"single", "double", "long"}:
+            raise HTTPException(422, "Choose actions for single, double and long press")
+        for choice in mapping.values():
+            if not isinstance(choice, dict):
+                raise HTTPException(422, "Invalid button action")
+            action = choice.get("action")
+            allowed = (
+                "next_item",
+                "previous_item",
+                "show_item",
+                "switch_playlist",
+                "toggle_pause",
+                "show_status",
+                "refresh_now",
+                "none",
+                "send_to_ha",
+                "run_script",
+            )
+            if action not in allowed or (action in ("send_to_ha", "run_script") and not settings.is_ha_app):
+                raise HTTPException(422, "Choose an available button action")
+            parameter = {
+                "show_item": "item_id",
+                "switch_playlist": "playlist_id",
+                "run_script": "entity_id",
+            }.get(action)
+            if set(choice) != ({"action", parameter} if parameter else {"action"}):
+                raise HTTPException(422, "Choose a target for this action")
+            if parameter and not isinstance(choice[parameter], str):
+                raise HTTPException(422, "Invalid action target")
+            if action == "show_item":
+                _read_design(_design_path(settings, choice[parameter]))
+            elif action == "switch_playlist" and not any(
+                p["id"] == choice[parameter] for p in list_playlists(settings)
+            ):
+                raise HTTPException(422, "Playlist not found")
+            elif action == "run_script":
+                if not re.fullmatch(r"script\.[a-z0-9_]+", choice[parameter]):
+                    raise HTTPException(422, "Choose a Home Assistant script")
+                await ha_client._ha_api_get(settings, "states/" + choice[parameter])
+
+    @router.get("/api/settings/new-screens")
+    async def new_screen_defaults() -> dict:
+        return default_preferences(settings)
+
+    @router.put("/api/settings/new-screens")
+    async def save_new_screen_defaults(payload: dict = Body(...)) -> dict:
+        if (
+            set(payload) != {"button", "checkin_minutes", "connection"}
+            or type(payload["checkin_minutes"]) is not int
+            or payload["checkin_minutes"] not in (5, 15, 30, 60, 180)
+            or payload["connection"] not in ("ble", "ble_wifi")
+        ):
+            raise HTTPException(422, "Invalid defaults for new screens")
+        await validate_mapping(payload["button"])
+        _write_schedule(settings.data_dir / "new-screens.json", payload)
+        return payload
+
+    @router.put("/api/devices/{device_id}/settings")
+    async def save_screen_settings(device_id: str, payload: dict = Body(...)) -> dict:
+        await validate_mapping(payload.get("button"))
+        return update_settings(settings, device_id, payload)
+
+    @router.post("/api/devices/{device_id}/refresh")
+    async def refresh_screen(device_id: str) -> dict:
+        return checkin(settings, device_id)
+
+    @router.post("/api/devices/{device_id}/press")
+    async def press_button(device_id: str, payload: dict = Body(...)) -> dict:
+        press = payload.get("press")
+        if set(payload) - {"press", "try_action"} or press not in ("single", "double", "long"):
+            raise HTTPException(422, "Choose single, double or long press")
+        device = get_device(settings, device_id)
+        choice = device["settings"]["button"][press]
+        if "try_action" in payload:
+            choice = payload["try_action"]
+            await validate_mapping({**device["settings"]["button"], press: choice})
+        checkin(settings, device_id)
+        action = choice["action"]
+        now = datetime.now(timezone.utc)
+        event = {"screen_id": device_id, "press": press, "action": action, "pressed_at": now.isoformat()}
+        playlist_id = (device.get("assignment") or {}).get("playlist_id")
+        if action == "switch_playlist":
+            playlist_id = choice["playlist_id"]
+            await assign_screens(
+                {"device_ids": [device_id], "assignment": {"type": "playlist", "playlist_id": playlist_id}}
+            )
+        if action in ("next_item", "previous_item", "switch_playlist"):
+            playlist = next((p for p in list_playlists(settings) if p["id"] == playlist_id), {})
+            items = playlist.get("design_ids", [])
+            if items:
+                shown = (get_device_state(settings, device_id).get("current_item") or {}).get("id")
+                index = 0
+                if shown in items and action != "switch_playlist":
+                    index = (items.index(shown) + (-1 if action == "previous_item" else 1)) % len(items)
+                display_item(settings, device_id, _read_design(_design_path(settings, items[index])))
+        elif action == "show_item":
+            await assign_screens(
+                {"device_ids": [device_id], "assignment": {"type": "item", "item_id": choice["item_id"]}}
+            )
+        elif action == "toggle_pause":
+            update_device(settings, device_id, {"paused": not device.get("paused", False)})
+        elif action == "show_status":
+            update_device(settings, device_id, {"status_until": (now + timedelta(seconds=30)).isoformat()})
+        update_device(settings, device_id, {"last_press": event})
+        if settings.is_ha_app:
+            await ha_client._ha_api_post(settings, "events/picpak_builder_press", event)
+            if action == "run_script":
+                await ha_client._ha_api_post(
+                    settings, "services/script/turn_on", {"entity_id": choice["entity_id"]}
+                )
+        return event
+
+    @router.delete("/api/devices/{device_id}", status_code=204)
+    async def remove_screen(device_id: str, clear: bool = False) -> Response:
+        get_device(settings, device_id)
+        _detach_devices_from_playlists(settings, [device_id])
+        rules = list_rules(settings)
+        for rule in rules:
+            targets = rule.get("target_device_ids", ["simulator"])
+            if device_id in targets:
+                rule["target_device_ids"] = [key for key in targets if key != device_id]
+                if not rule["target_device_ids"]:
+                    rule["enabled"] = False
+        _write_schedule(settings.data_dir / "rules.json", rules)
+        remove_device(settings, device_id)
+        if clear:
+            shutil.rmtree(settings.data_dir / "devices" / device_id, ignore_errors=True)
+            if device_id == "simulator":
+                shutil.rmtree(settings.data_dir / "simulator", ignore_errors=True)
+        return Response(status_code=204)
+
+    @router.get("/api/devices/{device_id}/preview")
+    async def device_preview(device_id: str) -> Response:
+        path = device_image_path(settings, device_id, "preview.png")
+        if not path.is_file():
+            raise HTTPException(404, "This screen has no displayed item yet")
+        return FileResponse(path, media_type="image/png")
+
+    @router.get("/api/devices/{device_id}/frame")
+    async def device_frame(device_id: str) -> Response:
+        path = device_image_path(settings, device_id, "frame.bin")
+        if not path.is_file():
+            raise HTTPException(404, "This screen has no displayed item yet")
+        return FileResponse(path, media_type="application/octet-stream", filename=f"{device_id}-frame.bin")
+
+    @router.post("/api/devices/{device_id}/show")
+    async def show_on_device(device_id: str, payload: dict = Body(...)) -> dict:
+        item_id = payload.get("item_id", payload.get("design_id"))
+        if not isinstance(item_id, str):
+            raise HTTPException(422, "item_id is required")
+        design = _read_design(_design_path(settings, item_id))
+        return display_item(
+            settings, device_id, design, assignment={"type": "item", "item_id": item_id, "slice": None}
+        )
+
+    @router.post("/api/devices/simulator/show")
+    async def simulator_show(payload: dict = Body(...)) -> dict:
+        """Show a previously rendered design on the simulator."""
+        design_id = payload.get("design_id")
+        if not isinstance(design_id, str):
+            raise HTTPException(422, "design_id is required")
+        design = _read_design(_design_path(settings, design_id))
+        return _save_simulator_state(settings, design)
+
+    @router.get("/api/devices/simulator/preview")
+    async def simulator_preview() -> Response:
+        """Return the image currently displayed by the simulator."""
+        path = settings.data_dir / "simulator" / "preview.png"
+        if not path.is_file():
+            raise HTTPException(404, "The simulator is not displaying a design yet")
+        return FileResponse(path, media_type="image/png")
+
+    @router.get("/api/devices/simulator/frame")
+    async def simulator_frame() -> Response:
+        """Return the exact 30,000-byte framebuffer currently held by the simulator."""
+        path = settings.data_dir / "simulator" / "frame.bin"
+        if not path.is_file():
+            raise HTTPException(404, "The simulator is not displaying a design yet")
+        return FileResponse(path, media_type="application/octet-stream", filename="picpak-frame.bin")
+
+    return router

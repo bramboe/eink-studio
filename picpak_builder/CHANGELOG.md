@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.53
+
+- Screens use large add choices, registered Home Assistant areas, and mobile layouts with two create tiles per row. Try a button action before saving its mapping.
+- Split the HTTP API and browser UI by feature, centralise atomic storage and move the C6 sources outside the image context.
+- Add version checks, linting and browser regression coverage to the release workflow.
+
 ## 0.0.52
 
 - In Home Assistant, choose **Add screen → PicPak nearby · C6 test board**. Identify the board by reading its hardware and firmware version and link it without typing a Bluetooth address.

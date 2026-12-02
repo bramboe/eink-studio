@@ -13,8 +13,11 @@ SERVICE = normalize_uuid("FF00")
 
 
 def nearby(hass):
-    return {info.address.upper(): info for info in bluetooth.async_discovered_service_info(hass, connectable=True)
-            if info.name == "PICPAK-C6-SIM" and SERVICE in (u.lower() for u in info.service_uuids)}
+    return {
+        info.address.upper(): info
+        for info in bluetooth.async_discovered_service_info(hass, connectable=True)
+        if info.name == "PICPAK-C6-SIM" and SERVICE in (u.lower() for u in info.service_uuids)
+    }
 
 
 async def exchange(hass, address, frame=None):

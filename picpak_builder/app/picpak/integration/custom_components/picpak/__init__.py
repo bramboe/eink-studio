@@ -39,20 +39,35 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.data[DOMAIN][entry.entry_id] = coordinator
 
     if not hass.services.has_service(DOMAIN, "nearby"):
+
         async def list_nearby(call):
-            return {"screens": [{"address": address, "name": info.name, "rssi": info.rssi, "proxy": info.source}
-                                for address, info in nearby(hass).items()]}
+            return {
+                "screens": [
+                    {"address": address, "name": info.name, "rssi": info.rssi, "proxy": info.source}
+                    for address, info in nearby(hass).items()
+                ]
+            }
 
         async def contact_c6(call):
             frame = call.data.get("frame")
             raw = base64.b64decode(frame, validate=True) if frame is not None else None
             return await exchange(hass, call.data["address"], raw)
 
-        hass.services.async_register(DOMAIN, "nearby", list_nearby, schema=vol.Schema({}),
-                                     supports_response=SupportsResponse.ONLY)
-        hass.services.async_register(DOMAIN, "contact_c6", contact_c6, supports_response=SupportsResponse.ONLY,
-                                     schema=vol.Schema({vol.Required("address"): cv.string,
-                                                        vol.Optional("frame"): vol.All(cv.string, vol.Length(min=40000, max=40000))}))
+        hass.services.async_register(
+            DOMAIN, "nearby", list_nearby, schema=vol.Schema({}), supports_response=SupportsResponse.ONLY
+        )
+        hass.services.async_register(
+            DOMAIN,
+            "contact_c6",
+            contact_c6,
+            supports_response=SupportsResponse.ONLY,
+            schema=vol.Schema(
+                {
+                    vol.Required("address"): cv.string,
+                    vol.Optional("frame"): vol.All(cv.string, vol.Length(min=40000, max=40000)),
+                }
+            ),
+        )
 
     if not hass.services.has_service(DOMAIN, SERVICE_SHOW):
 
@@ -70,10 +85,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             DOMAIN,
             SERVICE_SHOW,
             async_show,
-            schema=vol.Schema({
-                vol.Required("design_id"): cv.string,
-                vol.Optional("target_device_ids"): vol.All(cv.ensure_list, [cv.string]),
-            }),
+            schema=vol.Schema(
+                {
+                    vol.Required("design_id"): cv.string,
+                    vol.Optional("target_device_ids"): vol.All(cv.ensure_list, [cv.string]),
+                }
+            ),
         )
 
     if not hass.services.has_service(DOMAIN, SERVICE_NOTIFY):
@@ -85,7 +102,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 raise HomeAssistantError("PicPak Builder is not configured")
             coordinator = next(iter(coordinators.values()))
             await coordinator.api.async_notify(
-                call.data.get("title", "PicPak"), call.data["message"],
+                call.data.get("title", "PicPak"),
+                call.data["message"],
                 call.data.get("target_device_ids"),
             )
             await coordinator.async_request_refresh()
@@ -94,11 +112,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             DOMAIN,
             SERVICE_NOTIFY,
             async_notify,
-            schema=vol.Schema({
-                vol.Optional("title", default="PicPak"): vol.All(cv.string, vol.Length(min=1, max=80)),
-                vol.Required("message"): vol.All(cv.string, vol.Length(min=1, max=500)),
-                vol.Optional("target_device_ids"): vol.All(cv.ensure_list, [cv.string]),
-            }),
+            schema=vol.Schema(
+                {
+                    vol.Optional("title", default="PicPak"): vol.All(cv.string, vol.Length(min=1, max=80)),
+                    vol.Required("message"): vol.All(cv.string, vol.Length(min=1, max=500)),
+                    vol.Optional("target_device_ids"): vol.All(cv.ensure_list, [cv.string]),
+                }
+            ),
         )
 
     if not hass.services.has_service(DOMAIN, "ble_write"):
@@ -129,13 +149,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             DOMAIN,
             "ble_write",
             async_ble_write,
-            schema=vol.Schema({
-                vol.Required("address"): vol.All(cv.string, vol.Length(min=1, max=64)),
-                vol.Optional("characteristic", default="FF01"):
-                    vol.All(cv.string, vol.Length(min=4, max=36)),
-                vol.Required("value_hex"): vol.All(cv.string, vol.Length(min=2, max=512)),
-                vol.Optional("response", default=True): cv.boolean,
-            }),
+            schema=vol.Schema(
+                {
+                    vol.Required("address"): vol.All(cv.string, vol.Length(min=1, max=64)),
+                    vol.Optional("characteristic", default="FF01"): vol.All(
+                        cv.string, vol.Length(min=4, max=36)
+                    ),
+                    vol.Required("value_hex"): vol.All(cv.string, vol.Length(min=2, max=512)),
+                    vol.Optional("response", default=True): cv.boolean,
+                }
+            ),
         )
 
     if not hass.services.has_service(DOMAIN, "ble_read"):
@@ -143,9 +166,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         async def async_ble_read(call: ServiceCall) -> None:
             """Read a raw characteristic and log the returned bytes as hex."""
             characteristic = call.data.get("characteristic", "FF01")
-            value = await async_read_characteristic(
-                hass, call.data["address"], characteristic
-            )
+            value = await async_read_characteristic(hass, call.data["address"], characteristic)
             _LOGGER.info(
                 "PicPak BLE read: %s bytes from %s on %s: %s",
                 len(value),
@@ -158,11 +179,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             DOMAIN,
             "ble_read",
             async_ble_read,
-            schema=vol.Schema({
-                vol.Required("address"): vol.All(cv.string, vol.Length(min=1, max=64)),
-                vol.Optional("characteristic", default="FF01"):
-                    vol.All(cv.string, vol.Length(min=4, max=36)),
-            }),
+            schema=vol.Schema(
+                {
+                    vol.Required("address"): vol.All(cv.string, vol.Length(min=1, max=64)),
+                    vol.Optional("characteristic", default="FF01"): vol.All(
+                        cv.string, vol.Length(min=4, max=36)
+                    ),
+                }
+            ),
         )
 
     if not hass.services.has_service(DOMAIN, "ble_echo_test"):
@@ -173,24 +197,29 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             value = os.urandom(size)
             characteristic = call.data.get("characteristic", "FF01")
             result = await async_echo_test(
-                hass, call.data["address"], characteristic, value,
+                hass,
+                call.data["address"],
+                characteristic,
+                value,
                 timeout=call.data.get("timeout", 5),
             )
-            _LOGGER.info("PicPak BLE echo test on %s %s: %s",
-                         call.data["address"], characteristic, result)
+            _LOGGER.info("PicPak BLE echo test on %s %s: %s", call.data["address"], characteristic, result)
             return result
 
         hass.services.async_register(
             DOMAIN,
             "ble_echo_test",
             async_ble_echo_test,
-            schema=vol.Schema({
-                vol.Required("address"): vol.All(cv.string, vol.Length(min=1, max=64)),
-                vol.Optional("characteristic", default="FF01"):
-                    vol.All(cv.string, vol.Length(min=4, max=36)),
-                vol.Optional("size", default=16): vol.All(vol.Coerce(int), vol.Range(min=1, max=200)),
-                vol.Optional("timeout", default=5): vol.All(vol.Coerce(float), vol.Range(min=1, max=30)),
-            }),
+            schema=vol.Schema(
+                {
+                    vol.Required("address"): vol.All(cv.string, vol.Length(min=1, max=64)),
+                    vol.Optional("characteristic", default="FF01"): vol.All(
+                        cv.string, vol.Length(min=4, max=36)
+                    ),
+                    vol.Optional("size", default=16): vol.All(vol.Coerce(int), vol.Range(min=1, max=200)),
+                    vol.Optional("timeout", default=5): vol.All(vol.Coerce(float), vol.Range(min=1, max=30)),
+                }
+            ),
             supports_response=SupportsResponse.ONLY,
         )
 
@@ -206,7 +235,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             if len(frame) != 30000:
                 raise HomeAssistantError(f"Simulator frame has {len(frame)} bytes, expected 30000")
             result = await async_protocol_test(
-                hass, call.data["address"], frame,
+                hass,
+                call.data["address"],
+                frame,
                 image_id=call.data.get("image_id", 1),
                 keep_image=call.data.get("keep_image", False),
             )
@@ -217,11 +248,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             DOMAIN,
             "ble_protocol_test",
             async_ble_protocol_test,
-            schema=vol.Schema({
-                vol.Required("address"): vol.All(cv.string, vol.Length(min=1, max=64)),
-                vol.Optional("image_id", default=1): vol.All(vol.Coerce(int), vol.Range(min=1, max=700)),
-                vol.Optional("keep_image", default=False): cv.boolean,
-            }),
+            schema=vol.Schema(
+                {
+                    vol.Required("address"): vol.All(cv.string, vol.Length(min=1, max=64)),
+                    vol.Optional("image_id", default=1): vol.All(vol.Coerce(int), vol.Range(min=1, max=700)),
+                    vol.Optional("keep_image", default=False): cv.boolean,
+                }
+            ),
             supports_response=SupportsResponse.ONLY,
         )
 

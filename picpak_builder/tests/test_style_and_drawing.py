@@ -24,13 +24,16 @@ YELLOW, RED, BLACK, WHITE = (255, 255, 0), (255, 0, 0), (0, 0, 0), (255, 255, 25
 
 class StyleTests(unittest.TestCase):
     def test_every_element_colour_can_be_chosen(self):
-        image = create_template("weekly_menu", {"header_colour": "red", "background_colour": "yellow",
-                                                "highlight_today": "false"})
+        image = create_template(
+            "weekly_menu", {"header_colour": "red", "background_colour": "yellow", "highlight_today": "false"}
+        )
         self.assertEqual(image.getpixel((2, 2)), RED)
         self.assertEqual(image.getpixel((2, 150)), YELLOW)
 
     def test_reminders_body_and_header_follow_choices(self):
-        image = create_template("reminders", {"header_colour": "black", "background_colour": "red", "items": ""})
+        image = create_template(
+            "reminders", {"header_colour": "black", "background_colour": "red", "items": ""}
+        )
         self.assertEqual(image.getpixel((2, 2)), BLACK)
         self.assertEqual(image.getpixel((2, 200)), RED)
 
@@ -56,8 +59,13 @@ class StyleTests(unittest.TestCase):
 class DrawingApiTests(unittest.TestCase):
     def setUp(self):
         self.tempdir = tempfile.TemporaryDirectory()
-        settings = Settings(data_dir=Path(self.tempdir.name), log_level="error", install_integration=False,
-                            supervisor_token=None, ha_config_dir=None)
+        settings = Settings(
+            data_dir=Path(self.tempdir.name),
+            log_level="error",
+            install_integration=False,
+            supervisor_token=None,
+            ha_config_dir=None,
+        )
         self.client = TestClient(create_app(settings))
         self.client.__enter__()
 
@@ -79,27 +87,45 @@ class DrawingApiTests(unittest.TestCase):
         self.assertEqual(set(data["aliases"]), {"sans", "serif", "mono"})
 
     def test_create_and_edit_a_drawing(self):
-        created = self.client.post("/api/designs/template", data={"name": "Sketch", "template_id": "drawing", "values": "{}"},
-                                   files={"file": ("drawing.png", self._png((164, 63, 55)), "image/png")})
+        created = self.client.post(
+            "/api/designs/template",
+            data={"name": "Sketch", "template_id": "drawing", "values": "{}"},
+            files={"file": ("drawing.png", self._png((164, 63, 55)), "image/png")},
+        )
         self.assertEqual(created.status_code, 201, created.text)
         item = created.json()
         self.assertEqual(item["type"], "drawing")
-        source = Image.open(io.BytesIO(self.client.get(f"/api/designs/{item['id']}/source").content)).convert("RGB")
+        source = Image.open(io.BytesIO(self.client.get(f"/api/designs/{item['id']}/source").content)).convert(
+            "RGB"
+        )
         self.assertEqual(source.size, (400, 300))
-        big = io.BytesIO(); Image.new("RGB", (1200, 900), (164, 63, 55)).save(big, format="PNG")
-        sharp = self.client.post("/api/designs/template", data={"name": "Sharp", "template_id": "drawing", "values": "{}"},
-                                 files={"file": ("drawing.png", big.getvalue(), "image/png")}).json()
+        big = io.BytesIO()
+        Image.new("RGB", (1200, 900), (164, 63, 55)).save(big, format="PNG")
+        sharp = self.client.post(
+            "/api/designs/template",
+            data={"name": "Sharp", "template_id": "drawing", "values": "{}"},
+            files={"file": ("drawing.png", big.getvalue(), "image/png")},
+        ).json()
         kept = Image.open(io.BytesIO(self.client.get(f"/api/designs/{sharp['id']}/source").content))
         self.assertEqual(kept.size, (1200, 900))
         data_url = "data:image/png;base64," + base64.b64encode(self._png((202, 174, 62))).decode()
-        edited = self.client.put(f"/api/designs/{item['id']}", json={"name": "Sketch", "config": {}, "image": data_url})
+        edited = self.client.put(
+            f"/api/designs/{item['id']}", json={"name": "Sketch", "config": {}, "image": data_url}
+        )
         self.assertEqual(edited.status_code, 200, edited.text)
-        source = Image.open(io.BytesIO(self.client.get(f"/api/designs/{item['id']}/source").content)).convert("RGB")
+        source = Image.open(io.BytesIO(self.client.get(f"/api/designs/{item['id']}/source").content)).convert(
+            "RGB"
+        )
         self.assertEqual(source.getpixel((200, 150)), (202, 174, 62))
 
     def test_only_drawings_accept_a_new_image(self):
-        created = self.client.post("/api/designs/template", data={"name": "Note", "template_id": "text", "values": "{}"}).json()
-        response = self.client.put(f"/api/designs/{created['id']}", json={"name": "Note", "config": {}, "image": "data:image/png;base64,AAAA"})
+        created = self.client.post(
+            "/api/designs/template", data={"name": "Note", "template_id": "text", "values": "{}"}
+        ).json()
+        response = self.client.put(
+            f"/api/designs/{created['id']}",
+            json={"name": "Note", "config": {}, "image": "data:image/png;base64,AAAA"},
+        )
         self.assertEqual(response.status_code, 422)
 
 

@@ -1,6 +1,6 @@
 # PicPak Builder — Project Status
 
-1 December 2026 · version 0.0.52
+1 December 2026
 
 The Add screen wizard can discover and identify C6 test boards through Home Assistant Bluetooth. Joining a board and sending the first frame from the wizard still need a live installation check. The underlying C6 protocol test passed a 30,000-byte upload and byte-identical read-back.
 
@@ -14,7 +14,7 @@ The Add screen wizard can discover and identify C6 test boards through Home Assi
 - Validated on Home Assistant OS (30 Nov 2026): the app installs from GHCR, detects app mode, installs the integration, and exposes simulator sensors and services after one restart.
 - BLE transport validated through Home Assistant and an ESPHome Bluetooth proxy. Notification echo and a 30,000-byte V0.5.0 simulator upload/read-back/display/OTA-simulation/delete round trip succeeded.
 - ESP32-C6 GATT smoke test built and flashed; an iPhone running nRF Connect confirmed discovery, connection, read, and write on FF00/FF01.
-- All 52 unit/API tests pass; CI and the standalone container build have passed on GitHub Actions.
+- [CI](https://github.com/bramboe/picpak-builder/actions) reports tests and container builds for each revision.
 - Public GitHub repository includes the project source and English documentation.
 
 ## Still to validate

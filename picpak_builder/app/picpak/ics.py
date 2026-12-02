@@ -86,14 +86,20 @@ def fetch(url: str) -> bytes:
 
 
 def _unescape(value: str) -> str:
-    return (value.replace("\\n", "\n").replace("\\N", "\n")
-            .replace("\\,", ",").replace("\\;", ";").replace("\\\\", "\\"))
+    return (
+        value.replace("\\n", "\n")
+        .replace("\\N", "\n")
+        .replace("\\,", ",")
+        .replace("\\;", ";")
+        .replace("\\\\", "\\")
+    )
 
 
 def _parse_start(property_line: str, raw: str, local_tz) -> tuple[datetime, bool]:
     params = property_line.split(";")[1:]
-    tzid = next((part.split("=", 1)[1].strip('"') for part in params
-                 if part.upper().startswith("TZID=")), None)
+    tzid = next(
+        (part.split("=", 1)[1].strip('"') for part in params if part.upper().startswith("TZID=")), None
+    )
     if re.fullmatch(r"\d{8}", raw):
         parsed_date = datetime.strptime(raw, "%Y%m%d").date()
         return datetime.combine(parsed_date, time.min, tzinfo=local_tz), True
@@ -141,7 +147,11 @@ def _rule_parts(value: str) -> dict[str, str]:
                 raise IcsError("This ICS BYDAY rule is not supported")
             ordinal = int(match.group(1)) if match.group(1) else None
             if ordinal is not None:
-                limit = 5 if parts["FREQ"] == "MONTHLY" or parts["FREQ"] == "YEARLY" and "BYMONTH" in parts else 53
+                limit = (
+                    5
+                    if parts["FREQ"] == "MONTHLY" or parts["FREQ"] == "YEARLY" and "BYMONTH" in parts
+                    else 53
+                )
                 if parts["FREQ"] in {"DAILY", "WEEKLY"} or ordinal == 0 or abs(ordinal) > limit:
                     raise IcsError("This ordinal ICS BYDAY rule is not supported")
     for value in parts.get("BYMONTHDAY", "").split(",") if "BYMONTHDAY" in parts else []:
@@ -154,8 +164,10 @@ def _rule_parts(value: str) -> dict[str, str]:
         values = parts["BYSETPOS"].split(",")
         if not any(field in parts for field in ("BYDAY", "BYMONTHDAY", "BYMONTH")):
             raise IcsError("BYSETPOS requires another BY rule")
-        if any(not re.fullmatch(r"[+-]?\d{1,3}", value) or int(value) == 0 or abs(int(value)) > 366
-               for value in values):
+        if any(
+            not re.fullmatch(r"[+-]?\d{1,3}", value) or int(value) == 0 or abs(int(value)) > 366
+            for value in values
+        ):
             raise IcsError("ICS recurrence contains an invalid BYSETPOS")
     if parts["FREQ"] == "WEEKLY" and "BYMONTHDAY" in parts:
         raise IcsError("BYMONTHDAY is not supported with weekly recurrence")
@@ -193,13 +205,16 @@ def _matches_weekday_ordinal(candidate: date, weekday: int, ordinal: int, *, yea
         if ordinal > 0:
             position = 1 + (candidate.day - 1) // 7
         else:
-            last_match = month_days - ((date(candidate.year, candidate.month, month_days).weekday() - weekday) % 7)
+            last_match = month_days - (
+                (date(candidate.year, candidate.month, month_days).weekday() - weekday) % 7
+            )
             position = -1 - (last_match - candidate.day) // 7
     return position == ordinal
 
 
-def _expand_rule(start: datetime, rule_value: str, *, current: datetime, days: int,
-                 all_day: bool, local_tz) -> list[datetime]:
+def _expand_rule(
+    start: datetime, rule_value: str, *, current: datetime, days: int, all_day: bool, local_tz
+) -> list[datetime]:
     rule = _rule_parts(rule_value)
     interval = int(rule.get("INTERVAL", "1"))
     count_limit = int(rule["COUNT"]) if "COUNT" in rule else None
@@ -250,14 +265,19 @@ def _expand_rule(start: datetime, rule_value: str, *, current: datetime, days: i
             matches = cursor.month in {int(value) for value in rule["BYMONTH"].split(",")}
         if matches and "BYMONTHDAY" in rule:
             month_days = calendar.monthrange(cursor.year, cursor.month)[1]
-            valid_days = {int(value) if int(value) > 0 else month_days + int(value) + 1
-                          for value in rule["BYMONTHDAY"].split(",")}
+            valid_days = {
+                int(value) if int(value) > 0 else month_days + int(value) + 1
+                for value in rule["BYMONTHDAY"].split(",")
+            }
             matches = cursor.day in valid_days
         if matches and weekdays is not None:
             ordinal_scope_year = rule["FREQ"] == "YEARLY" and "BYMONTH" not in rule
             matches = any(
-                cursor.weekday() == weekday and
-                (ordinal is None or _matches_weekday_ordinal(cursor, weekday, ordinal, yearly=ordinal_scope_year))
+                cursor.weekday() == weekday
+                and (
+                    ordinal is None
+                    or _matches_weekday_ordinal(cursor, weekday, ordinal, yearly=ordinal_scope_year)
+                )
                 for weekday, ordinal in weekdays
             )
         if matches and "BYMONTHDAY" not in rule and "BYDAY" not in rule:
@@ -317,7 +337,9 @@ def parse_events(payload: bytes, *, days: int = 3, now: datetime | None = None) 
     if current.tzinfo is None:
         current = current.astimezone()
     local_tz = current.tzinfo
-    lines = payload.decode("utf-8-sig", errors="replace").replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    lines = (
+        payload.decode("utf-8-sig", errors="replace").replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    )
     if not any(line.upper() == "BEGIN:VCALENDAR" for line in lines):
         raise IcsError("Source file is not an iCalendar feed")
     unfolded: list[str] = []
@@ -371,8 +393,9 @@ def parse_events(payload: bytes, *, days: int = 3, now: datetime | None = None) 
             if len(rules) > 1:
                 raise IcsError("An ICS event contains multiple RRULE properties")
             if rules:
-                recurring = _expand_rule(start, rules[0][1], current=current, days=days,
-                                         all_day=all_day, local_tz=local_tz)
+                recurring = _expand_rule(
+                    start, rules[0][1], current=current, days=days, all_day=all_day, local_tz=local_tz
+                )
                 occurrences.extend(item for item in recurring if item != start)
             for date_prop, date_list in component.get("RDATE", []):
                 for included_raw in date_list.split(","):
@@ -384,12 +407,18 @@ def parse_events(payload: bytes, *, days: int = 3, now: datetime | None = None) 
                     excluded, excluded_all_day = _parse_start(date_prop, excluded_raw, local_tz)
                     if excluded_all_day != all_day:
                         continue
-                    occurrences = [item for item in occurrences if
-                                   (item.date() != excluded.date() if all_day else item != excluded)]
+                    occurrences = [
+                        item
+                        for item in occurrences
+                        if (item.date() != excluded.date() if all_day else item != excluded)
+                    ]
             uid = component.get("UID", [("", "")])[0][1]
             if uid and not component.get("RECURRENCE-ID"):
-                occurrences = [item for item in occurrences
-                               if exception_key(uid, item, all_day) not in detached_exceptions]
+                occurrences = [
+                    item
+                    for item in occurrences
+                    if exception_key(uid, item, all_day) not in detached_exceptions
+                ]
             # Keep all-day events from today even though midnight has passed.
             lower_bound = current.replace(hour=0, minute=0, second=0, microsecond=0) if all_day else current
             for occurrence in occurrences:
@@ -401,6 +430,7 @@ def parse_events(payload: bytes, *, days: int = 3, now: datetime | None = None) 
             raise
         except (KeyError, ValueError, OverflowError):
             pass
+
     def sort_key(event: dict):
         value = next(iter(event["start"].values()))
         try:
@@ -408,5 +438,6 @@ def parse_events(payload: bytes, *, days: int = 3, now: datetime | None = None) 
         except ValueError:
             parsed = datetime.combine(date.fromisoformat(value), time.min, tzinfo=local_tz)
         return parsed.replace(tzinfo=local_tz) if parsed.tzinfo is None else parsed.astimezone(local_tz)
+
     events.sort(key=sort_key)
     return events[:50]

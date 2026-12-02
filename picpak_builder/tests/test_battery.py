@@ -14,12 +14,14 @@ from picpak.battery import BatteryProfileError, estimate, validate_profile  # no
 
 class BatteryEstimateTests(unittest.TestCase):
     def test_estimate_uses_reserve_sleep_current_and_refresh_interval(self):
-        profile = validate_profile({
-            "capacity_mah": 2500,
-            "sleep_current_ma": 0.1,
-            "refresh_charge_mah": 0.05,
-            "reserve_percent": 20,
-        })
+        profile = validate_profile(
+            {
+                "capacity_mah": 2500,
+                "sleep_current_ma": 0.1,
+                "refresh_charge_mah": 0.05,
+                "reserve_percent": 20,
+            }
+        )
         hourly = estimate(profile, 60)
         half_hourly = estimate(profile, 30)
         self.assertEqual(hourly["usable_capacity_mah"], 2000)

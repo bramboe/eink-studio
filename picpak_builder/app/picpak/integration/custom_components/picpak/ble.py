@@ -87,7 +87,7 @@ def parse_echo_frame(frame: bytes) -> dict:
     return {
         "seq": frame[1],
         "characteristic": f"FF{frame[2]:02X}",
-        "payload": frame[ECHO_HEADER_LEN:ECHO_HEADER_LEN + length],
+        "payload": frame[ECHO_HEADER_LEN : ECHO_HEADER_LEN + length],
     }
 
 
@@ -181,6 +181,7 @@ async def async_protocol_test(
     def _handler(chr_name):
         def _cb(_sender, data: bytearray) -> None:
             queues[chr_name].put_nowait(bytes(data))
+
         return _cb
 
     async def _next(chr_name: str, timeout: float = 5.0) -> bytes:
@@ -198,8 +199,9 @@ async def async_protocol_test(
         except (ValueError, asyncio.TimeoutError, BleakError, OSError) as err:
             steps.append({"step": name, "ok": False, "error": str(err) or type(err).__name__})
             raise _StepFailed from err
-        steps.append({"step": name, "ok": True, "ms": round((loop.time() - started) * 1000),
-                      **(detail or {})})
+        steps.append(
+            {"step": name, "ok": True, "ms": round((loop.time() - started) * 1000), **(detail or {})}
+        )
 
     try:
         async with BleakClient(ble_device, timeout=12) as client:
@@ -258,7 +260,9 @@ async def async_protocol_test(
 
             async def ota():
                 payload = os.urandom(ota_bytes)
-                await write(uuids[p.CHR_OTA], p.ota_start_packet(len(payload), "V0.0.0-sim-test"), response=True)
+                await write(
+                    uuids[p.CHR_OTA], p.ota_start_packet(len(payload), "V0.0.0-sim-test"), response=True
+                )
                 packets = p.ota_data_packets(payload)
                 for index, packet in enumerate(packets):
                     await write(uuids[p.CHR_OTA], packet, response=True)
@@ -274,9 +278,15 @@ async def async_protocol_test(
                     raise ValueError(f"DELETE status {status} for image {got_id}")
                 return None
 
-            plan = [("capability", capability), ("device_version", device_version),
-                    ("upload", upload), ("get_all", get_all), ("read_back", read_back),
-                    ("display", display), ("ota_simulated", ota)]
+            plan = [
+                ("capability", capability),
+                ("device_version", device_version),
+                ("upload", upload),
+                ("get_all", get_all),
+                ("read_back", read_back),
+                ("display", display),
+                ("ota_simulated", ota),
+            ]
             if not keep_image:
                 plan.append(("delete", delete))
             try:

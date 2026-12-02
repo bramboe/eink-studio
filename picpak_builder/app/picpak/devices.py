@@ -2,17 +2,16 @@
 
 from __future__ import annotations
 
-import json
 import uuid
 import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
 
 from fastapi import HTTPException
 from PIL import Image
 
 from .config import Settings
+from .storage import _read_json as _read, write_json as _write, transaction
 from .render import fit_image, render_flat, render_rgb
 
 _SEED = (
@@ -23,38 +22,37 @@ _SEED = (
 )
 
 
-def _read(path: Path, fallback: Any) -> Any:
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return fallback
-
-
-def _write(path: Path, value: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
-    temporary.replace(path)
-
-
 def _device_file(settings: Settings) -> Path:
     return settings.data_dir / "devices.json"
 
 
 def initial_settings(settings: Settings) -> dict:
-    return {"version": 1, "checkin_minutes": 30, "connection": "ble", "night": None,
-            "quiet": {"from": None, "to": None}, "wake_on_motion": False,
-            "led": "on_press", "rotate_180": False,
-            "button": {"single": {"action": "next_item"}, "double": {"action": "show_status"},
-                       "long": {"action": "send_to_ha" if settings.is_ha_app else "none"}}}
+    return {
+        "version": 1,
+        "checkin_minutes": 30,
+        "connection": "ble",
+        "night": None,
+        "quiet": {"from": None, "to": None},
+        "wake_on_motion": False,
+        "led": "on_press",
+        "rotate_180": False,
+        "button": {
+            "single": {"action": "next_item"},
+            "double": {"action": "show_status"},
+            "long": {"action": "send_to_ha" if settings.is_ha_app else "none"},
+        },
+    }
 
 
 def default_preferences(settings: Settings) -> dict:
     defaults = initial_settings(settings)
-    return _read(settings.data_dir / "new-screens.json",
-                 {k: defaults[k] for k in ("button", "checkin_minutes", "connection")})
+    return _read(
+        settings.data_dir / "new-screens.json",
+        {k: defaults[k] for k in ("button", "checkin_minutes", "connection")},
+    )
 
 
+@transaction("devices.json")
 def update_device(settings: Settings, device_id: str, values: dict) -> dict:
     inventory = _load_inventory(settings)
     item = next((row for row in inventory if row["id"] == device_id), None)
@@ -65,30 +63,40 @@ def update_device(settings: Settings, device_id: str, values: dict) -> dict:
     return item
 
 
+@transaction("devices.json")
 def reorder_devices(settings: Settings, ids: list) -> None:
     inventory = _load_inventory(settings)
-    if (any(not isinstance(key, str) for key in ids) or len(ids) != len(inventory)
-            or set(ids) != {item["id"] for item in inventory}):
+    if (
+        any(not isinstance(key, str) for key in ids)
+        or len(ids) != len(inventory)
+        or set(ids) != {item["id"] for item in inventory}
+    ):
         raise HTTPException(422, "Include every screen exactly once")
     for item in inventory:
         item["order"] = ids.index(item["id"])
     _write(_device_file(settings), inventory)
 
 
+@transaction("devices.json")
 def remove_device(settings: Settings, device_id: str) -> None:
     inventory = _load_inventory(settings)
     _write(_device_file(settings), [item for item in inventory if item["id"] != device_id])
 
 
+@transaction("devices.json")
 def update_settings(settings: Settings, device_id: str, values: dict) -> dict:
     device = get_device(settings, device_id)
     current = device["settings"]
     if values.get("version") != current["version"]:
         raise HTTPException(409, "Screen settings changed. Reopen this screen and try again.")
-    if (set(values) != set(current)
-            or type(values["checkin_minutes"]) is not int or values["checkin_minutes"] not in (5, 15, 30, 60, 180)
-            or values["connection"] not in ("ble", "ble_wifi") or values["led"] not in ("on_press", "off")
-            or any(type(values[key]) is not bool for key in ("wake_on_motion", "rotate_180"))):
+    if (
+        set(values) != set(current)
+        or type(values["checkin_minutes"]) is not int
+        or values["checkin_minutes"] not in (5, 15, 30, 60, 180)
+        or values["connection"] not in ("ble", "ble_wifi")
+        or values["led"] not in ("on_press", "off")
+        or any(type(values[key]) is not bool for key in ("wake_on_motion", "rotate_180"))
+    ):
         raise HTTPException(422, "Invalid screen settings")
     for key in ("quiet", "night"):
         window = values[key]
@@ -96,33 +104,65 @@ def update_settings(settings: Settings, device_id: str, values: dict) -> dict:
             continue
         if key == "quiet" and window == {"from": None, "to": None}:
             continue
-        if (not isinstance(window, dict) or set(window) != {"from", "to"}
-                or any(not isinstance(t, str) or not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", t)
-                       for t in window.values()) or window["from"] == window["to"]):
+        if (
+            not isinstance(window, dict)
+            or set(window) != {"from", "to"}
+            or any(
+                not isinstance(t, str) or not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", t)
+                for t in window.values()
+            )
+            or window["from"] == window["to"]
+        ):
             raise HTTPException(422, "Choose a start and end time")
     if values == current:
         return device
     values = {**values, "version": current["version"] + 1}
     now = datetime.now(timezone.utc)
     due = device.get("next_checkin") or (now + timedelta(minutes=current["checkin_minutes"])).isoformat()
-    return update_device(settings, device_id, {"settings": values, "applied_settings": device.get("applied_settings", current), "next_checkin": due,
-                         "pending": [{"kind": "settings", "since": now.isoformat()}]})
+    return update_device(
+        settings,
+        device_id,
+        {
+            "settings": values,
+            "applied_settings": device.get("applied_settings", current),
+            "next_checkin": due,
+            "pending": [{"kind": "settings", "since": now.isoformat()}],
+        },
+    )
 
 
+@transaction("devices.json")
 def checkin(settings: Settings, device_id: str) -> dict:
     device = get_device(settings, device_id)
-    return update_device(settings, device_id, {"applied_settings_version": device["settings"]["version"],
-                         "applied_settings": device["settings"], "pending": [], "next_checkin": None,
-                         "last_seen": datetime.now(timezone.utc).isoformat()})
+    return update_device(
+        settings,
+        device_id,
+        {
+            "applied_settings_version": device["settings"]["version"],
+            "applied_settings": device["settings"],
+            "pending": [],
+            "next_checkin": None,
+            "last_seen": datetime.now(timezone.utc).isoformat(),
+        },
+    )
 
 
+@transaction("devices.json")
 def _load_inventory(settings: Settings) -> list[dict]:
     path = _device_file(settings)
     devices = _read(path, None)
     if devices is None and not path.exists():
-        devices = [{"id": key, "name": name, "case_color": colour, "order": order,
-                    "kind": "simulator", "assignment": None}
-                   for key, name, colour, order in _SEED]
+        devices = [
+            {
+                "id": key,
+                "name": name,
+                "case_color": colour,
+                "order": order,
+                "kind": "simulator",
+                "assignment": None,
+            }
+            for key, name, colour, order in _SEED
+        ]
         _write(path, devices)
     if not isinstance(devices, list):
         raise HTTPException(500, "Could not read the screen inventory")
@@ -162,19 +202,29 @@ def list_devices(settings: Settings) -> list[dict]:
         if state is None and device["id"] == "simulator":
             state = device.get("legacy_state") or _read(settings.data_dir / "simulator" / "state.json", None)
         state = state if isinstance(state, dict) else {}
-        result.append({
-            **device,
-            "id": device["id"], "name": device["name"], "case_color": device["case_color"],
-            "order": device["order"], "kind": device.get("kind", "simulator"),
-            "assignment": device.get("assignment"), "available": True,
-            "status": "ok", "state": state.get("state", "idle"),
-            "current_item": state.get("current_item"),
-            "current_design": state.get("current_design"),
-            "shown_item": state.get("shown_item"),
-            "updated_at": state.get("updated_at"), "battery_percent": None,
-            "charging": None, "last_seen": device.get("last_seen") or state.get("updated_at"),
-            "expected_checkin_seconds": device["settings"]["checkin_minutes"] * 60, "pending": device.get("pending", []),
-        })
+        result.append(
+            {
+                **device,
+                "id": device["id"],
+                "name": device["name"],
+                "case_color": device["case_color"],
+                "order": device["order"],
+                "kind": device.get("kind", "simulator"),
+                "assignment": device.get("assignment"),
+                "available": True,
+                "status": "ok",
+                "state": state.get("state", "idle"),
+                "current_item": state.get("current_item"),
+                "current_design": state.get("current_design"),
+                "shown_item": state.get("shown_item"),
+                "updated_at": state.get("updated_at"),
+                "battery_percent": None,
+                "charging": None,
+                "last_seen": device.get("last_seen") or state.get("updated_at"),
+                "expected_checkin_seconds": device["settings"]["checkin_minutes"] * 60,
+                "pending": device.get("pending", []),
+            }
+        )
     return result
 
 
@@ -186,6 +236,7 @@ def get_device_state(settings: Settings, device_id: str) -> dict:
     return state if isinstance(state, dict) else {"state": "idle", "current_item": None, "updated_at": None}
 
 
+@transaction("devices.json")
 def set_assignment(settings: Settings, device_id: str, assignment: dict | None) -> dict:
     inventory = _load_inventory(settings)
     device = next((item for item in inventory if item.get("id") == device_id), None)
@@ -196,6 +247,7 @@ def set_assignment(settings: Settings, device_id: str, assignment: dict | None) 
     return device
 
 
+@transaction("devices.json")
 def set_assignments(settings: Settings, device_ids: list[str], assignment: dict | None) -> list[dict]:
     inventory = _load_inventory(settings)
     known = {item.get("id") for item in inventory}
@@ -209,6 +261,7 @@ def set_assignments(settings: Settings, device_ids: list[str], assignment: dict 
     return [item for item in inventory if item["id"] in selected]
 
 
+@transaction("devices.json")
 def create_simulated_device(settings: Settings, name: str, case_color: str) -> dict:
     inventory = _load_inventory(settings)
     if not isinstance(name, str) or not name.strip() or len(name.strip()) > 60:
@@ -216,12 +269,19 @@ def create_simulated_device(settings: Settings, name: str, case_color: str) -> d
     if case_color not in {"black", "white", "blue", "red"}:
         raise HTTPException(422, "Choose one of the four PicPak case colours")
     item = {
-        "id": f"simulator-{uuid.uuid4().hex[:12]}", "name": name.strip(),
-        "case_color": case_color, "order": max((int(device.get("order", 0)) for device in inventory), default=-1) + 1,
-        "kind": "simulator", "assignment": None,
+        "id": f"simulator-{uuid.uuid4().hex[:12]}",
+        "name": name.strip(),
+        "case_color": case_color,
+        "order": max((int(device.get("order", 0)) for device in inventory), default=-1) + 1,
+        "kind": "simulator",
+        "assignment": None,
     }
-    item.update(settings={**initial_settings(settings), **default_preferences(settings)}, firmware={"mode": "simulator", "version": None},
-                applied_settings_version=1, area_id=None)
+    item.update(
+        settings={**initial_settings(settings), **default_preferences(settings)},
+        firmware={"mode": "simulator", "version": None},
+        applied_settings_version=1,
+        area_id=None,
+    )
     inventory.append(item)
     _write(_device_file(settings), inventory)
     return item
@@ -257,7 +317,9 @@ def display_item(
         else:
             source = Image.open(preview_path).convert("RGB")
         left, right = source.width * index // count, source.width * (index + 1) // count
-        sliced = source.crop((left, 0, right, source.height)).resize((source.width, source.height), Image.Resampling.LANCZOS)
+        sliced = source.crop((left, 0, right, source.height)).resize(
+            (source.width, source.height), Image.Resampling.LANCZOS
+        )
         flat = design.get("type") not in {"photo"}
         result = (render_flat if flat else render_rgb)(fit_image(sliced).tobytes())
         frame, preview = result.frame, result.preview_png()
@@ -268,9 +330,11 @@ def display_item(
     (folder / "preview.png").write_bytes(preview)
     item = {"id": design["id"], "name": design["name"], "type": design.get("type", "photo")}
     state = {
-        "state": "displaying", "current_item": item,
+        "state": "displaying",
+        "current_item": item,
         "current_design": {"id": item["id"], "name": item["name"]},
-        "shown_item": item, "slice": slice_info,
+        "shown_item": item,
+        "slice": slice_info,
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
     _write(folder / "state.json", state)

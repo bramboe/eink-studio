@@ -1,5 +1,7 @@
 # Handover: adding and managing PicPak screens, and the button
 
+Current product choices are recorded in [Decisions](Decisions.md).
+
 **For:** the implementer (ChatGPT/Codex). **Status:** design only, nothing built yet. **Date:** 1 December 2026.
 **App version at hand-over:** 0.0.50. **Scope:** only adding screens, managing them, and configuring the round button. Content, playlists, rules, drawing and styling are out of scope; do not change them.
 

@@ -16,7 +16,21 @@ jobs:
           cache-dependency-path: picpak_builder/app/requirements*.txt
       - name: Install app and test dependencies
         run: python -m pip install -r picpak_builder/app/requirements-dev.txt
+      - name: Verify release versions and Python formatting
+        run: |
+          python tools/release.py check
+          ruff check picpak_builder/app picpak_builder/tests browser_tests tools/release.py
+          ruff format --check picpak_builder/app picpak_builder/tests browser_tests tools/release.py
       - name: Run test suite
         run: python -m unittest discover -s picpak_builder/tests -v
+      - name: Run browser regression tests
+        run: |
+          python -m playwright install --with-deps chromium
+          python -m pytest -q browser_tests --tracing retain-on-failure
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-results
+          path: test-results/
       - name: Build standalone app image
         run: docker build -t picpak-builder:ci picpak_builder

@@ -19,14 +19,21 @@ class TemplateTests(unittest.TestCase):
     def test_each_template_renders_to_panel_frame(self):
         values = {
             "photo_clock": {"time": "08:45"},
-            "weather_calendar": {"location": "Home", "temperature": "17 C", "condition": "Sunny", "events": "Coffee"},
+            "weather_calendar": {
+                "location": "Home",
+                "temperature": "17 C",
+                "condition": "Sunny",
+                "events": "Coffee",
+            },
             "notification": {"title": "Test", "message": "A short test notification."},
             "energy": {"usage": "4.2", "target": "10", "date": "Vandaag"},
         }
         source = Image.new("RGB", (400, 300), (120, 90, 70))
         for spec in TEMPLATE_SPECS:
             with self.subTest(template=spec["id"]):
-                canvas = create_template(spec["id"], values.get(spec["id"], {}), source if spec["needs_image"] else None)
+                canvas = create_template(
+                    spec["id"], values.get(spec["id"], {}), source if spec["needs_image"] else None
+                )
                 self.assertEqual(canvas.size, (400, 300))
                 result = (render_rgb if spec["type"] == "photo" else render_flat)(canvas.tobytes())
                 self.assertEqual(len(result.frame), FRAME_BYTES)
