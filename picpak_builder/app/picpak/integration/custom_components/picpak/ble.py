@@ -215,7 +215,14 @@ async def async_protocol_test(
 
             async def device_version():
                 await write(uuids[p.CHR_CONTROL], p.device_version_packet(), response=True)
-                return p.parse_device_version(await _next(p.CHR_IMAGE))
+                info = p.parse_device_version(await _next(p.CHR_IMAGE))
+                # This test uploads, deletes and sends OTA data. Never run it on a real frame.
+                if info.get("hw_version") != "C6-SIM":
+                    raise ValueError(
+                        "refusing to continue: this is not the C6 simulator. "
+                        "Use picpak.ble_probe on a real PicPak (read-only)."
+                    )
+                return info
 
             async def upload():
                 packets = p.image_packets(image_id, frame)
@@ -304,3 +311,102 @@ async def async_protocol_test(
 
 class _StepFailed(Exception):
     """Internal: a protocol test step failed and was recorded."""
+
+
+PICPAK_SERVICE = normalize_uuid("FF00")
+
+
+def async_scan(hass: HomeAssistant) -> list[dict]:
+    """Bluetooth devices that look like a PicPak: the FF00 service, or 'picpak' in the name."""
+    seen = []
+    for info in bluetooth.async_discovered_service_info(hass, connectable=False):
+        uuids = [u.lower() for u in info.service_uuids]
+        name = info.name or ""
+        if PICPAK_SERVICE not in uuids and "picpak" not in name.lower():
+            continue
+        seen.append(
+            {
+                "address": info.address,
+                "name": name,
+                "rssi": info.rssi,
+                "connectable": info.connectable,
+                "source": info.source,
+                "service_uuids": info.service_uuids,
+                "manufacturer_data": {str(k): bytes(v).hex(" ") for k, v in info.manufacturer_data.items()},
+                "service_data": {k: bytes(v).hex(" ") for k, v in info.service_data.items()},
+            }
+        )
+    return sorted(seen, key=lambda row: -(row["rssi"] or -999))
+
+
+async def async_probe(hass: HomeAssistant, address: str, *, wait: float = 4.0) -> dict:
+    """Read-only look at a frame: GATT layout, readable characteristics and the stock getters.
+
+    Never writes images, names, config or OTA data: every command passes
+    protocol.assert_read_only before it is sent."""
+    from . import protocol as p  # local import keeps ble.py importable alone
+
+    ble_device = bluetooth.async_ble_device_from_address(hass, address, connectable=True)
+    if ble_device is None:
+        reason = bluetooth.async_address_reachability_diagnostics(
+            hass, address, bluetooth.BluetoothReachabilityIntent.CONNECTION
+        )
+        raise HomeAssistantError(f"PicPak BLE device is unreachable: {reason}")
+
+    report: dict = {
+        "address": address,
+        "name": ble_device.name,
+        "services": [],
+        "reads": {},
+        "commands": [],
+        "note": "Read-only probe. Parsed fields use the simulator's [sim] layout and are unverified "
+        "on real frames; the raw bytes are what counts.",
+    }
+    replies: asyncio.Queue = asyncio.Queue()
+    try:
+        async with BleakClient(ble_device, timeout=15) as client:
+            for service in client.services:
+                chars = []
+                for char in service.characteristics:
+                    chars.append({"uuid": char.uuid, "properties": list(char.properties)})
+                    if "read" in char.properties:
+                        try:
+                            value = await asyncio.wait_for(client.read_gatt_char(char.uuid), wait)
+                            report["reads"][char.uuid] = bytes(value[:64]).hex(" ")
+                        except (BleakError, TimeoutError, OSError) as err:
+                            report["reads"][char.uuid] = f"read failed: {err or type(err).__name__}"
+                report["services"].append({"uuid": service.uuid, "characteristics": chars})
+
+            control = normalize_uuid(p.CHR_CONTROL)
+            if client.services.get_characteristic(control) is None:
+                report["commands_skipped"] = "No FF01 control characteristic: not the stock PicPak protocol."
+                return report
+            for chr_name in (p.CHR_CONTROL, p.CHR_IMAGE):
+                char = client.services.get_characteristic(normalize_uuid(chr_name))
+                if char is not None and ({"notify", "indicate"} & set(char.properties)):
+                    await client.start_notify(
+                        char.uuid, lambda _s, data, c=chr_name: replies.put_nowait((c, bytes(data)))
+                    )
+
+            for name, packet in p.probe_requests():
+                p.assert_read_only(packet)  # belt and braces: never send anything else
+                while not replies.empty():
+                    replies.get_nowait()
+                entry: dict = {"command": name, "sent": packet.hex(" "), "replies": []}
+                try:
+                    await client.write_gatt_char(control, packet, response=True)
+                    chr_name, frame = await asyncio.wait_for(replies.get(), wait)
+                    entry["replies"].append({"on": chr_name, **p.describe_reply(name, frame)})
+                    # Some answers come in more than one notification; collect briefly.
+                    while True:
+                        chr_name, frame = await asyncio.wait_for(replies.get(), 0.6)
+                        entry["replies"].append({"on": chr_name, **p.describe_reply(name, frame)})
+                except TimeoutError:
+                    if not entry["replies"]:
+                        entry["error"] = "no reply"
+                except (BleakError, OSError) as err:
+                    entry["error"] = str(err) or type(err).__name__
+                report["commands"].append(entry)
+    except (BleakError, TimeoutError, OSError) as err:
+        raise HomeAssistantError(f"BLE probe of {address} failed: {err or type(err).__name__}") from err
+    return report

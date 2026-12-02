@@ -135,5 +135,39 @@ class OtaFrames(unittest.TestCase):
         self.assertEqual(proto.parse_ota_ack(bytes([0xAA, 0x1F, 2, 0, 0, 0xFF])), (2, 0))
 
 
+class ReadOnlyProbe(unittest.TestCase):
+    """The probe must be safe on a real frame: only getters, never a write that changes it."""
+
+    def test_probe_only_sends_getters(self):
+        types = [proto.split_frame(packet)[0] for _, packet in proto.probe_requests()]
+        self.assertEqual(types, [0x09, 0x08, 0x30, 0x34, 0x38])
+        self.assertTrue(set(types) <= proto.READ_ONLY_TYPES)
+
+    def test_every_changing_command_is_refused(self):
+        data = bytes(30000)
+        changing = [
+            proto.image_packets(1, data)[0],
+            proto.md5_packet(1, data),
+            proto.delete_packet(1),
+            proto.display_packet(1),
+            proto.read_request(1),
+            proto.ota_start_packet(100, "x"),
+            proto.ota_data_packets(b"x" * 10)[0],
+            bytes([0xAA, 0x06, 0x01, 0x41, 0xFF]),  # NAME write
+            bytes([0xAA, 0x07, 0, 0, 0, 0, 0, 0, 0xFF]),  # CONFIG write
+            bytes([0xAA, 0x08, 0x01, 0xFF]),  # DEVICE VERSION with another cmd
+        ]
+        for packet in changing:
+            with self.assertRaises(ValueError, msg=packet.hex(" ")):
+                proto.assert_read_only(packet)
+
+    def test_replies_keep_raw_bytes_and_tolerate_unknown_layouts(self):
+        known = proto.describe_reply("display_state", bytes([0xAA, 0x38, 1, 0, 0, 1, 0xFF]))
+        self.assertEqual(known["parsed"], {"image_id": 1, "busy": False, "present": True})
+        odd = proto.describe_reply("capability", bytes([0xAA, 0x09, 3, 0xFF]))
+        self.assertEqual(odd["raw"], "aa 09 03 ff")
+        self.assertIn("parse_note", odd)
+
+
 if __name__ == "__main__":
     unittest.main()
