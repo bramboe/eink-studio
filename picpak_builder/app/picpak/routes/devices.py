@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import base64
+import time
+import uuid
 import re
 import shutil
 from datetime import datetime, timedelta, timezone
@@ -16,6 +18,7 @@ from picpak.schedule import (
 )
 from picpak.devices import (
     display_item,
+    clear_display,
     get_device,
     get_device_state,
     image_path as device_image_path,
@@ -33,7 +36,8 @@ from picpak.devices import (
 from fastapi import APIRouter
 from picpak.designs_store import _design_path, _read_design, _save_simulator_state
 from picpak import ha_client
-from picpak.scheduler import _detach_devices_from_playlists
+from picpak.storage import _read_json
+from picpak.scheduler import _detach_devices_from_playlists, _test_rule
 
 
 def build_router(settings: Settings):
@@ -42,7 +46,94 @@ def build_router(settings: Settings):
     @router.get("/api/devices")
     async def list_devices() -> list[dict]:
         """Return the ordered screen inventory and last known display state."""
-        return get_devices(settings)
+        screens = get_devices(settings)
+        positions = _read_json(settings.data_dir / "playback.json", {})
+        overrides = _read_json(settings.data_dir / "rule-runtime.json", {}).get("overrides", {})
+        playlists = {p["id"]: p for p in list_playlists(settings)}
+        for screen in screens:
+            active = overrides.get(screen["id"])
+            screen["override"] = active
+            assignment = (active or {}).get("assignment") or screen.get("assignment") or {}
+            playlist = playlists.get(assignment.get("playlist_id"))
+            if playlist:
+                record = positions.get("screens", {}).get(screen["id"], {})
+                if record.get("playlist_id") != playlist["id"]:
+                    record = positions.get(playlist["id"], {})
+                index = record.get("index", 0)
+                shown = (screen.get("current_item") or {}).get("id")
+                if not active and shown in playlist["design_ids"]:
+                    index = playlist["design_ids"].index(shown)
+                next_at = None
+                if record.get("last_at") and playlist["enabled"] and not screen.get("paused"):
+                    next_at = (
+                        datetime.fromisoformat(record["last_at"])
+                        + timedelta(seconds=playlist["interval_seconds"])
+                    ).isoformat()
+                screen["playback"] = {"index": index, "next_at": next_at}
+        return screens
+
+    def jump(device_id, playlist, index):
+        ids = playlist["design_ids"]
+        if type(index) is not int or not 0 <= index < len(ids):
+            raise HTTPException(422, "Choose an item in this playlist")
+        display_item(settings, device_id, _read_design(_design_path(settings, ids[index])))
+        path = settings.data_dir / "playback.json"
+        positions = _read_json(path, {})
+        positions.setdefault("screens", {})[device_id] = {
+            "playlist_id": playlist["id"],
+            "index": index,
+            "last_at": datetime.now(timezone.utc).isoformat(),
+        }
+        _write_schedule(path, positions)
+
+    @router.post("/api/devices/{device_id}/playback")
+    async def control_playback(device_id: str, payload: dict = Body(...)):
+        screen = next((d for d in await list_devices() if d["id"] == device_id), None)
+        if screen is None:
+            raise HTTPException(404, "Screen not found")
+        action = payload.get("action")
+        prior = (screen.get("override") or {}).get("assignment") or screen.get("assignment") or {}
+        pl = next((p for p in list_playlists(settings) if p["id"] == prior.get("playlist_id")), None)
+        if action == "temporary":
+            item = _read_design(_design_path(settings, payload.get("item_id") or ""))
+            duration = payload.get("duration")
+            if duration == "next":
+                next_at = (screen.get("playback") or {}).get("next_at")
+                if not pl or not next_at:
+                    raise HTTPException(422, "Choose a playing playlist first")
+                seconds = max(
+                    1, int((datetime.fromisoformat(next_at) - datetime.now(timezone.utc)).total_seconds())
+                )
+            elif duration in ("hour", "manual"):
+                seconds = 3600 if duration == "hour" else "until_change"
+            else:
+                raise HTTPException(422, "Choose a duration")
+            await _test_rule(
+                settings,
+                {
+                    "id": "manual",
+                    "design_id": item["id"],
+                    "duration": seconds,
+                    "target_device_ids": [device_id],
+                },
+            )
+        elif action == "return" and screen.get("override"):
+            path = settings.data_dir / "rule-runtime.json"
+            runtime = _read_json(path, {})
+            runtime.get("overrides", {}).pop(device_id, None)
+            _write_schedule(path, runtime)
+            await assign_screens({"device_ids": [device_id], "assignment": prior or None}, restore=True)
+            if not prior:
+                clear_display(settings, device_id)
+            if pl and pl["design_ids"]:
+                jump(device_id, pl, min(screen["playback"]["index"], len(pl["design_ids"]) - 1))
+        elif action in ("pause", "resume") and pl:
+            update_device(settings, device_id, {"paused": action == "pause"})
+        elif action == "jump" and pl and not screen.get("override"):
+            jump(device_id, pl, payload.get("index"))
+        else:
+            raise HTTPException(422, "Action unavailable for this screen")
+        return {"ok": True}
 
     async def c6_service(service, payload):
         result = await ha_client._ha_api_post(
@@ -139,8 +230,58 @@ def build_router(settings: Settings):
                 raise
         return get_device(settings, screen["id"])
 
+    undo_entries = {}
+
     @router.post("/api/devices/assign")
-    async def assign_screens(payload: dict = Body(...)) -> dict:
+    async def assign_request(payload: dict = Body(...)) -> dict:
+        if payload.get("offer_undo") is not True:
+            return await assign_screens(payload)
+        devices = await list_devices()
+        targets = payload.get("device_ids")
+        if not isinstance(targets, list):
+            raise HTTPException(422, "Choose screens")
+        before = [d for d in devices if d["id"] in targets]
+        result = await assign_screens(payload)
+        now = time.monotonic()
+        for key, (expires, previous) in list(undo_entries.items()):
+            if expires <= now or any(d["id"] in targets for d in previous):
+                del undo_entries[key]
+        token = uuid.uuid4().hex
+        undo_entries[token] = (now + 12, before)
+        return {**result, "undo": token}
+
+    @router.post("/api/devices/assign/undo/{token}")
+    async def undo_assignment(token: str):
+        entry = undo_entries.pop(token, None)
+        if entry is None or time.monotonic() > entry[0]:
+            raise HTTPException(409, "The undo period has ended")
+        for device in entry[1]:
+            id_ = device["id"]
+            override = device["override"]
+            assignment = override["assignment"] if override else device["assignment"]
+            await assign_screens({"device_ids": [id_], "assignment": assignment}, restore=True)
+            if device.get("playback") and assignment and assignment.get("playlist_id"):
+                playlist = next(p for p in list_playlists(settings) if p["id"] == assignment["playlist_id"])
+                jump(id_, playlist, min(device["playback"]["index"], len(playlist["design_ids"]) - 1))
+            shown = device["current_item"]
+            if shown:
+                display_item(
+                    settings,
+                    id_,
+                    _read_design(_design_path(settings, shown["id"])),
+                    assignment=device["assignment"],
+                    slice_info=(device["assignment"] or {}).get("slice"),
+                )
+            else:
+                clear_display(settings, id_)
+            if override:
+                path = settings.data_dir / "rule-runtime.json"
+                runtime = _read_json(path, {})
+                runtime.setdefault("overrides", {})[id_] = override
+                _write_schedule(path, runtime)
+        return {"ok": True}
+
+    async def assign_screens(payload: dict, restore=False) -> dict:
         device_ids = payload.get("device_ids")
         assignment = payload.get("assignment")
         if (
@@ -166,7 +307,23 @@ def build_router(settings: Settings):
                     not isinstance(split, dict)
                     or isinstance(split.get("count"), bool)
                     or split.get("count") not in {2, 3, 4}
-                    or len(device_ids) != split.get("count")
+                    or (
+                        restore
+                        and (
+                            len(device_ids) != 1
+                            or type(split.get("index")) is not int
+                            or not 0 <= split["index"] < split["count"]
+                        )
+                    )
+                    or (
+                        len(device_ids) != split.get("count")
+                        and not (
+                            restore
+                            and len(device_ids) == 1
+                            and type(split.get("index")) is int
+                            and 0 <= split["index"] < split["count"]
+                        )
+                    )
                     or len(set(device_ids)) != len(device_ids)
                 ):
                     raise HTTPException(422, "Choose 2–4 unique screens, one for each image slice")
@@ -174,7 +331,9 @@ def build_router(settings: Settings):
                 set_assignments(settings, device_ids, assignment)
                 devices = [get_device(settings, device_id) for device_id in device_ids]
                 for position, device in enumerate(devices):
-                    slice_info = {"index": position, "count": len(devices)} if split else None
+                    slice_info = (
+                        (split if restore else {"index": position, "count": len(devices)}) if split else None
+                    )
                     display_item(
                         settings,
                         device["id"],
@@ -182,12 +341,15 @@ def build_router(settings: Settings):
                         assignment={"type": "item", "item_id": item_id, "slice": slice_info},
                         slice_info=slice_info,
                     )
+                forget_overrides(device_ids)
                 return {"devices": get_devices(settings)}
             playlist_id = assignment.get("playlist_id")
             playlists = list_playlists(settings)
             playlist = next((item for item in playlists if item.get("id") == playlist_id), None)
             if playlist is None:
                 raise HTTPException(404, "Playlist not found")
+            if not playlist["design_ids"]:
+                raise HTTPException(422, "Choose a playlist with content")
             playlists = _detach_devices_from_playlists(settings, device_ids, keep_playlist=playlist_id)
             playlist = next(item for item in playlists if item.get("id") == playlist_id)
             set_assignments(settings, device_ids, assignment)
@@ -195,10 +357,22 @@ def build_router(settings: Settings):
                 set(playlist.get("target_device_ids", [])) | set(device_ids)
             )
             _write_schedule(settings.data_dir / "playlists.json", playlists)
+            for id_ in device_ids:
+                jump(id_, playlist, 0)
         else:
             _detach_devices_from_playlists(settings, device_ids)
             set_assignments(settings, device_ids, None)
+        forget_overrides(device_ids)
         return {"devices": get_devices(settings)}
+
+    def forget_overrides(ids):
+        path = settings.data_dir / "rule-runtime.json"
+        runtime = _read_json(path, {})
+        overrides = runtime.get("overrides", {})
+        if any(id_ in overrides for id_ in ids):
+            for id_ in ids:
+                overrides.pop(id_, None)
+            _write_schedule(path, runtime)
 
     @router.patch("/api/devices/{device_id}")
     async def rename_device(device_id: str, payload: dict = Body(...)) -> dict:

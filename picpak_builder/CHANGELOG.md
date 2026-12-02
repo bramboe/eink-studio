@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.54
+
+- Select a screen to see its current content, playlist order, next change, quiet hours and interrupting rules. Change content, jump, pause or show a temporary item independently on each screen.
+- Screen cards now have one selection button. Screen settings, demos and simulated presses live in the selected screen panel. Library shortcuts can assign content immediately with Undo.
+- Manage appearance, defaults for new screens, Home Assistant entity lists, ICS and Immich connections in Settings.
+
 ## 0.0.53
 
 - Screens use large add choices, registered Home Assistant areas, and mobile layouts with two create tiles per row. Try a button action before saving its mapping.

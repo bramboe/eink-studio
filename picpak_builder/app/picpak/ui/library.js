@@ -2,6 +2,7 @@ import { state, TILE_TYPES, $, typeInfo, icon, esc, setField, typeOf, TYPES, $$,
 import { toast, api, intervalLabel, playlistById, json } from "./api.js";
 import { openMenu, closeMenu, showMenu } from "./menu.js";
 import { renderAll, refresh } from "./navigation.js";
+import { assign } from "./on-screen.js";
 import { selectedOrder } from "./screens.js";
 import { openPlaylist } from "./playlists.js";
 import { openItemEditor } from "./editor.js";
@@ -28,9 +29,8 @@ async function uploadPhoto(file) {
   if (!file.type.startsWith("image/")) return toast("Choose an image file.");
   try {
     const body = new FormData(); body.append("name", file.name.replace(/\.[^.]+$/, "").slice(0, 80) || "Photo"); body.append("file", file);
-    const item = await api("designs", { method: "POST", body }); state.designs = await api("designs");
-    if (state.sel.size) state.preview = { item, split: false };
-    renderAll(); toast(state.sel.size ? "Photo added. Check the preview, then put it on the screens." : "Photo added to your library.");
+    await api("designs", { method: "POST", body }); state.designs = await api("designs");
+    renderAll(); toast("Photo added to your library.");
   } catch (error) { toast(error.message); }
 }
 
@@ -47,13 +47,14 @@ function renderFilters() {
 }
 function renderGallery() {
   renderFilters();
+  const editing=playlistById(state.libraryPlaylist), context=$("#playlist-context");context.replaceChildren();
+  if(editing){context.append("Adding items to "+editing.name);const done=document.createElement("button");done.textContent="Done";done.className="btn text";done.onclick=()=>{state.libraryPlaylist=null;renderGallery();};context.append(done);}
+
   const g = $("#library-items"), q = $("#search").value.trim().toLowerCase(); g.replaceChildren();
   const shown = state.designs.filter(it => (!q || it.name.toLowerCase().includes(q)) && (state.filter === "all" || typeOf(it) === state.filter));
   if (!shown.length && !q && !state.designs.length) {
     // The create tiles above are the way in; each opens filled in, so the library needs no copies of them.
-    g.innerHTML = `<div class="library-empty"><p class="lead">Your library is empty. Upload a photo or pick something above: it opens filled in, ready to adjust.</p>
-      <button type="button" class="btn tint" data-add-examples>${icon("plus")}${haMode() ? "Add examples from your Home Assistant" : "Add examples"}</button></div>`;
-    g.querySelector("[data-add-examples]").onclick = addExamples;
+    g.innerHTML = '<div class="library-empty"><p class="lead">Upload a photo, create an item, or add examples in Settings.</p></div>';
     return;
   }
   if (!shown.length) { g.innerHTML = `<div class="card empty-card">Nothing found${q ? ` for “${esc(q)}”` : " for this filter"}.</div>`; return; }
@@ -64,27 +65,26 @@ function renderGallery() {
     const usedRules = state.rules.filter(r => r.design_id === it.id).length;
     const live = it.source_refresh?.enabled;
     const c = document.createElement("article"); c.className = "card item" + (state.preview?.item.id === it.id ? " previewing" : "");
-    c.innerHTML = `<div class="thumb"><img loading="lazy" alt="" class="${orig ? "orig" : ""}" src="api/designs/${enc(it.id)}/${orig ? "original" : "preview"}?v=${enc(it.updated_at || "")}">${photo ? `${orig ? '<span class="mode-flag">Original</span>' : ""}<button type="button" class="ov${orig ? " on" : ""}" title="${orig ? "Show panel version" : "Show original"}" aria-label="${orig ? "Show panel version" : "Show original"}">${icon("eye")}</button>` : ""}</div>
-      <div class="i-head"><h3>${esc(it.name)}</h3>${fixed ? `<span class="chip accent">On ${fixed}</span>` : ""}</div>
-      <div class="i-chips"><span class="chip">${icon(info.icon)}${esc(info.label)}</span>${live ? `<span class="chip ok">${icon("refresh")}Live · ${esc(intervalLabel((it.source_refresh.interval_minutes || 60) * 60))}</span>` : ""}${usedRules ? `<span class="chip bad">${icon("bell")}In ${plural(usedRules, "rule", "rules")}</span>` : ""}</div>
-      <div></div>
-      <div class="i-lists">${inLists.length ? inLists.map(pl => `<span class="chip accent">${esc(pl.name)}</span>`).join("") : '<span class="none">In no playlist</span>'}
-        <button type="button" class="btn add a-lists" aria-haspopup="menu" aria-expanded="false">${icon("plus")}Playlist</button></div>
-      <div class="i-foot"><button type="button" class="btn tint a-show">${icon("show")}Show</button>${photo ? `<button type="button" class="btn a-split">${icon("split")}Split</button>` : ""}
-        <button type="button" class="btn icon a-edit" title="Edit" aria-label="Edit ${esc(it.name)}">${icon("edit")}</button><button type="button" class="btn icon a-del" title="Delete" aria-label="Delete ${esc(it.name)}">${icon("trash")}</button></div>`;
-    const ov = c.querySelector(".ov"); if (ov) ov.onclick = () => { if (orig) state.showOriginal.delete(it.id); else state.showOriginal.add(it.id); renderGallery(); };
-    const lb = c.querySelector(".a-lists");
-    lb.onclick = () => {
-      if (openMenu && openMenu.anchor === lb) return closeMenu();
-      const changes = new Map();
-      showMenu(lb, [...state.playlists.map(pl => ({ label: pl.name, check: pl.design_ids.includes(it.id), meta: String(pl.design_ids.length), run: v => changes.set(pl.id, v) })), ...(state.playlists.length ? ["-"] : []),
-        { label: "New playlist with this item", icon: "plus", accent: true, run: () => openPlaylist(null, { items: [it.id], targets: selectedOrder() }) }],
-        { title: "In playlists", onClose: () => { if (changes.size) savePlaylistMembership(it, changes); } });
-    };
-    c.querySelector(".a-show").onclick = () => { if (!state.sel.size) return toast("Tap a screen first."); state.preview = { item: it, split: false }; renderAll(); };
-    const sp = c.querySelector(".a-split"); if (sp) sp.onclick = () => { if (state.sel.size < 2 || state.sel.size > 4) return toast(touchFirst() ? "Tap two to four screens to split a photo." : "Select two to four screens (hold ⌘ or Ctrl) to split a photo."); state.preview = { item: it, split: true }; renderAll(); };
-    c.querySelector(".a-edit").onclick = () => openItemEditor(it);
-    c.querySelector(".a-del").onclick = () => deleteItem(it);
+    const targets=state.devices.filter(d=>state.sel.has(d.id));
+    const label=editing?(editing.design_ids.includes(it.id)?"In "+editing.name:"Add to "+editing.name):targets.length===1?"Show on "+targets[0].name:targets.length?"Show on "+targets.length+" screens":"Edit";
+    c.innerHTML = `<button class="thumb" type="button" aria-label="Edit ${esc(it.name)}"><img loading="lazy" alt="" class="${orig?"orig":""}" src="api/designs/${enc(it.id)}/${orig?"original":"preview"}?v=${enc(it.updated_at||"")}"></button>
+      <div class="i-head"><h3>${esc(it.name)}</h3></div><div class="i-chips"><span class="chip">${esc(info.label)}</span>${live?'<span class="chip ok">Live</span>':""}${inLists.map(p=>`<span class="chip accent">${esc(p.name)}</span>`).join("")}</div>
+      <div class="i-foot"><button class="btn tint primary-action">${esc(label)}</button><button class="btn more" aria-label="More actions for ${esc(it.name)}" aria-haspopup="menu">⋯</button></div>`;
+    $(".thumb",c).onclick=()=>openItemEditor(it);
+    $(".primary-action",c).disabled=!!editing?.design_ids.includes(it.id);
+    $(".primary-action",c).onclick=()=>editing?savePlaylistMembership(it,new Map([[editing.id,true]])):targets.length?assign({type:"item",item_id:it.id},targets).catch(e=>toast(e.message)):openItemEditor(it);
+    const more=$(".more",c);
+    function memberships(){
+      const changes=new Map();
+      showMenu(more,[...state.playlists.map(pl=>({label:pl.name,check:pl.design_ids.includes(it.id),run:on=>changes.set(pl.id,on)})),
+        {label:"New playlist with this item",run:()=>openPlaylist(null,{items:[it.id]})}],{title:"Add to playlist",onClose:()=>{if(changes.size)savePlaylistMembership(it,changes);}});
+    }
+    more.onclick=()=>showMenu(more,[
+      {label:"Edit",run:()=>openItemEditor(it)},{label:"Add to playlist…",run:memberships},
+      ...(photo?[{label:orig?"Show panel version":"Show original",run:()=>{if(orig)state.showOriginal.delete(it.id);else state.showOriginal.add(it.id);renderGallery();}}]:[]),
+      ...(photo && targets.length>=2 && targets.length<=4?[{label:"Split across screens",run:()=>assign({type:"item",item_id:it.id,slice:{count:targets.length}},targets).catch(e=>toast(e.message))}]:[]),
+      {label:"Duplicate",run:async()=>{try{await api("designs/"+enc(it.id)+"/duplicate",{method:"POST"});await refresh("designs");}catch(e){toast(e.message);}}},
+      {label:"Delete",run:()=>deleteItem(it)}]);
     if (it.source_refresh_error) {
       const warning = document.createElement("small"); warning.className="tag alert";
       warning.textContent="Refresh failed"; warning.title=it.source_refresh_error; c.append(warning);

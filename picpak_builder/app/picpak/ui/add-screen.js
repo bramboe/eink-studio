@@ -2,7 +2,7 @@ import { $, enc, setField, $$, HOUSINGS, state } from "./state.js";
 import { api, playlistById, json, toast } from "./api.js";
 import { refresh } from "./navigation.js";
 import { haMode } from "./library.js";
-import { assignmentFor, contentChoices, options } from "./manage-screen.js";
+import { assignmentFor, contentChoices, options } from "./screen-settings.js";
 
 let addStep = 0;
 let nearbyChoice = null, scanGeneration = 0, scanTimer;
@@ -99,7 +99,7 @@ $("#screen-form").addEventListener("submit", async e => {
     if (linked && first) {
       toast("Screen added. Sending the first image to the C6…");
       try { await api("devices/"+enc(device.id)+"/send-frame",{method:"POST"}); toast("First image confirmed by the C6."); }
-      catch(error) { toast("Screen added. Retry the image from Manage. "+error.message); }
+      catch(error) { toast("Screen added. Retry the image from Screen settings. "+error.message); }
     } else toast("Screen added.");
   }
   catch (error) { $("#screen-status").textContent = error.message; }

@@ -332,7 +332,6 @@ $("#item-form").addEventListener("submit", async e => {
       saved = await api("designs/template", { method: "POST", body });
     }
     closeEditor(); await refresh("designs", "devices");
-    if (!state.edit && state.sel.size && saved?.id) { state.preview = { item: designById(saved.id) || saved, split: false }; renderAll(); }
     toast(state.edit ? "Item saved." : "Item added to your library.");
   } catch (error) { $("#item-status").textContent = error.message; }
 });

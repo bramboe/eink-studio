@@ -126,6 +126,11 @@ def build_router(settings: Settings):
             raise HTTPException(422, str(err)) from err
         return {"connected": True, "url": url, "sample_count": len(parse_assets(result))}
 
+    @router.delete("/api/sources/immich", status_code=204)
+    def disconnect_immich():
+        (settings.data_dir / "immich.json").unlink(missing_ok=True)
+        return Response(status_code=204)
+
     @router.get("/api/sources/immich/status")
     async def immich_status() -> dict:
         config = load_immich_config(settings.data_dir)
