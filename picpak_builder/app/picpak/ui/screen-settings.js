@@ -1,7 +1,7 @@
 import { esc, state, enc, $, $$, setField } from "./state.js";
 import { api, json, toast } from "./api.js";
 import { refresh, renderAll } from "./navigation.js";
-import { stopDemo } from "./screens.js";
+import { stopDemo, showIdentify } from "./screens.js";
 import { haMode } from "./library.js";
 import { loadEntities } from "./editor.js";
 
@@ -10,6 +10,25 @@ const gestureLabels = {single: "Single press", double: "Double press", long: "Lo
 const actionLabels = {next_item: "Next item", previous_item: "Previous item", show_item: "Show a specific item",
   switch_playlist: "Switch to playlist", toggle_pause: "Pause or resume playlist", show_status: "Show status",
   refresh_now: "Refresh from Builder now", send_to_ha: "Send to Home Assistant", run_script: "Run a script", none: "Do nothing"};
+/* Battery impact of the check-in interval and connection, relative to the default (every 30 minutes over
+   Bluetooth). A simple model until a frame is measured: a fixed sleep cost per day plus a cost per check-in,
+   higher for Wi-Fi (associating draws far more current than a Bluetooth exchange). */
+function batteryImpact(minutes, connection) {
+  const cost = (m, c) => 20 + (1440 / m) * (c === "ble_wifi" ? 2.5 : 1);
+  const ratio = cost(30, "ble") / cost(Number(minutes), connection);
+  const rel = Math.abs(ratio - 1) < 0.08 ? "about the same battery life as the default"
+    : ratio > 1 ? `about ${ratio.toFixed(1).replace(/\.0$/, "")}× the battery life of the default`
+    : `about ${ratio >= 0.45 ? "half" : ratio >= 0.3 ? "a third" : ratio >= 0.22 ? "a quarter" : "a fifth"} of the battery life of the default`;
+  const isDefault = Number(minutes) === 30 && connection !== "ble_wifi";
+  return {
+    line: isDefault ? "Battery: this is the default, a balance between fresh content and battery life. Estimate, not yet measured on your frame."
+      : `Battery: ${rel} (every 30 minutes over Bluetooth). Estimate, not yet measured on your frame.`,
+    why: "Every check-in wakes the radio, so shorter intervals mean fresher content but more wake-ups; a new image costs far more than a check-in. Bluetooth through a proxy draws little current but sends an image in ~30 s; Wi-Fi sends it in about a second but draws much more while connecting. Wi-Fi suits screens that change often or are far from a proxy; Bluetooth gives the longest battery life.",
+  };
+}
+// The double-press row says plainly what "Do nothing" means there: no wait before a single press.
+const actionLabel = (gesture, action) => gesture === "double" && action === "none" ? "No double press (single press acts at once)" : actionLabels[action];
+const actionPairs = (gesture, pairs) => pairs.map(([a]) => [a, actionLabel(gesture, a)]);
 const options = (pairs, selected) => pairs.map(([key, label]) =>
   `<option value="${esc(key)}"${key === selected ? " selected" : ""}>${esc(label)}</option>`).join("");
 const field = (label, control) => `<label class="fld"><span class="lbl">${esc(label)}</span>${control}</label>`;
@@ -44,22 +63,22 @@ function openManage(device) {
   $("#manage-message").textContent = "";
   const pairs = Object.entries(actionLabels).filter(([a]) => haMode() || !["send_to_ha","run_script"].includes(a));
   const gestures = Object.entries(gestureLabels).map(([g,label]) =>
-    `<div>${field(label,screenSelect(g,pairs,cfg.button[g].action))}<div data-target="${g}"></div><button type="button" class="btn text" data-try="${g}">Try</button></div>`).join("");
+    `<div>${field(label,screenSelect(g,actionPairs(g,pairs),cfg.button[g].action))}<div data-target="${g}"></div><button type="button" class="btn text" data-try="${g}">Try</button></div>`).join("");
   body.innerHTML = group("Name and area", field("Name",input("screenName",device.name)) + (field("Area",haMode() ? screenSelect("area", [["","No area"], ...(device.area_id ? [[device.area_id,device.area_id]] : [])],device.area_id) : input("area",device.area_id))) +
     hint(`${device.ble_address ? "C6 test board · "+device.firmware.version+" · Local preview" : "Simulated"} · ${device.current_item?.name || "Nothing showing"} · ${device.last_seen ? "Last seen "+new Date(device.last_seen).toLocaleString() : "No check-in yet"}`)) +
     group("Button", gestures + hint("Hold 10 seconds · Setup mode (always)") + (haMode() ? hint("Every press is also sent to Home Assistant.") : "")) +
-    group("Behaviour", field("Check in every",screenSelect("minutes",[5,15,30,60,180].map(n=>[String(n),n+" minutes"]),String(cfg.checkin_minutes))) +
+    group("Behaviour", field("Check in every",screenSelect("minutes",[5,15,30,60,180].map(n=>[String(n),n>=60?(n===60?"1 hour":n/60+" hours"):n+" minutes"]),String(cfg.checkin_minutes))) +
       '<small class="hint" id="wake-estimate"></small>' + windowFields("night","Night mode") +
       field("Status light",screenSelect("led",[["on_press","On press"],["off","Off"]],cfg.led)) +
       ["wake_on_motion","rotate_180"].map((k,i)=>`<label class="check"><input type="checkbox" class="sw" name="${k}" ${cfg[k]?"checked":""}> ${["Wake on motion","Mounted upside down"][i]}</label>`).join("")) +
     group("Connection",field("Connect over",screenSelect("connection",[["ble","Bluetooth"],["ble_wifi","Bluetooth and Wi-Fi"]],cfg.connection)) +
-      hint("Bluetooth uses less power. Wi-Fi can transfer images faster. Radio settings are simulated.")) +
+      '<small class="hint" id="connection-impact"></small>' + hint("Radio settings are simulated until PicPak Builder firmware runs on the frame.")) +
     (device.ble_address ? group("Device info", (() => {
       const di = device.device_info || {};
       const rows = [["Model", di.model], ["Manufacturer", di.manufacturer], ["Serial number", /^(SN)?0+$/i.test(String(di.serial || device.serial || "").trim()) ? "" : di.serial || device.serial], ["Hardware", di.hardware || device.hardware], ["Firmware", di.firmware || device.firmware?.version], ["Bluetooth address", device.ble_address]].filter(([, v]) => v);
       return `<dl class="device-info">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>` + hint("Read from the frame when it was added.");
     })()) : "") +
-    group("Maintenance",'<button type="button" class="btn tint" id="manage-refresh">Check in now</button><button type="button" class="btn text" id="manage-remove">Remove screen…</button>' +
+    group("Maintenance",'<button type="button" class="btn" id="manage-identify">Identify</button><button type="button" class="btn tint" id="manage-refresh">Check in now</button><button type="button" class="btn text" id="manage-remove">Remove screen…</button>' +
       hint(device.pending?.length ? "Waiting for screen · next check-in "+new Date(device.next_checkin).toLocaleTimeString() : "Settings are up to date"));
   if (device.ble_address) {
     const send = document.createElement("button");
@@ -74,9 +93,7 @@ function openManage(device) {
       } catch (error) { $("#manage-message").textContent = error.message; }
       finally { send.disabled = false; }
     };
-    const identify=document.createElement("button");identify.type="button";identify.className="btn";identify.textContent="Identify screen";
-    identify.onclick=async()=>{try{const info=await api("devices/discovered/"+enc(device.ble_address)+"/identify",{method:"POST"});$("#manage-message").textContent="Firmware: "+info.hw_version+" · "+info.sw_version;}catch(err){$("#manage-message").textContent=err.message;}};
-    body.lastElementChild.prepend(identify,send);
+    body.lastElementChild.prepend(send);
   }
   {
     const reset=document.createElement("button"); reset.type="button"; reset.className="btn text"; reset.textContent="Use defaults";
@@ -98,8 +115,12 @@ function openManage(device) {
       area.disabled = false;
     }).catch(() => { if(area.isConnected) report(new Error("Could not load Home Assistant areas.")); });
   }
-  const wakeEstimate = () => { $("#wake-estimate").textContent = `${1440/Number(controls.minutes.value)} scheduled wake-ups per day before night mode. Battery life has not been measured on this screen.`; };
-  wakeEstimate(); controls.minutes.onchange = wakeEstimate;
+  const wakeEstimate = () => {
+    const impact = batteryImpact(controls.minutes.value, controls.connection.value);
+    $("#wake-estimate").textContent = `${impact.line} ${1440/Number(controls.minutes.value)} check-ins a day before night mode.`;
+    $("#connection-impact").textContent = impact.why;
+  };
+  wakeEstimate(); controls.minutes.onchange = wakeEstimate; controls.connection.onchange = wakeEstimate;
   async function renderTarget(g) {
     const action = controls[g].value, saved = cfg.button[g], box = $(`[data-target="${g}"]`,body);
     box.replaceChildren();
@@ -121,6 +142,16 @@ function openManage(device) {
       pressScreen(device.id,g,choice).catch(report);
     };
   }
+  $("#manage-identify").onclick = async () => {
+    const b = $("#manage-identify");
+    if (device.ble_address && !confirm("Show the identify image on this frame? It replaces what the frame shows until its next change and takes about a minute.")) return;
+    b.disabled = true; $("#manage-message").textContent = device.ble_address ? "Sending the identify image…" : "";
+    try {
+      const r = await api(endpoint + "/identify", { method: "POST" });
+      if (r.sent) $("#manage-message").textContent = `The frame shows ${r.number} once its refresh is done.`;
+      else { dialog.close(); showIdentify(device.id, r.number, r.colour); }
+    } catch (err) { report(err); } finally { b.disabled = false; }
+  };
   $("#manage-refresh").onclick = async () => { try { await api(endpoint+"/refresh",{method:"POST"}); await refresh("devices"); dialog.close(); openManage(state.devices.find(d=>d.id===device.id)); } catch(err){report(err);} };
   $("#manage-remove").onclick = () => {
     const remove = $("#remove-screen-dialog"); $("#remove-title").textContent = "Remove "+device.name+"?";
@@ -163,4 +194,4 @@ function openManage(device) {
   dialog.showModal();
 }
 
-export { actionLabels,gestureLabels,pressScreen,options, openManage, moveScreen, assignmentFor, contentChoices };
+export { batteryImpact, actionPairs, actionLabels,gestureLabels,pressScreen,options, openManage, moveScreen, assignmentFor, contentChoices };

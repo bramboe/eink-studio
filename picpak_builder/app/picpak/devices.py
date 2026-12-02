@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 import re
+import shutil
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -77,6 +78,23 @@ def reorder_devices(settings: Settings, ids: list) -> None:
     _write(_device_file(settings), inventory)
 
 
+_SERIAL_COLOURS = {"N": "black", "W": "white", "B": "blue", "R": "red"}
+
+
+def colour_from_serial(serial: str | None) -> str | None:
+    """Stock serials are D2 + a 4-character unit id + the case colour (N/W/B/R), reference/device.md §9."""
+    value = (serial or "").strip().upper()
+    if re.fullmatch(r"D2[0-9A-Z]{4}[NWBR]", value):
+        return _SERIAL_COLOURS[value[-1]]
+    return None
+
+
+def name_from_serial(serial: str | None) -> str | None:
+    """PicPak + the unit id, for a stock serial; None for anything else."""
+    value = (serial or "").strip().upper()
+    return f"PicPak {value[2:6]}" if colour_from_serial(value) else None
+
+
 @transaction("devices.json")
 def remove_device(settings: Settings, device_id: str) -> None:
     inventory = _load_inventory(settings)
@@ -134,6 +152,12 @@ def update_settings(settings: Settings, device_id: str, values: dict) -> dict:
 @transaction("devices.json")
 def checkin(settings: Settings, device_id: str) -> dict:
     device = get_device(settings, device_id)
+    if device.get("removing"):
+        # Removal with "Clear the screen": the frame gets its blank image now, then it is gone.
+        clear_display(settings, device_id)
+        remove_device(settings, device_id)
+        shutil.rmtree(_state_dir(settings, device_id), ignore_errors=True)
+        return {**device, "removed": True}
     return update_device(
         settings,
         device_id,
@@ -197,6 +221,8 @@ def list_devices(settings: Settings) -> list[dict]:
             sleeping = start <= local_time < end if start < end else local_time >= start or local_time < end
         if due and not sleeping and datetime.fromisoformat(due) <= datetime.now(timezone.utc):
             device = checkin(settings, device["id"])
+            if device.get("removed"):
+                continue
         folder = _state_dir(settings, device["id"])
         state = _read(folder / "state.json", None)
         if state is None and device["id"] == "simulator":

@@ -30,7 +30,32 @@ async function readNext(rows) {
   reading = false;
   if ($("#screen-dialog").open && !$('[data-flow="pick"]').hidden) { drawRows(rows); readNext(rows); }
 }
-let lastRows = [];
+let lastRows = [], openIdentify = null, identifyBusy = null;
+const proxyName = row => row.proxy_name || row.proxy;
+/* Identify (stock firmware too): the frame shows a big number, its colour name and the four panel colours.
+   It replaces what the frame shows and takes about a minute, so it asks first. */
+function identifyRow(r, row, number, reopen = false) {
+  r.parentElement?.querySelector(`.fr-ident[data-for="${CSS.escape(row.address)}"]`)?.remove();
+  if (!reopen && openIdentify === row.address) { openIdentify = null; return; }
+  openIdentify = row.address;
+  const colour = identities.get(row.address)?.id?.case_color || "";
+  const box = document.createElement("div"); box.className = "fr-ident"; box.dataset.for = row.address;
+  box.innerHTML = `<img alt="Identify image ${number}" src="api/identify-image?number=${number}&colour=${enc(colour)}">
+    <div class="fr-text"><strong>Show ${number} on this frame?</strong><small>It replaces what the frame shows and takes about a minute (sending ~30 s, refresh ~20 s). After adding, your chosen content goes on it.</small>
+    <div class="fr-ident-actions"><span class="hint fr-ident-msg" role="status"></span><button type="button" class="btn text">Cancel</button><button type="button" class="btn tint">Show ${number}</button></div></div>`;
+  r.after(box);
+  const [cancel, go] = box.querySelectorAll("button"), msg = box.querySelector(".fr-ident-msg");
+  if (identifyBusy === row.address) { go.disabled = true; msg.textContent = "Sending… keep the frame close."; }
+  cancel.onclick = () => { openIdentify = null; box.remove(); };
+  go.onclick = async () => {
+    go.disabled = true; identifyBusy = row.address; msg.textContent = "Sending… keep the frame close.";
+    try {
+      await api("devices/discovered/" + enc(row.address) + "/identify-image", json("POST", { number, colour: colour || null }));
+      identifyBusy = null; openIdentify = null; toast(`The frame shows ${number} once its refresh is done.`);
+      if (box.isConnected) box.remove();
+    } catch (error) { identifyBusy = null; if (box.isConnected) { msg.textContent = error.message; go.disabled = false; } }
+  };
+}
 function drawRows(rows) {
   lastRows = rows;
   const results = $("#nearby-results");
@@ -43,14 +68,16 @@ function drawRows(rows) {
       : known?.state === "done" ? details(id)
       : known?.state === "reading" ? "Reading device info…"
       : known?.state === "failed" ? `${signal(row.rssi)} · could not read device info`
-      : `${signal(row.rssi)} · via ${row.proxy}`;
+      : `${signal(row.rssi)} · via ${proxyName(row)}`;
     const r = document.createElement("div"); r.className = "flow-row";
     r.innerHTML = `<span class="fr-ic"${colour ? ` style="--h:${colour.h}"` : ""}>${colour ? '<i class="case-dot"></i>' : '<svg class="i"><use href="#i-show"/></svg>'}</span>
       <div class="fr-text"><strong>${esc(id?.device_info?.model && id.device_info.model !== row.name ? `${row.name} · ${id.device_info.model}` : row.name)}</strong><small>${esc(sub)}</small>
-      ${known?.state === "done" ? `<small class="fr-meta">${esc(signal(row.rssi))} · via ${esc(row.proxy)}${colour ? ` · ${esc(colour.name)} case` : ""}</small>` : ""}</div>
-      ${row.already_added ? '<span class="chip">Added</span>' : `<button type="button" class="btn tint" aria-label="Add ${esc(row.name)}">Add</button>`}`;
-    r.querySelector("button")?.addEventListener("click", () => connect(row));
+      ${known?.state === "done" ? `<small class="fr-meta">${esc(signal(row.rssi))} · via ${esc(proxyName(row))}${colour ? ` · ${esc(colour.name)} case` : ""}</small>` : ""}</div>
+      ${row.already_added ? '<span class="chip">Added</span>' : `<button type="button" class="btn text fr-identify" aria-label="Identify ${esc(row.name)}">Identify</button><button type="button" class="btn tint fr-add" aria-label="Add ${esc(row.name)}">Add</button>`}`;
+    r.querySelector(".fr-add")?.addEventListener("click", () => connect(row));
+    r.querySelector(".fr-identify")?.addEventListener("click", () => identifyRow(r, row, rows.indexOf(row) + 1));
     results.append(r);
+    if (openIdentify === row.address) identifyRow(r, row, rows.indexOf(row) + 1, true);
   }
 }
 const signal = rssi => rssi >= -60 ? "Excellent signal" : rssi >= -70 ? "Good signal" : rssi >= -80 ? "Fair signal" : "Weak signal";
@@ -100,15 +127,45 @@ async function connect(row) {
     $(".flow-progress .spin").hidden = true;
   }
 }
+function uniqueName(name) {
+  if (!state.devices.some(d => d.name === name)) return name;
+  let n = 2; while (state.devices.some(d => d.name === `${name} ${n}`)) n++; return `${name} ${n}`;
+}
+function firmwarePanel(id) {
+  const box = $("#setup-firmware"), sw = id.device_info?.firmware || id.sw_version || "";
+  box.hidden = false;
+  if (id.hw_version === "C6-SIM") {
+    box.innerHTML = `<strong>Test board</strong><small>Simulator firmware ${esc(sw)}. Images go over Bluetooth like on a stock frame.</small>`;
+    return;
+  }
+  box.innerHTML = `<strong>Stock firmware ${esc(sw)}</strong>
+    <small>Works now with images over Bluetooth. Installing PicPak Builder firmware adds the button settings, faster updates and on-device playlists.</small>
+    <div class="fw-row"><button type="button" class="btn outline" disabled>Install firmware…</button><span class="chip">Coming soon</span></div>
+    <small>A full backup of the frame is made first, so it can always go back to how it came.</small>`;
+}
 function found(row, id) {
   const extra = [id.device_info?.manufacturer, id.device_info?.hardware && id.device_info.hardware !== id.hw_version ? "hardware " + id.device_info.hardware : ""].filter(Boolean).join(" · ");
-  setup(nextName(), `<strong>${esc(row.name)}</strong><small>${esc(details(id))}</small>${extra ? `<small>${esc(extra)}</small>` : ""}`);
+  // Name: the area of the proxy that hears the frame best, else PicPak + the unit id from the serial.
+  setup(uniqueName(row.proxy_area_name || id.suggested_name || nextName()), `<strong>${esc(row.name)}</strong><small>${esc(details(id))}</small>${extra ? `<small>${esc(extra)}</small>` : ""}`);
+  firmwarePanel(id);
+  if (row.proxy_area) setArea(row.proxy_area);
   if (id.case_color && HOUSINGS[id.case_color]) {
     const input = $(`#screen-colors input[value="${id.case_color}"]`); if (input) { input.checked = true; updateFirstPreview(); }
   }
 }
+let areasLoaded = null;
+function loadAreas() {
+  if (!haMode()) return Promise.resolve();
+  $("#screen-area-field").hidden = false;
+  return areasLoaded ||= api("home-assistant/areas").then(list => {
+    const select = $("#screen-area"), keep = select.value;
+    select.innerHTML = options([["", "No area"], ...list.map(a => [a.id, a.name])], keep);
+  }).catch(() => { areasLoaded = null; });
+}
+function setArea(id) { loadAreas().then(() => { if ([...$("#screen-area").options].some(o => o.value === id)) setField($("#screen-area"), id); }); }
 function setup(name, found) {
   $(".flow-progress .spin").hidden = false;
+  $("#setup-firmware").hidden = true; setField($("#screen-area"), ""); loadAreas();
   setField($("#screen-name"), name);
   $("#setup-found").innerHTML = `<span class="ok-ic"><svg class="i"><use href="#i-check"/></svg></span><div class="fr-text">${found}</div>`;
   show("setup"); updateFirstPreview(); $("#screen-name").focus(); $("#screen-name").select();
@@ -136,7 +193,7 @@ $("#screen-back").onclick = pick;
 $("#add-simulated").onclick = () => { chosen = { kind: "simulator" }; setup(nextName(), "<strong>Simulated screen</strong><small>Lives in the browser. Use it to try content and the round button.</small>"); };
 $("#screen-dialog").addEventListener("close", stopScan);
 function openScreenDialog() {
-  identities = new Map(); lastRows = [];
+  identities = new Map(); lastRows = []; openIdentify = null;
   const choices = contentChoices(), examples = state.playlists.find(p => p.name === "Examples");
   $("#first-content").innerHTML = options(choices, examples ? "playlist:" + examples.id : choices[0][0]);
   const box = $("#screen-colors"); box.replaceChildren();
@@ -151,7 +208,7 @@ $("#screen-form").addEventListener("submit", async e => {
   try {
     const linked = chosen.kind === "c6", first = assignmentFor($("#first-content").value);
     if (linked) $("#screen-status").textContent = "Adding the frame…";
-    const device = await api("devices", json("POST", { kind: chosen.kind, discovery_token: chosen.row?.address, name: $("#screen-name").value.trim(), case_color: $("#screen-colors input:checked").value, assignment: first }));
+    const device = await api("devices", json("POST", { kind: chosen.kind, discovery_token: chosen.row?.address, name: $("#screen-name").value.trim(), case_color: $("#screen-colors input:checked").value, area_id: haMode() ? $("#screen-area").value || null : null, assignment: first }));
     state.sel = new Set([device.id]); state.preview = null;
     await refresh("devices", "playlists"); $("#screen-dialog").close();
     $(`[data-screen-id="${CSS.escape(device.id)}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });

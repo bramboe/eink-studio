@@ -29,6 +29,7 @@ function iconButton(parent, label, iconId, run) {
 }
 
 export function screenStatus(d) {
+  if (d.removing) return "Removing… (waiting for screen)";
   if (d.override || d.assignment?.rule_id) return d.assignment?.rule_id === "manual" ? "Temporary item" : "Rule active";
   if (d.available === false) return "Out of reach";
   if (d.battery_percent != null && d.battery_percent <= 20) return "Battery " + d.battery_percent + "%";
@@ -39,7 +40,7 @@ export function screenStatus(d) {
 }
 function statusTone(text) {
   if (/Rule|Temporary/.test(text)) return "chip bad";
-  if (/Out of reach|Battery|Waiting/.test(text)) return "chip warn";
+  if (/Out of reach|Battery|Waiting|Removing/.test(text)) return "chip warn";
   if (/^▶/.test(text)) return "chip ok";
   return "chip";
 }
@@ -202,6 +203,18 @@ export function renderPanel() {
     const same = devices.every(x => JSON.stringify(base(x)) === JSON.stringify(base(d)));
     const dl = el("dl", "sp-facts"); body.append(dl);
     fact(dl, "Showing", same ? (pl ? "All play " + pl.name : "All show " + (d.current_item?.name || "nothing")) : "Different content");
+  }
+
+  // A screen waiting to be cleared and removed: say so, and offer to keep it.
+  if (single && d.removing) {
+    const note = el("div", "banner sp-removing");
+    note.append(el("span", "grow", "This screen gets a blank image at its next check-in and is then removed. Check in now from Screen settings to finish sooner."));
+    button(note, "Keep this screen", async () => {
+      try { await post("devices/" + enc(d.id) + "/cancel-removal", {}); await refresh("devices", "playlists", "rules"); toast("The screen stays, with its content back."); }
+      catch (error) { toast(error.message); }
+    }, "btn tint");
+    panel.append(note);
+    return;
   }
 
   // Action bar: changing what it shows. One primary, the rest lighter.

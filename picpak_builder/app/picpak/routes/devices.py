@@ -4,10 +4,11 @@ import base64
 import time
 import uuid
 import re
-import shutil
 from datetime import datetime, timedelta, timezone
 
 from fastapi import Body, HTTPException
+import io
+
 from fastapi.responses import FileResponse, Response
 
 from picpak.config import Settings
@@ -30,8 +31,12 @@ from picpak.devices import (
     remove_device,
     reorder_devices,
     checkin,
+    colour_from_serial,
+    name_from_serial,
     set_assignments,
 )
+from picpak.render import render_flat
+from picpak.render.identify import identify_image
 
 from fastapi import APIRouter
 from picpak.designs_store import _design_path, _read_design, _save_simulator_state
@@ -158,7 +163,49 @@ def build_router(settings: Settings):
 
     @router.post("/api/devices/discovered/{address}/identify")
     async def identify_nearby(address: str):
-        return await c6_service("contact_c6", {"address": address})
+        identity = await c6_service("contact_c6", {"address": address})
+        serial = (identity.get("device_info") or {}).get("serial") or identity.get("serial")
+        identity["case_color"] = colour_from_serial(serial) or identity.get("case_color")
+        identity["suggested_name"] = name_from_serial(serial)
+        return identity
+
+    def _identify_frame(number, colour) -> tuple[bytes, bytes]:
+        if isinstance(number, bool) or not isinstance(number, int) or not 1 <= number <= 99:
+            raise HTTPException(422, "Choose a number from 1 to 99")
+        if colour is not None and colour not in ("black", "white", "blue", "red"):
+            raise HTTPException(422, "Choose a case colour")
+        result = render_flat(identify_image(number, colour).tobytes())
+        png = io.BytesIO()
+        result.preview_image().save(png, format="PNG")
+        return result.frame, png.getvalue()
+
+    @router.get("/api/identify-image")
+    async def identify_preview(number: int = 1, colour: str | None = None) -> Response:
+        """The identify image as the panel would show it (PNG)."""
+        return Response(_identify_frame(number, colour or None)[1], media_type="image/png")
+
+    @router.post("/api/devices/discovered/{address}/identify-image")
+    async def identify_nearby_image(address: str, payload: dict = Body(...)) -> dict:
+        """Show the identify image on a frame that is not added yet (replaces what it shows)."""
+        frame, _ = _identify_frame(payload.get("number", 1), payload.get("colour"))
+        if not any(r["address"] == address for r in await discovered_screens()):
+            raise HTTPException(422, "This frame is no longer nearby")
+        return await c6_service(
+            "contact_c6", {"address": address, "frame": base64.b64encode(frame).decode("ascii")}
+        )
+
+    @router.post("/api/devices/{device_id}/identify")
+    async def identify_screen(device_id: str) -> dict:
+        """Identify an added screen. A frame gets the identify image; a simulator only shows it in the app."""
+        device = get_device(settings, device_id)
+        number = next((i + 1 for i, d in enumerate(get_devices(settings)) if d["id"] == device_id), 1)
+        frame, _ = _identify_frame(number, device.get("case_color"))
+        if device.get("ble_address"):
+            await c6_service(
+                "contact_c6",
+                {"address": device["ble_address"], "frame": base64.b64encode(frame).decode("ascii")},
+            )
+        return {"number": number, "colour": device.get("case_color"), "sent": bool(device.get("ble_address"))}
 
     @router.post("/api/devices/{device_id}/send-frame")
     async def send_c6_frame(device_id: str):
@@ -208,7 +255,12 @@ def build_router(settings: Settings):
                 raise HTTPException(422, "Unexpected board identity")
             if any(d.get("ble_address") == address for d in get_devices(settings)):
                 raise HTTPException(409, "Screen already added")
+        area = payload.get("area_id")
+        if area is not None and (not isinstance(area, str) or len(area) > 100):
+            raise HTTPException(422, "Invalid area")
         screen = create_simulated_device(settings, payload.get("name"), payload.get("case_color", "black"))
+        if area:
+            screen = update_device(settings, screen["id"], {"area_id": area})
         if address:
             update_device(
                 settings,
@@ -510,22 +562,71 @@ def build_router(settings: Settings):
 
     @router.delete("/api/devices/{device_id}", status_code=204)
     async def remove_screen(device_id: str, clear: bool = False) -> Response:
-        get_device(settings, device_id)
-        _detach_devices_from_playlists(settings, [device_id])
+        """Remove a screen. Keep the last image: gone at once. Clear the screen: the frame gets a blank
+        image at its next check-in and is removed then; until that it can be cancelled."""
+        device = get_device(settings, device_id)
         rules = list_rules(settings)
+        touched = [rule["id"] for rule in rules if device_id in rule.get("target_device_ids", ["simulator"])]
+        _detach_devices_from_playlists(settings, [device_id])
         for rule in rules:
             targets = rule.get("target_device_ids", ["simulator"])
             if device_id in targets:
                 rule["target_device_ids"] = [key for key in targets if key != device_id]
                 if not rule["target_device_ids"]:
+                    rule["was_enabled"] = rule.get("enabled", True)
                     rule["enabled"] = False
         _write_schedule(settings.data_dir / "rules.json", rules)
-        remove_device(settings, device_id)
-        if clear:
-            shutil.rmtree(settings.data_dir / "devices" / device_id, ignore_errors=True)
-            if device_id == "simulator":
-                shutil.rmtree(settings.data_dir / "simulator", ignore_errors=True)
+        if not clear:
+            remove_device(settings, device_id)
+            return Response(status_code=204)
+        now = datetime.now(timezone.utc)
+        update_device(
+            settings,
+            device_id,
+            {
+                "removing": {
+                    "since": now.isoformat(),
+                    "assignment": device.get("assignment"),
+                    "rule_ids": touched,
+                },
+                "pending": [{"kind": "remove", "since": now.isoformat()}],
+                "next_checkin": device.get("next_checkin")
+                or (now + timedelta(minutes=device["settings"]["checkin_minutes"])).isoformat(),
+            },
+        )
+        if device.get("ble_address"):
+            # A linked frame that is in reach gets the blank image now; otherwise at its next check-in.
+            try:
+                blank = render_flat(bytes([255]) * (400 * 300 * 3)).frame
+                await c6_service(
+                    "contact_c6",
+                    {"address": device["ble_address"], "frame": base64.b64encode(blank).decode("ascii")},
+                )
+                checkin(settings, device_id)
+            except HTTPException:
+                pass
         return Response(status_code=204)
+
+    @router.post("/api/devices/{device_id}/cancel-removal")
+    async def cancel_removal(device_id: str) -> dict:
+        """Keep a screen that is waiting to be cleared and removed, with its content and rules back."""
+        device = get_device(settings, device_id)
+        removing = device.get("removing")
+        if not removing:
+            raise HTTPException(409, "This screen is not being removed")
+        rules = list_rules(settings)
+        for rule in rules:
+            if rule["id"] in removing.get("rule_ids", []):
+                rule["target_device_ids"] = list(
+                    dict.fromkeys([*rule.get("target_device_ids", []), device_id])
+                )
+                if "was_enabled" in rule:
+                    rule["enabled"] = rule.pop("was_enabled")
+        _write_schedule(settings.data_dir / "rules.json", rules)
+        update_device(settings, device_id, {"removing": None, "pending": []})
+        if removing.get("assignment"):
+            await assign_screens({"device_ids": [device_id], "assignment": removing["assignment"]})
+        return get_device(settings, device_id)
 
     @router.get("/api/devices/{device_id}/preview")
     async def device_preview(device_id: str) -> Response:
