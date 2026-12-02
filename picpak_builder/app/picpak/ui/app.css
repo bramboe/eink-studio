@@ -634,3 +634,9 @@ dialog::backdrop{background:rgba(0,0,0,.34)}
 .spin[hidden]{display:none}
 @keyframes spin{to{transform:rotate(360deg)}}
 @media(max-width:600px){.flow-dialog{width:100vw;max-width:100vw;max-height:100dvh;height:100dvh;border-radius:0}.setup-first{grid-template-columns:1fr}.setup-first img{width:100%}}
+.fr-ic .case-dot{width:18px;height:18px;border-radius:50%;background:var(--h);box-shadow:inset 0 0 0 1px rgba(0,0,0,.25)}
+.fr-text .fr-meta{font-size:12px}
+.flow-found .fr-text small+small{margin-top:0}
+.device-info{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 16px;margin:0;font-size:14px}
+.device-info dt{color:var(--mute)}
+.device-info dd{margin:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}

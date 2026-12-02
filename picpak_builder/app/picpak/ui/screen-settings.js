@@ -54,6 +54,11 @@ function openManage(device) {
       ["wake_on_motion","rotate_180"].map((k,i)=>`<label class="check"><input type="checkbox" class="sw" name="${k}" ${cfg[k]?"checked":""}> ${["Wake on motion","Mounted upside down"][i]}</label>`).join("")) +
     group("Connection",field("Connect over",screenSelect("connection",[["ble","Bluetooth"],["ble_wifi","Bluetooth and Wi-Fi"]],cfg.connection)) +
       hint("Bluetooth uses less power. Wi-Fi can transfer images faster. Radio settings are simulated.")) +
+    (device.ble_address ? group("Device info", (() => {
+      const di = device.device_info || {};
+      const rows = [["Model", di.model], ["Manufacturer", di.manufacturer], ["Serial number", di.serial || device.serial], ["Hardware", di.hardware || device.hardware], ["Firmware", di.firmware || device.firmware?.version], ["Bluetooth address", device.ble_address]].filter(([, v]) => v);
+      return `<dl class="device-info">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>` + hint("Read from the frame when it was added.");
+    })()) : "") +
     group("Maintenance",'<button type="button" class="btn tint" id="manage-refresh">Check in now</button><button type="button" class="btn text" id="manage-remove">Remove screen…</button>' +
       hint(device.pending?.length ? "Waiting for screen · next check-in "+new Date(device.next_checkin).toLocaleTimeString() : "Settings are up to date"));
   if (device.ble_address) {

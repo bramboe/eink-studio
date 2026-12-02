@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.60
+
+- Add screen reads each discovered frame by itself, one at a time and read-only: model, firmware, battery, serial number, and whatever the frame offers in the standard Bluetooth Device Information service (manufacturer, model, serial, hardware, firmware). The list shows "Reading device info…" and then the details.
+- When the frame names its case colour (in its model, name or serial), that colour is preselected. The known PicPak protocol has no colour field, so otherwise you still choose it.
+- Add goes straight to setup when the info is already read, and never opens a second Bluetooth connection while a read is running.
+- Screen settings has a new "Device info" section for real frames: model, manufacturer, serial number, hardware, firmware and Bluetooth address.
+
 ## 0.0.59
 
 - Add screen works like adding a device in Home Assistant: a centred dialog instead of a side sheet, with no "step x of 4".

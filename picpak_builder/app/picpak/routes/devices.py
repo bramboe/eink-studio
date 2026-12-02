@@ -216,7 +216,9 @@ def build_router(settings: Settings):
                 {
                     "ble_address": address,
                     "firmware": {"mode": "c6", "version": identity.get("sw_version")},
-                    "serial": identity.get("serial"),
+                    "serial": (identity.get("device_info") or {}).get("serial") or identity.get("serial"),
+                    "hardware": identity.get("hw_version"),
+                    "device_info": identity.get("device_info") or {},
                 },
             )
         if assignment:

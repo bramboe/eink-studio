@@ -10,6 +10,37 @@ from . import protocol as p
 from .ble import normalize_uuid
 
 SERVICE = normalize_uuid("FF00")
+# Standard Bluetooth Device Information Service: read-only strings a frame may expose.
+DEVICE_INFO = {
+    "manufacturer": "2A29",
+    "model": "2A24",
+    "serial": "2A25",
+    "hardware": "2A27",
+    "firmware": "2A26",
+}
+COLOURS = ("black", "white", "blue", "red")
+
+
+async def _device_info(client) -> dict:
+    """Read the Device Information Service where the frame has one; missing values are left out."""
+    info = {}
+    for key, short in DEVICE_INFO.items():
+        uuid = normalize_uuid(short)
+        if client.services.get_characteristic(uuid) is None:
+            continue
+        try:
+            value = (await client.read_gatt_char(uuid)).decode(errors="replace").strip("\x00 ").strip()
+        except (BleakError, OSError, TimeoutError):
+            continue
+        if value:
+            info[key] = value
+    return info
+
+
+def _case_colour(*texts: str | None) -> str | None:
+    """A case colour only when the frame itself names one (in its model, name or serial)."""
+    words = " ".join(t for t in texts if t).lower().replace("-", " ").replace("_", " ").split()
+    return next((c for c in COLOURS if c in words), None)
 
 
 def nearby(hass):
@@ -38,6 +69,10 @@ async def exchange(hass, address, frame=None):
             identity = p.parse_device_version(await reply())
             if identity["hw_version"] != "C6-SIM":
                 raise HomeAssistantError("The board did not identify itself as a C6 simulator")
+            identity["device_info"] = await _device_info(client)
+            identity["case_color"] = _case_colour(
+                identity["device_info"].get("model"), info.name, identity.get("serial")
+            )
             if frame is not None:
                 if len(frame) != p.FRAME_BYTES:
                     raise HomeAssistantError("Invalid PicPak frame size")
