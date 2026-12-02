@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.61
+
+- Adding a photo from a phone works again. Some phone browsers and the Home Assistant app sent a picked photo without its contents, so the server answered "Field required". The app now makes an in-memory copy of the photo first, scaled to at most 2400 px, which always uploads and is much smaller.
+- If a photo still does not arrive, the message says so plainly instead of showing technical field errors.
+
 ## 0.0.60
 
 - Add screen reads each discovered frame by itself, one at a time and read-only: model, firmware, battery, serial number, and whatever the frame offers in the standard Bluetooth Device Information service (manufacturer, model, serial, hardware, firmware). The list shows "Reading device info…" and then the details.

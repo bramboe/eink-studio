@@ -45,8 +45,12 @@ def build_router(settings: Settings):
     router = APIRouter()
 
     @router.post("/api/render/preview")
-    def render_preview(file: UploadFile = File(...)) -> Response:
+    def render_preview(file: UploadFile | None = File(None)) -> Response:
         """Convert an upload to the panel format and return a PNG preview."""
+        if file is None:
+            raise HTTPException(
+                400, "The photo did not arrive. Try again, or save the photo to your device first."
+            )
         data = file.file.read(MAX_UPLOAD + 1)
         if len(data) > MAX_UPLOAD:
             raise HTTPException(413, "Image exceeds 20 MB")
@@ -154,9 +158,13 @@ def build_router(settings: Settings):
         return stored
 
     @router.post("/api/designs", status_code=201)
-    def save_design(name: str = Form(...), file: UploadFile = File(...)) -> dict:
+    def save_design(name: str | None = Form(None), file: UploadFile | None = File(None)) -> dict:
         """Render and save both the panel preview and the exact BWRY frame bytes."""
-        clean_name = " ".join(name.split()).strip()
+        if file is None:
+            raise HTTPException(
+                400, "The photo did not arrive. Try again, or save the photo to your device first."
+            )
+        clean_name = " ".join((name or file.filename or "Photo").split()).strip()
         if not clean_name or len(clean_name) > 80:
             raise HTTPException(422, "Enter a name of up to 80 characters")
         data = file.file.read(MAX_UPLOAD + 1)

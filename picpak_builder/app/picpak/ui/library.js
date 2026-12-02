@@ -1,5 +1,5 @@
 import { state, TILE_TYPES, $, typeInfo, icon, esc, setField, typeOf, TYPES, $$, isPhoto, enc, plural, touchFirst } from "./state.js";
-import { toast, api, intervalLabel, playlistById, json } from "./api.js";
+import { toast, api, intervalLabel, playlistById, json, photoFile } from "./api.js";
 import { openMenu, closeMenu, showMenu } from "./menu.js";
 import { renderAll, refresh } from "./navigation.js";
 import { assign } from "./on-screen.js";
@@ -28,7 +28,8 @@ $("#quick-upload").addEventListener("change", e => { const f = e.target.files[0]
 async function uploadPhoto(file) {
   if (!file.type.startsWith("image/")) return toast("Choose an image file.");
   try {
-    const body = new FormData(); body.append("name", file.name.replace(/\.[^.]+$/, "").slice(0, 80) || "Photo"); body.append("file", file);
+    toast("Adding photo…");
+    const body = new FormData(); body.append("name", file.name.replace(/\.[^.]+$/, "").slice(0, 80) || "Photo"); body.append("file", await photoFile(file));
     await api("designs", { method: "POST", body }); state.designs = await api("designs");
     renderAll(); toast("Photo added to your library.");
   } catch (error) { toast(error.message); }
