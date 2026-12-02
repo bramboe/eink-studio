@@ -571,3 +571,31 @@ dialog::backdrop{background:rgba(0,0,0,.34)}
 .source-form{gap:12px;margin-top:16px;padding-top:16px;border-top:1px solid var(--line)}
 .source-form .form-actions{margin-top:4px}
 .set-card>header{border-bottom:0;background:none}
+/* Library cards: the thumbnail is a button, so drop the browser's border and padding; four rows
+   (image, title, chips, actions) with the chips row taking the slack so actions line up at the bottom. */
+.item{grid-template-rows:auto auto 1fr auto}
+.thumb{display:block;width:100%;border:0;padding:0;margin:0;border-radius:0;border-bottom:1px solid var(--line);cursor:pointer}
+.i-head h3{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.3}
+.i-chips{align-content:start;padding-bottom:12px}
+.i-foot{padding:0 14px 14px}
+/* Rules: a three-step explainer, cards that read as When → Show → On → Then. */
+.rule-steps{list-style:none;margin:6px 0 0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.rule-steps li{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border:1px solid var(--line);border-radius:var(--radius);background:var(--card)}
+.rule-steps .n{flex:none;width:24px;height:24px;border-radius:50%;background:var(--chip);color:var(--primary);display:grid;place-items:center;font-size:12.5px;font-weight:600}
+.rule-steps div{display:grid;gap:2px;font-size:13.5px}
+.rule-steps div span{color:var(--mute)}
+.r-head h3{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.r-note{font-size:13px}
+.r-flow{list-style:none;margin:0;padding:0;display:grid;gap:10px;font-size:14px}
+.r-flow li{display:grid;grid-template-columns:52px minmax(0,1fr);gap:12px;align-items:baseline}
+.r-flow .k{font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:var(--mute)}
+.r-flow b{font-weight:600}
+.r-screens{display:flex;flex-wrap:wrap;gap:6px}
+.rule-empty{padding:20px;display:grid;gap:12px;justify-items:start}
+.rule-empty p{margin:0}
+#rule-form .set-sub{margin:8px 0 -4px}
+#rule-form .set-sub:first-of-type{margin-top:4px}
+.trigger-hint{margin:0}
+#rule-form details .hint{margin:8px 0 0}
+#rule-trigger-type option[hidden]{display:none}
+@media(max-width:600px){.rule-steps{grid-template-columns:1fr}}

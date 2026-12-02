@@ -23,6 +23,7 @@ from picpak.devices import (
 from fastapi import APIRouter
 from picpak.designs_store import _store_design
 from picpak.scheduler import _test_rule, _sync_playlist_devices
+from picpak.examples import _add_example_rule, _ensure_example_rule
 
 
 def build_router(settings: Settings):
@@ -51,7 +52,18 @@ def build_router(settings: Settings):
 
     @router.get("/api/rules")
     async def get_rules() -> list[dict]:
+        """List rules. Once, when there are none, an example rule (switched off) is added."""
+        if (settings.data_dir / "examples_added").exists():
+            await _ensure_example_rule(settings)
         return list_rules(settings)
+
+    @router.post("/api/rules/example", status_code=201)
+    async def add_example_rule() -> dict:
+        """Add the example rule again."""
+        rule = await _add_example_rule(settings)
+        if rule is None:
+            raise HTTPException(422, "Add an item to your library first")
+        return rule
 
     @router.post("/api/rules", status_code=201)
     async def create_rule(payload: dict = Body(...)) -> dict:

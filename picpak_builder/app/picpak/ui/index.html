@@ -91,19 +91,28 @@
       <div class="rules-wrap">
         <div class="page-head">
           <h1>Rules</h1>
-          <p>A rule shows an item on screens for a while when a time or Home Assistant state matches. Afterwards the screen returns to its photo or playlist.</p>
+          <p>A rule briefly takes over a screen when something happens, then hands it back.</p>
+          <ol class="rule-steps" aria-label="How a rule works">
+            <li><span class="n">1</span><div><strong>When</strong><span>a time arrives, or something changes in Home Assistant</span></div></li>
+            <li><span class="n">2</span><div><strong>Show</strong><span>an item from your library on the screens you pick</span></div></li>
+            <li><span class="n">3</span><div><strong>Then</strong><span>go back to the playlist or photo after a while</span></div></li>
+          </ol>
         </div>
         <section id="rule-editor" class="card rule-editor" hidden>
           <div class="section-head"><h2 id="rule-editor-title">New rule</h2><span class="grow"></span><button class="hbtn close-rule" type="button" aria-label="Close rule editor"><svg class="i"><use href="#i-x"/></svg></button></div>
           <form id="rule-form" class="form-grid">
             <input id="rule-id" type="hidden">
-            <label class="fld"><span class="lbl">Rule name</span><input class="in" id="rule-name" maxlength="80" required placeholder="For example, morning agenda"></label>
-            <label class="fld"><span class="lbl">Trigger</span><select class="in" id="rule-trigger-type"><option value="state">Home Assistant state</option><option value="time">At a time</option></select></label>
+            <label class="fld form-span"><span class="lbl">Rule name</span><input class="in" id="rule-name" maxlength="80" required placeholder="For example, morning agenda"></label>
+            <h3 class="set-sub form-span">1 · When</h3>
+            <label class="fld form-span"><span class="lbl">This happens</span><select class="in" id="rule-trigger-type"><option value="state">Something changes in Home Assistant</option><option value="time">A time of day arrives</option></select></label>
             <div id="rule-trigger-fields" class="form-span trigger-fields"></div>
-            <label class="fld"><span class="lbl">Show item</span><select class="in" id="rule-item" required></select></label>
-            <label class="fld"><span class="lbl">Display duration</span><select class="in" id="rule-duration"><option value="60">1 minute</option><option value="120">2 minutes</option><option value="600" selected>10 minutes</option><option value="1800">30 minutes</option><option value="until_change">Until the state changes</option></select></label>
-            <div class="group form-span"><span class="lbl">Target screens</span><div id="rule-targets" class="toggles"></div></div>
-            <details class="form-span"><summary>Quiet hours</summary><div class="quiet-hours"><label class="fld"><span class="lbl">From</span><input class="in" id="rule-quiet-start" type="time"></label><label class="fld"><span class="lbl">To</span><input class="in" id="rule-quiet-end" type="time"></label></div></details>
+            <h3 class="set-sub form-span">2 · Show</h3>
+            <label class="fld"><span class="lbl">Item</span><select class="in" id="rule-item" required></select></label>
+            <label class="fld"><span class="lbl">Show it for</span><select class="in" id="rule-duration"><option value="60">1 minute</option><option value="120">2 minutes</option><option value="600" selected>10 minutes</option><option value="1800">30 minutes</option><option value="until_change">Until it changes back</option></select></label>
+            <div class="group form-span"><span class="lbl">On these screens</span><div id="rule-targets" class="toggles"></div></div>
+            <h3 class="set-sub form-span">3 · Then</h3>
+            <p class="hint form-span">Afterwards each screen goes back to its playlist or photo by itself.</p>
+            <details class="form-span"><summary>Quiet hours</summary><p class="hint">The rule does not go off between these times, for example at night.</p><div class="quiet-hours"><label class="fld"><span class="lbl">From</span><input class="in" id="rule-quiet-start" type="time"></label><label class="fld"><span class="lbl">To</span><input class="in" id="rule-quiet-end" type="time"></label></div></details>
             <div class="form-span form-actions"><span id="rule-save-status" class="muted" role="status"></span><span class="grow"></span><button class="btn text close-rule" type="button">Cancel</button><button class="btn pri" type="submit">Save rule</button></div>
           </form>
         </section>
