@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.59
+
+- Add screen works like adding a device in Home Assistant: a centred dialog instead of a side sheet, with no "step x of 4".
+- It opens on what was found: a "Discovered" list that updates by itself (signal in words, which proxy, Add or Added), and "Simulated screen" under "Without a frame".
+- Choosing a frame shows a connecting step, then one setup step with the frame's identity (hardware, firmware, battery), a name, the case colour and what to show first with a preview. Finish adds it.
+- Clear messages when the search or the connection fails, with Try again or Back to the list. On a phone the dialog fills the screen.
+
 ## 0.0.58
 
 - Rules never start empty: one example rule is added, switched off so it never takes over a screen by itself. In Home Assistant it uses your front door (door opens, show a notice until it closes); otherwise a morning agenda at 07:30. Try it with Test now. An empty Rules page offers "Add an example rule".

@@ -200,19 +200,33 @@
     </form>
   </dialog>
 
-  <dialog id="screen-dialog" class="sheet-dialog" aria-labelledby="screen-title">
-    <form id="screen-form" class="sheet">
-      <header class="sheet-head"><div class="grow"><p class="eyebrow" id="screen-step"></p><h2 id="screen-title">Add screen</h2></div><button type="button" class="hbtn close-screen" aria-label="Close">×</button></header>
-      <div class="sheet-body">
-        <section data-add-step="0"><fieldset class="screen-choices" id="screen-kind-field"><legend>What are you adding?</legend>
-<label id="nearby-choice"><input type="radio" name="screen-kind" value="c6"><span><strong>PicPak nearby</strong><small>Find a screen through Home Assistant Bluetooth.</small></span></label>
-<label><input type="radio" name="screen-kind" value="simulator"><span><strong>Simulated screen</strong><small>Try the controls without a frame.</small></span></label></fieldset></section>
-        <section data-add-step="1"><div id="nearby-panel" hidden><h3>Nearby screens</h3><p class="hint">Power on the board within range of a Bluetooth proxy and disconnect other BLE clients.</p><div id="nearby-results"></div><button type="button" class="btn text" id="scan-nearby">Search again</button></div><h3>Choose a case colour</h3><div class="toggles" id="screen-colors"></div></section>
-        <section data-add-step="2"><label class="fld"><span class="lbl">Screen name</span><input class="in" id="screen-name" required maxlength="60"></label></section>
-        <section data-add-step="3"><label class="fld"><span class="lbl">First content</span><select class="in" id="first-content"></select></label>
-        <img id="first-preview" alt="First item on this screen" style="width:100%;margin-top:16px;border:8px solid;border-radius:12px"></section>
+  <dialog id="screen-dialog" class="flow-dialog" aria-labelledby="screen-title">
+    <form id="screen-form">
+      <header class="flow-head"><h2 id="screen-title">Add screen</h2><button type="button" class="hbtn close-screen" aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button></header>
+      <div class="flow-body">
+        <section data-flow="pick">
+          <p class="hint flow-lead" id="pick-lead"></p>
+          <div class="flow-group" id="nearby-group">
+            <div class="flow-group-head"><span>Discovered</span><span class="searching" id="nearby-searching"><span class="spin" aria-hidden="true"></span>Searching…</span></div>
+            <div id="nearby-results" class="flow-list" aria-live="polite"></div>
+          </div>
+          <div class="flow-group">
+            <div class="flow-group-head"><span>Without a frame</span></div>
+            <div class="flow-list"><div class="flow-row"><span class="fr-ic"><svg class="i"><use href="#i-show"/></svg></span><div class="fr-text"><strong>Simulated screen</strong><small>Try everything in the browser, no hardware needed.</small></div><button type="button" class="btn tint" id="add-simulated" aria-label="Add simulated screen">Add</button></div></div>
+          </div>
+        </section>
+        <section data-flow="connect" class="flow-progress" hidden>
+          <span class="spin big" aria-hidden="true"></span><h3 id="connect-title">Connecting…</h3>
+          <p class="hint" id="connect-msg">Reading the frame over Bluetooth. Keep it close to the proxy.</p>
+        </section>
+        <section data-flow="setup" class="flow-setup" hidden>
+          <div class="flow-found" id="setup-found"></div>
+          <label class="fld"><span class="lbl">Name</span><input class="in" id="screen-name" required maxlength="60"></label>
+          <div class="group"><span class="lbl">Case colour</span><div class="toggles" id="screen-colors"></div></div>
+          <div class="setup-first"><label class="fld"><span class="lbl">Show first</span><select class="in" id="first-content"></select></label><img id="first-preview" alt="What this screen shows first"></div>
+        </section>
       </div>
-      <footer class="sheet-foot"><span id="screen-status" class="muted grow" role="status"></span><button class="btn text" type="button" id="screen-back">Back</button><button class="btn pri" id="screen-next" type="submit">Next</button></footer>
+      <footer class="flow-foot"><span id="screen-status" class="muted grow" role="status"></span><button class="btn text" type="button" id="screen-back" hidden>Back</button><button class="btn pri" id="screen-next" type="submit" hidden>Finish</button></footer>
     </form>
   </dialog>
   <dialog id="manage-dialog" class="sheet-dialog" aria-labelledby="manage-title">
