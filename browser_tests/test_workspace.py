@@ -43,6 +43,15 @@ def test_phone_editor(page, app_url):
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.set_viewport_size({"width": 375, "height": 812})
     page.goto(app_url)
+    page.locator("#screen-list .device").first.click()
+    panel = page.locator("#on-screen")
+    expect(panel).to_contain_text("On this screen")
+    screen_box = page.locator("#screen-list").bounding_box()
+    panel_box = panel.bounding_box()
+    content_box = page.locator("#create-tiles").bounding_box()
+    assert screen_box["y"] + screen_box["height"] <= panel_box["y"] < content_box["y"]
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    panel.get_by_role("button", name="Clear selection").click()
     tiles = page.locator("#create-tiles")
     tiles.get_by_role("button", name="Text", exact=False).click()
     assert len(tiles.evaluate("el => getComputedStyle(el).gridTemplateColumns.split(' ')")) == 2

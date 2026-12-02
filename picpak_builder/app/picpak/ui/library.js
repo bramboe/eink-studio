@@ -54,9 +54,7 @@ function renderGallery() {
   const shown = state.designs.filter(it => (!q || it.name.toLowerCase().includes(q)) && (state.filter === "all" || typeOf(it) === state.filter));
   if (!shown.length && !q && !state.designs.length) {
     // The create tiles above are the way in; each opens filled in, so the library needs no copies of them.
-    g.innerHTML = `<div class="library-empty"><p class="lead">Your library is empty. Upload a photo or pick something above: it opens filled in, ready to adjust.</p>
-      <button type="button" class="btn tint" data-add-examples>${icon("plus")}${haMode() ? "Add examples from your Home Assistant" : "Add examples"}</button></div>`;
-    g.querySelector("[data-add-examples]").onclick = addExamples;
+    g.innerHTML = '<div class="library-empty"><p class="lead">Upload a photo, create an item, or add examples in Settings.</p></div>';
     return;
   }
   if (!shown.length) { g.innerHTML = `<div class="card empty-card">Nothing found${q ? ` for “${esc(q)}”` : " for this filter"}.</div>`; return; }

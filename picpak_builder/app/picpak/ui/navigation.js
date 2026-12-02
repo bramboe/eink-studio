@@ -26,8 +26,7 @@ async function loadAll() {
     [state.info, state.devices, state.designs, state.playlists, state.rules, state.templates, state.fonts] = await Promise.all([
       api("info"), api("devices"), api("designs"), api("playlists"), api("rules"), api("templates"), api("fonts").catch(() => ({ families: [], aliases: {} })),
     ]);
-    $("#app-status").textContent = `${state.info.mode === "ha_app" ? "Home Assistant" : "Standalone"} · v${state.info.version}`;
-    if (["installed","updated"].includes(state.info.integration?.status)) $("#app-status").textContent += " · Restart Home Assistant to finish the update";
+    $("#app-status").hidden = true;
     renderTiles(); renderAll();
   } catch (error) { $("#app-status").textContent = `Could not connect · ${error.message}`; }
 }

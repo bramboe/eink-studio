@@ -40,6 +40,7 @@ async function defaultsForm(){
   save.disabled=false;
   form.onsubmit=async e=>{e.preventDefault();try{await api("settings/new-screens",json("PUT",{button:Object.fromEntries(Object.entries(read).map(([k,fn])=>[k,fn()])),checkin_minutes:Number(minutes.value),connection:connection.value}));toast("Defaults saved.");}catch(err){toast(err.message);}};
 }
+$("#settings-dialog").addEventListener("close",()=>$("#source-settings").replaceChildren());
 async function sources(){
   const box=$("#source-settings");box.replaceChildren();
   for(const [id,title] of [["ics","ICS calendar"],["immich","Immich"]]){

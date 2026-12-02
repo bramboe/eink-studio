@@ -119,6 +119,8 @@ function editQuiet(d){
   const dlg=document.createElement("dialog");dlg.className="small-dialog";dlg.innerHTML='<form class="small-sheet"><h2>Quiet hours</h2><label>From <input type="time" name="from"></label><label>To <input type="time" name="to"></label><div class="panel-actions"></div></form>';
   document.body.append(dlg);const f=$("form",dlg),actions=$(".panel-actions",dlg);
   for(const k of ["from","to"])f.elements[k].value=d.settings.quiet?.[k]||"";
-  button(actions,"Cancel",()=>dlg.close());button(actions,"Save",async()=>{const quiet={from:f.elements.from.value||null,to:f.elements.to.value||null};await api("devices/"+enc(d.id)+"/settings",json("PUT",{...d.settings,quiet}));await refresh("devices");dlg.close();});
+  button(actions,"Cancel",()=>dlg.close());button(actions,"Save",async()=>{const quiet={from:f.elements.from.value||null,to:f.elements.to.value||null};const path="devices/"+enc(d.id)+"/settings";
+    await api(path,json("PUT",{...d.settings,quiet}));await refresh("devices");dlg.close();
+    undoToast("Quiet hours saved.",async()=>{const current=state.devices.find(x=>x.id===d.id);await api(path,json("PUT",{...current.settings,quiet:d.settings.quiet}));await refresh("devices");});});
   dlg.onclose=()=>dlg.remove();dlg.showModal();
 }
