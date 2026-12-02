@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.62
+
+- Discovered frames: a placeholder serial number made of zeros (as the C6 test board sends) is no longer shown, and a serial that already starts with "SN" is not shown as "SN SN…".
+
 ## 0.0.61
 
 - Adding a photo from a phone works again. Some phone browsers and the Home Assistant app sent a picked photo without its contents, so the server answered "Field required". The app now makes an in-memory copy of the photo first, scaled to at most 2400 px, which always uploads and is much smaller.

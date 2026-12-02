@@ -56,7 +56,7 @@ function openManage(device) {
       hint("Bluetooth uses less power. Wi-Fi can transfer images faster. Radio settings are simulated.")) +
     (device.ble_address ? group("Device info", (() => {
       const di = device.device_info || {};
-      const rows = [["Model", di.model], ["Manufacturer", di.manufacturer], ["Serial number", di.serial || device.serial], ["Hardware", di.hardware || device.hardware], ["Firmware", di.firmware || device.firmware?.version], ["Bluetooth address", device.ble_address]].filter(([, v]) => v);
+      const rows = [["Model", di.model], ["Manufacturer", di.manufacturer], ["Serial number", /^(SN)?0+$/i.test(String(di.serial || device.serial || "").trim()) ? "" : di.serial || device.serial], ["Hardware", di.hardware || device.hardware], ["Firmware", di.firmware || device.firmware?.version], ["Bluetooth address", device.ble_address]].filter(([, v]) => v);
       return `<dl class="device-info">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>` + hint("Read from the frame when it was added.");
     })()) : "") +
     group("Maintenance",'<button type="button" class="btn tint" id="manage-refresh">Check in now</button><button type="button" class="btn text" id="manage-remove">Remove screen…</button>' +

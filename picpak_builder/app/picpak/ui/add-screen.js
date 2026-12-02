@@ -9,11 +9,13 @@ import { assignmentFor, contentChoices, options } from "./screen-settings.js";
 let chosen = null, scanGeneration = 0, scanTimer;
 // Identity read from each discovered frame, once per dialog: address -> {state: "reading"|"done"|"failed", id}
 let identities = new Map(), reading = false;
+// A serial of only zeros is a placeholder (the C6 test board sends SN000000000000): leave it out.
+const serialText = sn => !sn || /^(SN)?0+$/i.test(sn.trim()) ? "" : /^SN/i.test(sn) ? sn : "SN " + sn;
 const details = id => [
   id.device_info?.model || id.hw_version,
   id.device_info?.firmware || id.sw_version ? "firmware " + (id.device_info?.firmware || id.sw_version) : "",
   id.battery_percent != null ? id.battery_percent + "% battery" : "",
-  id.device_info?.serial || id.serial ? "SN " + (id.device_info?.serial || id.serial) : "",
+  serialText(id.device_info?.serial || id.serial),
 ].filter(Boolean).join(" · ");
 // Read frames one at a time in the background (read-only: device version and Device Information).
 async function readNext(rows) {
