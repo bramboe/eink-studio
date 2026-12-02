@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.58
+
+- Rules never start empty: one example rule is added, switched off so it never takes over a screen by itself. In Home Assistant it uses your front door (door opens, show a notice until it closes); otherwise a morning agenda at 07:30. Try it with Test now. An empty Rules page offers "Add an example rule".
+- Rules are easier to read: a three-step explainer (When, Show, Then), and each rule card reads as a sentence: "Front door opens", "shows … until it changes back", on which screens, then back to the playlist.
+- Rule editor in the same three steps, with entity suggestions from Home Assistant, the entity's current state, and on/off explained. Standalone only offers time rules.
+- Deleting an item that only an example rule uses also removes that example rule.
+- Library cards: no grey edge around the preview, and the buttons line up at the bottom even when a name takes two lines.
+
 ## 0.0.57
 
 - Settings: one spacing rhythm throughout. Group labels get room above them, fields sit 8 px under their label, and the Save row is set apart by a divider.

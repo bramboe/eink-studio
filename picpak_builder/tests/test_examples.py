@@ -50,10 +50,30 @@ class StandaloneExampleTests(unittest.TestCase):
             for item in items:
                 client.delete(f"/api/designs/{item['id']}")
             self.assertEqual(client.get("/api/designs").json(), [])  # not filled a second time
+            self.assertEqual(client.get("/api/rules").json(), [])  # the example rule went with its item
             added = client.post("/api/library/examples").json()
             self.assertEqual(len(added), 5)
             later = [pl for pl in client.get("/api/playlists").json() if pl["name"] == "Examples"][-1]
             self.assertEqual(later["target_device_ids"], [])  # added later: plays nowhere until you choose
+
+    def test_rules_start_with_an_example_that_is_switched_off(self):
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            TestClient(create_app(_settings(folder, None))) as client,
+        ):
+            items = {item["id"]: item for item in client.get("/api/designs").json()}
+            rules = client.get("/api/rules").json()
+            self.assertEqual(len(rules), 1)
+            rule = rules[0]
+            self.assertEqual(rule["trigger"], {"type": "time", "at": "07:30"})  # standalone: no HA states
+            self.assertFalse(rule["enabled"])
+            self.assertTrue(rule["example"])
+            self.assertEqual(items[rule["design_id"]]["template"], "agenda")
+            self.assertEqual(rule["target_device_ids"], [d["id"] for d in client.get("/api/devices").json()])
+            client.delete(f"/api/rules/{rule['id']}")
+            self.assertEqual(client.get("/api/rules").json(), [])  # not added a second time
+            self.assertEqual(client.post("/api/rules/example").status_code, 201)
+            self.assertEqual(len(client.get("/api/rules").json()), 1)
 
 
 STATES = [
@@ -68,6 +88,16 @@ STATES = [
     },
     {"entity_id": "calendar.family", "state": "off", "attributes": {"friendly_name": "Family"}},
     {"entity_id": "todo.shopping_list", "state": "2", "attributes": {"friendly_name": "Shopping"}},
+    {
+        "entity_id": "binary_sensor.back_window",
+        "state": "off",
+        "attributes": {"friendly_name": "Back window", "device_class": "window"},
+    },
+    {
+        "entity_id": "binary_sensor.front_door",
+        "state": "off",
+        "attributes": {"friendly_name": "Front door", "device_class": "door"},
+    },
 ]
 
 
@@ -111,6 +141,13 @@ class HomeAssistantExampleTests(unittest.TestCase):
                 self.assertEqual(items["agenda"]["name"], "Family")
                 self.assertEqual(items["reminders"]["config"]["items"], "Milk")
                 self.assertIn("weekly_menu", items)
+                rule = client.get("/api/rules").json()[0]
+                self.assertEqual(
+                    rule["trigger"],
+                    {"type": "state", "entity_id": "binary_sensor.front_door", "to_state": "on"},
+                )
+                self.assertEqual(rule["duration"], "until_change")
+                self.assertFalse(rule["enabled"])
         finally:
             for item in patches:
                 item.stop()

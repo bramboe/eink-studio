@@ -397,8 +397,15 @@ def build_router(settings: Settings):
     def delete_design(design_id: str) -> Response:
         path = _design_path(settings, design_id)
         _read_design(path)
-        if any(item.get("design_id") == design_id for item in list_rules(settings)):
+        rules = list_rules(settings)
+        if any(item.get("design_id") == design_id and not item.get("example") for item in rules):
             raise HTTPException(409, "Remove the rule that uses this design first")
+        # An example rule never blocks deleting its item: it goes with it.
+        if any(item.get("design_id") == design_id for item in rules):
+            _write_schedule(
+                settings.data_dir / "rules.json",
+                [item for item in rules if item.get("design_id") != design_id],
+            )
         # Deleting an item also takes it out of playlists; a playlist left empty is removed with it.
         playlists = list_playlists(settings)
         if any(design_id in item.get("design_ids", []) for item in playlists):

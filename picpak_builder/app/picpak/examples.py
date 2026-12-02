@@ -9,7 +9,9 @@ from .config import Settings
 from .render import render_flat, render_rgb
 from .render.templates import TEMPLATE_SPECS, create_template
 from .schedule import (
+    list_rules,
     save_playlist,
+    save_rule,
 )
 from .devices import (
     display_item,
@@ -17,7 +19,7 @@ from .devices import (
     set_assignments,
 )
 
-from picpak.designs_store import _parse_source_refresh, _store_design
+from picpak.designs_store import _parse_source_refresh, _read_design, _store_design
 from picpak import ha_client
 
 _LOGGER = logging.getLogger(__name__)
@@ -223,4 +225,110 @@ async def _add_examples(settings: Settings, *, first_run: bool = False) -> list[
                     )
         except Exception as err:  # noqa: BLE001 - the items are there even if the playlist fails
             _LOGGER.warning("Could not create the examples playlist: %s", err)
+    if first_run:
+        await _ensure_example_rule(settings)
     return created
+
+
+_DOOR_CLASSES = ("door", "garage_door", "opening", "window")
+_FRONT_WORDS = ("front", "voordeur", "main", "hoofd", "entrance", "entree")
+RULE_MARKER = "example_rule_added"
+
+
+def _library(settings: Settings) -> list[dict]:
+    root = settings.data_dir / "designs"
+    items = []
+    for folder in root.iterdir() if root.exists() else []:
+        if folder.is_dir():
+            try:
+                items.append(_read_design(folder))
+            except Exception as err:  # noqa: BLE001 - skip unreadable items
+                _LOGGER.debug("Skipping unreadable item %s: %s", folder.name, err)
+    return items
+
+
+async def _door_sensor(settings: Settings) -> dict | None:
+    """The most likely front door (or any door/window contact) in Home Assistant, if there is one."""
+    try:
+        states = await ha_client._ha_api_get(settings, "states")
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.info("No door sensor for the example rule: %s", err)
+        return None
+    doors = [
+        item
+        for item in states
+        if isinstance(item, dict)
+        and str(item.get("entity_id", "")).startswith("binary_sensor.")
+        and (item.get("attributes") or {}).get("device_class") in _DOOR_CLASSES
+        and item.get("state") in {"on", "off"}
+    ]
+
+    def rank(item: dict) -> tuple:
+        attrs = item.get("attributes") or {}
+        text = f"{item['entity_id']} {attrs.get('friendly_name', '')}".lower()
+        return (
+            attrs.get("device_class") != "door",
+            not any(w in text for w in _FRONT_WORDS),
+            item["entity_id"],
+        )
+
+    return min(doors, key=rank) if doors else None
+
+
+async def _add_example_rule(settings: Settings) -> dict | None:
+    """One example rule, so the Rules page never starts empty. It is saved switched off: it shows how a
+    rule reads and can be tried with Test now, but never takes over a screen until you turn it on.
+
+    In Home Assistant it uses a door contact (door opens, show a notice until it closes); otherwise a
+    morning agenda at 07:30."""
+    marker = settings.data_dir / RULE_MARKER
+    try:
+        library = _library(settings)
+        targets = [device["id"] for device in get_devices(settings)]
+        door = await _door_sensor(settings) if settings.supervisor_token else None
+        if door:
+            name = str((door.get("attributes") or {}).get("friendly_name") or door["entity_id"])[:60]
+            item = _store_example(
+                settings,
+                f"{name} is open"[:80],
+                "notification",
+                {"title": f"{name} is open", "subtitle": "Shown until it is closed again"},
+                None,
+            )
+            payload = {
+                "name": f"When {name} opens"[:80],
+                "trigger": {"type": "state", "entity_id": door["entity_id"], "to_state": "on"},
+                "duration": "until_change",
+            }
+        else:
+            item = next((i for i in library if i.get("template") == "agenda"), None)
+            item = item or next((i for i in library if i.get("type") != "notification"), None)
+            if item is None:
+                values = dict(_GENERIC_EXAMPLES[1][2])
+                item = _store_example(settings, "Agenda", "agenda", values, None)
+            payload = {
+                "name": "Morning agenda",
+                "trigger": {"type": "time", "at": "07:30"},
+                "duration": 1800,
+            }
+        rule = save_rule(
+            settings,
+            {
+                **payload,
+                "design_id": item["id"],
+                "target_device_ids": targets,
+                "enabled": False,
+                "example": True,
+            },
+        )
+    except Exception as err:  # noqa: BLE001 - an example must never break the page
+        _LOGGER.warning("Could not create the example rule: %s", err)
+        rule = None
+    marker.write_text(datetime.now(timezone.utc).isoformat(), encoding="utf-8")
+    return rule
+
+
+async def _ensure_example_rule(settings: Settings) -> None:
+    """Add the example rule once, for new and existing installations alike, when there are no rules."""
+    if not (settings.data_dir / RULE_MARKER).exists() and not list_rules(settings):
+        await _add_example_rule(settings)

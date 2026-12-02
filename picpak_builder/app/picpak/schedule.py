@@ -104,6 +104,7 @@ def save_playlist(settings: Settings, payload: dict, playlist_id: str | None = N
             optional=True,
         ),
         "enabled": _enabled(payload.get("enabled", existing.get("enabled", True) if existing else True)),
+        "example": bool(payload.get("example", existing.get("example", False) if existing else False)),
         "position": int(existing.get("position", 0)) % len(ids) if existing else 0,
         "updated_at": datetime.now().astimezone().isoformat(),
     }
@@ -194,6 +195,7 @@ def save_rule(settings: Settings, payload: dict, rule_id: str | None = None) -> 
         "target_device_ids": targets,
         "duration": duration,
         "enabled": _enabled(payload.get("enabled", existing.get("enabled", True) if existing else True)),
+        "example": bool(payload.get("example", existing.get("example", False) if existing else False)),
         "quiet_start": _valid_time(
             payload.get("quiet_start", existing.get("quiet_start") if existing else None),
             "Quiet hours start",
