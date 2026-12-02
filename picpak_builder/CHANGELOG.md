@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.55
+
+- New Home Assistant actions for a real PicPak, safe to use before any backup:
+  - `picpak.ble_scan` lists Bluetooth devices that look like a PicPak (FF00 service or "picpak" in the name), with signal, proxy and advertisement data. It changes nothing.
+  - `picpak.ble_probe` connects once and reads the GATT layout, every readable characteristic, and the stock getters (capability, device version, state, image list, display state). It returns the raw bytes, plus a parsed view where the simulator layout fits. Every command passes a read-only allowlist; uploads, deletes, renames, config writes and OTA data are refused in code and in tests.
+- `picpak.ble_protocol_test` now stops after the device-version step unless the device reports hardware `C6-SIM`, because it uploads, deletes and sends OTA data. Use `ble_probe` on a real frame.
+
 ## 0.0.54
 
 - Select a screen to see its current content, playlist order, next change, quiet hours and interrupting rules. Change content, jump, pause or show a temporary item independently on each screen.

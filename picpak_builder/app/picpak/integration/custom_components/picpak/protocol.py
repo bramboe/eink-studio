@@ -190,3 +190,58 @@ def parse_ota_ack(frame: bytes) -> tuple[int, int]:
     if type_ != 0x1F or len(p) != 3:
         raise ValueError("not an OTA ACK")
     return int.from_bytes(p[0:2], "little"), p[2]
+
+
+# ---------- read-only probe (safe on a real frame) ----------
+
+# Only getters from reference/ble-protocol.md: DEVICE VERSION, CAPABILITY, GET STATE, GET-ALL,
+# GET DISPLAY-STATE. Nothing here writes an image, a name, a config, or OTA data.
+READ_ONLY_TYPES = frozenset({0x08, 0x09, 0x30, 0x34, 0x38})
+
+
+def get_state_packet() -> bytes:
+    return _frame(0x30, b"\x00")
+
+
+def assert_read_only(packet: bytes) -> None:
+    """Refuse anything that is not a short getter, so the probe can never change a frame."""
+    type_, payload = split_frame(packet)
+    if type_ not in READ_ONLY_TYPES or len(payload) > 1:
+        raise ValueError(f"refusing to send a non-read-only command: {packet.hex(' ')}")
+    if type_ == 0x08 and payload != b"\x02":
+        raise ValueError("DEVICE VERSION is only sent with cmd 2 (read)")
+
+
+def probe_requests() -> list[tuple[str, bytes]]:
+    """The probe's command list, in order. Every packet passes assert_read_only."""
+    requests = [
+        ("capability", capability_packet()),
+        ("device_version", device_version_packet()),
+        ("get_state", get_state_packet()),
+        ("get_all", get_all_packet()),
+        ("display_state", get_display_state_packet()),
+    ]
+    for _, packet in requests:
+        assert_read_only(packet)
+    return requests
+
+
+_PROBE_PARSERS = {
+    "capability": parse_capability,
+    "device_version": parse_device_version,
+    "get_all": parse_bitmap,
+    "display_state": parse_display_state,
+}
+
+
+def describe_reply(name: str, frame: bytes) -> dict:
+    """Raw bytes always; a parsed view when the [sim] layout happens to fit (unverified on real frames)."""
+    out: dict = {"raw": frame.hex(" ")}
+    parser = _PROBE_PARSERS.get(name)
+    if parser is not None:
+        try:
+            parsed = parser(frame)
+            out["parsed"] = {"images": parsed} if isinstance(parsed, list) else parsed
+        except ValueError as err:
+            out["parse_note"] = str(err)
+    return out

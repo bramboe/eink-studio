@@ -17,7 +17,14 @@ import voluptuous as vol
 from homeassistant.helpers import config_validation as cv
 
 from .coordinator import PicPakCoordinator
-from .ble import async_echo_test, async_protocol_test, async_read_characteristic, async_write_characteristic
+from .ble import (
+    async_echo_test,
+    async_probe,
+    async_protocol_test,
+    async_read_characteristic,
+    async_scan,
+    async_write_characteristic,
+)
 
 DOMAIN = "picpak"
 PLATFORMS = (Platform.SENSOR, Platform.EVENT)
@@ -187,6 +194,37 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                     ),
                 }
             ),
+        )
+
+    if not hass.services.has_service(DOMAIN, "ble_scan"):
+
+        async def async_ble_scan(call: ServiceCall) -> ServiceResponse:
+            """List Bluetooth devices that look like a PicPak (FF00 service or 'picpak' in the name)."""
+            return {"devices": async_scan(hass)}
+
+        hass.services.async_register(
+            DOMAIN, "ble_scan", async_ble_scan, schema=vol.Schema({}), supports_response=SupportsResponse.ONLY
+        )
+
+    if not hass.services.has_service(DOMAIN, "ble_probe"):
+
+        async def async_ble_probe(call: ServiceCall) -> ServiceResponse:
+            """Read-only probe of a real frame: GATT layout and stock getters, never a write that changes it."""
+            result = await async_probe(hass, call.data["address"], wait=call.data.get("wait", 4))
+            _LOGGER.info("PicPak BLE probe of %s: %s", call.data["address"], result)
+            return result
+
+        hass.services.async_register(
+            DOMAIN,
+            "ble_probe",
+            async_ble_probe,
+            schema=vol.Schema(
+                {
+                    vol.Required("address"): vol.All(cv.string, vol.Length(min=1, max=64)),
+                    vol.Optional("wait", default=4): vol.All(vol.Coerce(float), vol.Range(min=1, max=15)),
+                }
+            ),
+            supports_response=SupportsResponse.ONLY,
         )
 
     if not hass.services.has_service(DOMAIN, "ble_echo_test"):
