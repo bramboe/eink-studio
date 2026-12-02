@@ -30,14 +30,10 @@ function undoToast(message,undo) {
 }
 export async function assign(assignment,targets=picked()){
   if(!targets.length)return;
-  const before=targets.map(d=>({id:d.id,assignment:base(d),index:d.playback?.index}));
-  await post("devices/assign",{device_ids:targets.map(d=>d.id),assignment});
+  const result=await post("devices/assign",{device_ids:targets.map(d=>d.id),assignment,offer_undo:true});
   state.preview=null;await refresh("devices","playlists");
   undoToast("Content changed.",async()=>{
-    for(const prev of before){
-      await post("devices/assign",{device_ids:[prev.id],assignment:prev.assignment,restore_slice:!!prev.assignment?.slice});
-      if(prev.assignment?.type==="playlist" && prev.index!=null) await post("devices/"+enc(prev.id)+"/playback",{action:"jump",index:prev.index});
-    }
+    await post("devices/assign/undo/"+enc(result.undo),{});
     await refresh("devices","playlists");
   });
 }
@@ -89,6 +85,7 @@ export function renderPanel(){
     if(view.src)$("img",details).src=view.src;
     const summary=$(".summary",details);
     function line(text){const p=document.createElement("p");p.textContent=text;summary.append(p);}
+    if(d.ble_address)line("Builder preview · use Screen settings to transfer to the C6.");
     if(d.override)line((d.assignment?.rule_id==="manual"?"Temporary item":"Rule active")+(d.override.expires_at?" until "+time(d.override.expires_at):""));
     line((pl?pl.name+" · "+intervalLabel(pl.interval_seconds)+" · ":"")+"Now: "+(d.current_item?.name||"Nothing showing"));
     if(items.length){

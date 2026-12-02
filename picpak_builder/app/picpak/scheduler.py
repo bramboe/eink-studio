@@ -14,6 +14,7 @@ from .schedule import (
 )
 from .devices import (
     display_item,
+    clear_display,
     get_device,
     list_devices as get_devices,
     set_assignment,
@@ -94,6 +95,8 @@ async def _schedule_tick(settings: Settings) -> None:
                     set_assignment(settings, device["id"], None)
             else:
                 set_assignment(settings, device["id"], prior)
+                if prior is None:
+                    clear_display(settings, device["id"])
                 if prior and prior.get("playlist_id") in playlists:
                     pl = playlists[prior["playlist_id"]]
                     ids = pl.get("design_ids", [])

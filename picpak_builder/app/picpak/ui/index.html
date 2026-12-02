@@ -79,7 +79,7 @@
             <button data-view="playlists" role="tab" aria-selected="false">Playlists <span id="pl-count"></span></button>
           </div>
         </div>
-        <div id="view-items">
+        <div id="view-items"><div id="playlist-context" class="panel-actions"></div>
           <div class="filters" id="filters" role="toolbar" aria-label="Filter by type"></div>
           <div class="gallery" id="library-items"></div>
         </div>
@@ -170,7 +170,7 @@
           <label class="check"><input id="live-refresh" type="checkbox" class="sw"> Refresh this item from Home Assistant</label>
 
           <label class="fld"><span class="lbl">Refresh interval</span><select class="in" id="live-interval"><option value="15">Every 15 minutes</option><option value="30">Every 30 minutes</option><option value="60" selected>Every hour</option><option value="180">Every 3 hours</option><option value="1440">Daily</option></select></label>
-          <small class="hint" id="live-hint"></small>
+          <small class="hint" id="live-hint"></small><button type="button" class="btn text" id="editor-sources">Source settings</button>
         </section>
       </div>
       <div class="sheet-foot"><span id="item-status" role="status" class="muted grow"></span><button class="btn text" type="button" id="cancel-editor">Cancel</button><button class="btn pri" type="submit">Save</button></div>
@@ -187,7 +187,7 @@
         <div class="group"><span class="lbl">Items in order</span><div id="playlist-items" class="choice-list"></div></div>
         <details><summary>Quiet hours</summary><div class="quiet-hours"><label class="fld"><span class="lbl">From</span><input class="in" id="playlist-quiet-start" type="time"></label><label class="fld"><span class="lbl">To</span><input class="in" id="playlist-quiet-end" type="time"></label></div></details>
       </div>
-      <div class="sheet-foot"><span id="playlist-status" class="muted grow" role="status"></span><button class="btn text close-playlist" type="button">Cancel</button><button class="btn pri" type="submit">Save playlist</button></div>
+      <div class="sheet-foot"><span id="playlist-status" class="muted grow" role="status"></span><button class="btn text close-playlist" type="button">Cancel</button><button class="btn" type="submit" id="browse-library">Save and browse library</button><button class="btn pri" type="submit">Save playlist</button></div>
     </form>
   </dialog>
 

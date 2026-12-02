@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import base64
+import time
+import uuid
 import re
 import shutil
 from datetime import datetime, timedelta, timezone
@@ -16,6 +18,7 @@ from picpak.schedule import (
 )
 from picpak.devices import (
     display_item,
+    clear_display,
     get_device,
     get_device_state,
     image_path as device_image_path,
@@ -120,6 +123,8 @@ def build_router(settings: Settings):
             runtime.get("overrides", {}).pop(device_id, None)
             _write_schedule(path, runtime)
             await assign_screens({"device_ids": [device_id], "assignment": prior or None}, restore=True)
+            if not prior:
+                clear_display(settings, device_id)
             if pl and pl["design_ids"]:
                 jump(device_id, pl, min(screen["playback"]["index"], len(pl["design_ids"]) - 1))
         elif action in ("pause", "resume") and pl:
@@ -225,9 +230,56 @@ def build_router(settings: Settings):
                 raise
         return get_device(settings, screen["id"])
 
+    undo_entries = {}
+
     @router.post("/api/devices/assign")
     async def assign_request(payload: dict = Body(...)) -> dict:
-        return await assign_screens(payload, restore=payload.get("restore_slice") is True)
+        if payload.get("offer_undo") is not True:
+            return await assign_screens(payload)
+        devices = await list_devices()
+        targets = payload.get("device_ids")
+        if not isinstance(targets, list):
+            raise HTTPException(422, "Choose screens")
+        before = [d for d in devices if d["id"] in targets]
+        result = await assign_screens(payload)
+        now = time.monotonic()
+        for key, (expires, previous) in list(undo_entries.items()):
+            if expires <= now or any(d["id"] in targets for d in previous):
+                del undo_entries[key]
+        token = uuid.uuid4().hex
+        undo_entries[token] = (now + 12, before)
+        return {**result, "undo": token}
+
+    @router.post("/api/devices/assign/undo/{token}")
+    async def undo_assignment(token: str):
+        entry = undo_entries.pop(token, None)
+        if entry is None or time.monotonic() > entry[0]:
+            raise HTTPException(409, "The undo period has ended")
+        for device in entry[1]:
+            id_ = device["id"]
+            override = device["override"]
+            assignment = override["assignment"] if override else device["assignment"]
+            await assign_screens({"device_ids": [id_], "assignment": assignment}, restore=True)
+            if device.get("playback") and assignment and assignment.get("playlist_id"):
+                playlist = next(p for p in list_playlists(settings) if p["id"] == assignment["playlist_id"])
+                jump(id_, playlist, min(device["playback"]["index"], len(playlist["design_ids"]) - 1))
+            shown = device["current_item"]
+            if shown:
+                display_item(
+                    settings,
+                    id_,
+                    _read_design(_design_path(settings, shown["id"])),
+                    assignment=device["assignment"],
+                    slice_info=(device["assignment"] or {}).get("slice"),
+                )
+            else:
+                clear_display(settings, id_)
+            if override:
+                path = settings.data_dir / "rule-runtime.json"
+                runtime = _read_json(path, {})
+                runtime.setdefault("overrides", {})[id_] = override
+                _write_schedule(path, runtime)
+        return {"ok": True}
 
     async def assign_screens(payload: dict, restore=False) -> dict:
         device_ids = payload.get("device_ids")
@@ -255,6 +307,14 @@ def build_router(settings: Settings):
                     not isinstance(split, dict)
                     or isinstance(split.get("count"), bool)
                     or split.get("count") not in {2, 3, 4}
+                    or (
+                        restore
+                        and (
+                            len(device_ids) != 1
+                            or type(split.get("index")) is not int
+                            or not 0 <= split["index"] < split["count"]
+                        )
+                    )
                     or (
                         len(device_ids) != split.get("count")
                         and not (
@@ -288,6 +348,8 @@ def build_router(settings: Settings):
             playlist = next((item for item in playlists if item.get("id") == playlist_id), None)
             if playlist is None:
                 raise HTTPException(404, "Playlist not found")
+            if not playlist["design_ids"]:
+                raise HTTPException(422, "Choose a playlist with content")
             playlists = _detach_devices_from_playlists(settings, device_ids, keep_playlist=playlist_id)
             playlist = next(item for item in playlists if item.get("id") == playlist_id)
             set_assignments(settings, device_ids, assignment)

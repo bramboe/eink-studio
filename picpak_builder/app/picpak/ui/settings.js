@@ -14,7 +14,7 @@ function applyTheme(){document.documentElement.dataset.theme=theme.value==="syst
 applyTheme();system.addEventListener("change",applyTheme);
 theme.onchange=()=>{localStorage.setItem("picpak-theme",theme.value);applyTheme();};
 async function defaultsForm(){
-  const form=$("#default-form"), box=$("#default-fields"),save=form.querySelector("button");
+  const form=$("#default-form"), box=$("#default-fields"),save=form.querySelector("button[type=submit]");
   save.disabled=true;box.replaceChildren();
   const cfg=await api("settings/new-screens");
   function select(parent,label,choices,value){
@@ -59,6 +59,7 @@ $("#settings-toggle").onclick=()=>{
   $("#integration-status").textContent=haMode()?"Connected · Integration "+(integration.bundled_version||"unknown")+(["installed","updated"].includes(integration.status)?" · Restart Home Assistant to finish the update.":""):"Standalone mode";
   $("#reload-entities").disabled=!haMode();defaultsForm().catch(e=>toast(e.message));sources().catch(e=>toast(e.message));
 };
+$("#editor-sources").onclick=()=>{$("#settings-toggle").click();$("#source-settings").scrollIntoView({block:"start"});};
 $("#reload-entities").onclick=async()=>{try{state.ha={};await Promise.all(["sensor","todo","calendar","script"].map(loadEntities));toast("Entity lists refreshed.");}catch(e){toast(e.message);}};
 $$(".close-settings").forEach(el=>el.onclick=()=>$("#settings-dialog").close());
 function syncScreenHint() {

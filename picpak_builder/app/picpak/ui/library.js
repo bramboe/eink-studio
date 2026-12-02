@@ -47,6 +47,9 @@ function renderFilters() {
 }
 function renderGallery() {
   renderFilters();
+  const editing=playlistById(state.libraryPlaylist), context=$("#playlist-context");context.replaceChildren();
+  if(editing){context.append("Adding items to "+editing.name);const done=document.createElement("button");done.textContent="Done";done.className="btn text";done.onclick=()=>{state.libraryPlaylist=null;renderGallery();};context.append(done);}
+
   const g = $("#library-items"), q = $("#search").value.trim().toLowerCase(); g.replaceChildren();
   const shown = state.designs.filter(it => (!q || it.name.toLowerCase().includes(q)) && (state.filter === "all" || typeOf(it) === state.filter));
   if (!shown.length && !q && !state.designs.length) {
@@ -65,12 +68,13 @@ function renderGallery() {
     const live = it.source_refresh?.enabled;
     const c = document.createElement("article"); c.className = "card item" + (state.preview?.item.id === it.id ? " previewing" : "");
     const targets=state.devices.filter(d=>state.sel.has(d.id));
-    const label=targets.length===1?"Show on "+targets[0].name:targets.length?"Show on "+targets.length+" screens":"Edit";
+    const label=editing?(editing.design_ids.includes(it.id)?"In "+editing.name:"Add to "+editing.name):targets.length===1?"Show on "+targets[0].name:targets.length?"Show on "+targets.length+" screens":"Edit";
     c.innerHTML = `<button class="thumb" type="button" aria-label="Edit ${esc(it.name)}"><img loading="lazy" alt="" class="${orig?"orig":""}" src="api/designs/${enc(it.id)}/${orig?"original":"preview"}?v=${enc(it.updated_at||"")}"></button>
       <div class="i-head"><h3>${esc(it.name)}</h3></div><div class="i-chips"><span class="chip">${esc(info.label)}</span>${live?'<span class="chip ok">Live</span>':""}${inLists.map(p=>`<span class="chip accent">${esc(p.name)}</span>`).join("")}</div>
       <div class="i-foot"><button class="btn tint primary-action">${esc(label)}</button><button class="btn more" aria-label="More actions for ${esc(it.name)}" aria-haspopup="menu">⋯</button></div>`;
     $(".thumb",c).onclick=()=>openItemEditor(it);
-    $(".primary-action",c).onclick=()=>targets.length?assign({type:"item",item_id:it.id},targets).catch(e=>toast(e.message)):openItemEditor(it);
+    $(".primary-action",c).disabled=!!editing?.design_ids.includes(it.id);
+    $(".primary-action",c).onclick=()=>editing?savePlaylistMembership(it,new Map([[editing.id,true]])):targets.length?assign({type:"item",item_id:it.id},targets).catch(e=>toast(e.message)):openItemEditor(it);
     const more=$(".more",c);
     function memberships(){
       const changes=new Map();

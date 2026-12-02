@@ -58,7 +58,7 @@ $$(".close-playlist").forEach(el => el.addEventListener("click", () => $("#playl
 $("#playlist-form").addEventListener("submit", async e => {
   e.preventDefault(); const id = $("#playlist-id").value, existing = id ? playlistById(id) : null;
   const body = { name: $("#playlist-name").value.trim(), interval_seconds: Number($("#playlist-interval").value), design_ids: $$("#playlist-items input:checked").map(i => i.value), target_device_ids: existing?.target_device_ids || [], quiet_start: $("#playlist-quiet-start").value || null, quiet_end: $("#playlist-quiet-end").value || null, enabled: existing ? existing.enabled : true };
-  try { await api(`playlists${id ? `/${id}` : ""}`, json(id ? "PUT" : "POST", body)); await refresh("playlists", "devices"); $("#playlist-dialog").close(); setView("playlists"); toast("Playlist saved."); }
+  try { const saved=await api(`playlists${id ? `/${id}` : ""}`, json(id ? "PUT" : "POST", body)); await refresh("playlists", "devices"); $("#playlist-dialog").close(); if(e.submitter?.id==="browse-library"){state.libraryPlaylist=saved.id;setView("items");renderAll();}else setView("playlists"); toast("Playlist saved."); }
   catch (error) { $("#playlist-status").textContent = error.message; }
 });
 

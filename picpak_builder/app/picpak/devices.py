@@ -349,6 +349,18 @@ def display_item(
     return {**get_device(settings, device_id), **state, "available": True, "status": "ok"}
 
 
+def clear_display(settings: Settings, device_id: str) -> None:
+    """Restore the blank local display, including the legacy simulator view."""
+    get_device(settings, device_id)
+    paths = [_state_dir(settings, device_id)]
+    if device_id == "simulator":
+        paths.append(settings.data_dir / "simulator")
+    for folder in paths:
+        for name in ("frame.bin", "preview.png"):
+            (folder / name).unlink(missing_ok=True)
+        _write(folder / "state.json", {"current_item": None, "state": "idle"})
+
+
 def image_path(settings: Settings, device_id: str, filename: str) -> Path:
     get_device(settings, device_id)
     path = _state_dir(settings, device_id) / filename
