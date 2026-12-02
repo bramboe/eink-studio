@@ -40,6 +40,12 @@ class BuilderApiTests(unittest.TestCase):
         self.client.__exit__(None, None, None)
         self.tempdir.cleanup()
 
+    def test_a_photo_upload_without_the_file_explains_itself(self):
+        for path in ("/api/designs", "/api/render/preview"):
+            response = self.client.post(path, data={"name": "IMG_1234"})
+            self.assertEqual(response.status_code, 400)
+            self.assertIn("did not arrive", response.json()["detail"])
+
     def test_c6_discovery_requires_a_present_verified_board(self):
         address = "02:00:00:00:00:01"
         row = {"address": address, "name": "PICPAK-C6-SIM", "rssi": -51, "proxy": "test-proxy"}

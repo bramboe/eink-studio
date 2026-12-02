@@ -1,5 +1,5 @@
 import { state, plural, $, $$, esc, setField, typeInfo, enc, isPhoto } from "./state.js";
-import { api, json, toast, designById } from "./api.js";
+import { api, json, toast, designById, photoFile } from "./api.js";
 import { openMenu, closeMenu, trackMenu } from "./menu.js";
 import { refresh, renderAll } from "./navigation.js";
 import { haMode, HA_ONLY } from "./library.js";
@@ -263,8 +263,10 @@ async function openItemEditor(item = null, type = "photo") {
 async function previewTemplate() {
   if (state.editorTemplate === "drawing" || (state.edit && state.editorTemplate === "photo")) return;
   const seq = ++editor.previewSeq, body = new FormData(); let path;
-  if (state.editorTemplate === "photo") { const f = $("#item-photo").files[0]; if (!f) return; body.append("file", f); path = "api/render/preview"; }
-  else { body.append("values", JSON.stringify(collectFields())); const f = $("#item-photo").files[0]; if (f) body.append("file", f); path = `api/templates/${state.editorTemplate}/preview`; }
+  const photo = chosenPhoto(), f = photo && await photo.catch(error => { $("#item-status").textContent = error.message; return null; });
+  if (seq !== editor.previewSeq) return;
+  if (state.editorTemplate === "photo") { if (!f) return; body.append("file", f); path = "api/render/preview"; }
+  else { body.append("values", JSON.stringify(collectFields())); if (f) body.append("file", f); path = `api/templates/${state.editorTemplate}/preview`; }
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const r = await fetch(path, { method: "POST", body });
@@ -282,7 +284,10 @@ async function previewTemplate() {
 const closeEditor = () => { editor.previewSeq++; setDrawFull(false); $("#editor").close(); };
 $("#close-editor").addEventListener("click", closeEditor); $("#cancel-editor").addEventListener("click", closeEditor);
 $("#item-name").addEventListener("input", () => { editor.nameTouched = true; });
-$("#item-photo").addEventListener("change", () => { const f = $("#item-photo").files[0]; if (f && !editor.nameTouched) setField($("#item-name"), f.name.replace(/\.[^.]+$/, "").slice(0, 80)); previewTemplate(); });
+// The picked photo, copied once into memory so preview and save always upload it (see photoFile).
+let pickedPhoto = null;
+const chosenPhoto = () => $("#item-photo").files[0] ? (pickedPhoto ||= photoFile($("#item-photo").files[0])) : null;
+$("#item-photo").addEventListener("change", () => { pickedPhoto = null; const f = $("#item-photo").files[0]; if (f && !editor.nameTouched) setField($("#item-name"), f.name.replace(/\.[^.]+$/, "").slice(0, 80)); previewTemplate(); });
 $("#item-fields").addEventListener("input", e => {
   if (!editor.nameTouched && ["text", "friendly_name", "calendar", "list"].includes(e.target.name)) setField($("#item-name"), autoName());
   clearTimeout(state.previewTimer); state.previewTimer = setTimeout(previewTemplate, 300);
@@ -324,11 +329,11 @@ $("#item-form").addEventListener("submit", async e => {
       if (isPhoto(state.edit)) body.adjust = { brightness: Number($("#photo-brightness").value), contrast: Number($("#photo-contrast").value) };
       saved = await api(`designs/${state.edit.id}`, json("PUT", body));
     } else if (state.editorTemplate === "photo") {
-      const f = $("#item-photo").files[0]; if (!f) throw new Error("Choose a photo first");
+      const f = await chosenPhoto(); if (!f) throw new Error("Choose a photo first");
       const body = new FormData(); body.append("name", name); body.append("file", f); saved = await api("designs", { method: "POST", body });
     } else {
       const body = new FormData(); body.append("name", name); body.append("template_id", state.editorTemplate); body.append("values", JSON.stringify(collectFields())); body.append("source_refresh", JSON.stringify(liveRefreshConfig()));
-      const f = $("#item-photo").files[0]; if (f) body.append("file", f);
+      const f = await chosenPhoto(); if (f) body.append("file", f);
       saved = await api("designs/template", { method: "POST", body });
     }
     closeEditor(); await refresh("designs", "devices");
