@@ -818,7 +818,7 @@ body.side-collapsed .side{flex-basis:68px;padding-inline:10px;align-items:center
 body.side-collapsed .side-top{margin:0 0 14px}
 body.side-collapsed .side-top .brand{display:none}
 body.side-collapsed .side-text{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-body.side-collapsed .add-btn{width:44px;padding:0;margin-bottom:10px}
+body.side-collapsed .add-btn{width:44px;padding:0}
 body.side-collapsed nav.side-nav{align-self:stretch}
 body.side-collapsed .side-nav button,body.side-collapsed .side-link{justify-content:center;padding:0}
 body.side-collapsed .side-foot{align-self:stretch}
