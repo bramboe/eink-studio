@@ -2,10 +2,23 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import aiohttp
 
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+
+try:
+    VERSION = json.loads(Path(__file__).with_name("manifest.json").read_text(encoding="utf-8")).get(
+        "version", ""
+    )
+except (OSError, ValueError):
+    VERSION = ""
+# Sent with every call so Builder knows which integration version Home Assistant runs.
+HEADERS = {"X-PicPak-Integration": VERSION} if VERSION else {}
 
 
 class PicPakApi:
@@ -18,7 +31,11 @@ class PicPakApi:
     async def _request(self, method: str, path: str, **kwargs):
         try:
             async with self._session.request(
-                method, f"{self.base_url}{path}", timeout=aiohttp.ClientTimeout(total=10), **kwargs
+                method,
+                f"{self.base_url}{path}",
+                timeout=aiohttp.ClientTimeout(total=10),
+                headers=HEADERS,
+                **kwargs,
             ) as response:
                 response.raise_for_status()
                 if response.status == 204:

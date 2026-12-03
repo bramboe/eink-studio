@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.65
+
+Fixes for phones and for the restart notice.
+
+- Phones: the end of every page is no longer hidden behind the tab bar; the page now grows with its content. Toasts sit above the tab bar, and the selection bar on Screens stays below the top bar.
+- Home on a phone: screens show two per row, and the tiles and lists are a bit more compact.
+- "Restart Home Assistant" no longer stays on Home and in Settings after the restart. The PicPak integration now names its version when it calls the app; once the new version calls in, the notice goes.
+
 ## 0.0.64
 
 A new home and an easier way to add content, built from the UI concept.

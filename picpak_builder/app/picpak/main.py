@@ -22,6 +22,14 @@ from picpak.scheduler import _run_scheduler
 from .routes import designs, devices, playlists_rules, ha, sources, library
 
 
+def _integration_status(integration, seen: str | None) -> str:
+    if not integration:
+        return "pending"
+    if integration.status in {"installed", "updated"} and seen and seen == bundled_version():
+        return "active"
+    return integration.status
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or load_settings()
 
@@ -41,6 +49,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.settings = settings
     app.state.integration = None
+    app.state.integration_seen = None
+
+    @app.middleware("http")
+    async def note_integration(request, call_next):
+        # The PicPak integration names its version on every call. Once the bundled version calls in,
+        # Home Assistant has been restarted and runs it, so the "restart needed" notice can go.
+        seen = request.headers.get("x-picpak-integration")
+        if seen:
+            app.state.integration_seen = seen[:40]
+        return await call_next(request)
 
     @app.get("/api/health")
     async def health() -> dict:
@@ -58,7 +76,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "installed_version": str(integration.installed_version)
                 if integration and integration.installed_version
                 else None,
-                "status": integration.status if integration else "pending",
+                "status": _integration_status(integration, app.state.integration_seen),
                 "detail": integration.detail if integration else None,
             },
             "devices": get_devices(settings),
