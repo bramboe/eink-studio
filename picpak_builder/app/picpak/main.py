@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__
 from .config import Settings, load_settings
 from .ha_installer import bundled_version, ensure_integration
+from .move import export_for_move
 from .render import FRAME_BYTES, HEIGHT, WIDTH
 from .devices import (
     list_devices as get_devices,
@@ -36,6 +37,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app):
         app.state.integration = await asyncio.to_thread(ensure_integration, settings)
+        await asyncio.to_thread(export_for_move, settings)
         task = asyncio.create_task(_run_scheduler(settings))
         try:
             yield

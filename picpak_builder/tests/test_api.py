@@ -629,3 +629,26 @@ class IntegrationStatusTests(unittest.TestCase):
         self.assertEqual(_integration_status(updated, "0.0.1-old"), "updated")
         self.assertEqual(_integration_status(updated, bundled_version()), "active")
         self.assertEqual(_integration_status(SimpleNamespace(status="up_to_date"), None), "up_to_date")
+
+
+class MoveExportTests(unittest.TestCase):
+    def test_copies_data_to_config_dir_without_options(self):
+        from picpak.move import MOVE_DIR, export_for_move
+
+        with tempfile.TemporaryDirectory() as tmp:
+            data, config = Path(tmp) / "data", Path(tmp) / "config"
+            (data / "designs").mkdir(parents=True)
+            config.mkdir()
+            (data / "designs" / "a.json").write_text("{}")
+            (data / "options.json").write_text("{}")
+            settings = Settings(
+                data_dir=data,
+                log_level="info",
+                install_integration=False,
+                supervisor_token="x",
+                ha_config_dir=config,
+            )
+            export_for_move(settings)
+            export_for_move(settings)
+            self.assertTrue((config / MOVE_DIR / "designs" / "a.json").exists())
+            self.assertFalse((config / MOVE_DIR / "options.json").exists())
