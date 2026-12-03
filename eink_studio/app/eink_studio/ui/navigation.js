@@ -22,6 +22,16 @@ function setPage(page) {
   else if (page === "home") $(".col.right").scrollTop = 0;
   if (page === "dash") renderDash();
 }
+/* Sidebar: collapse to icons only (desktop); remembered in this browser. */
+function setSideCollapsed(on) {
+  document.body.classList.toggle("side-collapsed", on);
+  const b = $("#side-collapse"), label = on ? "Expand sidebar" : "Collapse sidebar";
+  b.setAttribute("aria-expanded", String(!on)); b.setAttribute("aria-label", label); b.title = label;
+  $$(".side-nav button").forEach(n => { n.title = on ? n.querySelector(".side-text").textContent : ""; });
+  try { localStorage.setItem("eink-studio-side", on ? "collapsed" : ""); } catch (_) { /* private mode */ }
+}
+$("#side-collapse").addEventListener("click", () => setSideCollapsed(!document.body.classList.contains("side-collapsed")));
+try { setSideCollapsed(localStorage.getItem("eink-studio-side") === "collapsed"); } catch (_) { /* private mode */ }
 $$("[data-page]").forEach(b => b.addEventListener("click", () => { state.ruleScreen = null; renderRules(); setPage(b.dataset.page); }));
 document.addEventListener("click", e => {
   const go = e.target.closest("[data-go],[data-page-link]");

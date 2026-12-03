@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2
+
+- The sidebar can collapse to icons only with the button next to the name. Labels show as tooltips and stay readable for screen readers. The choice is remembered in this browser. The mobile layout is unchanged.
+
 ## 0.1.1
 
 - The button that switches between originals and the screen version now sits at the far right of the library header and of "Your screens" on Home, with a thin outline, so it is easier to find.
