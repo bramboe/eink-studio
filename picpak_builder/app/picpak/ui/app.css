@@ -791,3 +791,17 @@ nav.side-nav{display:flex;flex-direction:column;gap:2px;align-self:auto;overflow
 }
 #place-item{text-transform:none;letter-spacing:0;font-size:13px;font-weight:500}
 @media (max-width:880px){.content-head{scroll-margin-top:64px}}
+/* Phones: the page scrolls as a whole, so body must grow with it; otherwise the tab bar covers the end. */
+@media (max-width:880px){
+  html,body{height:auto;min-height:100%}
+  body{padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))}
+  .toast{bottom:calc(84px + env(safe-area-inset-bottom,0px))}
+  .selbar{top:57px}
+  .dash,.add-page{padding-block:20px 24px;gap:22px}
+  .mini-screens{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .mini{padding:4px}
+  .mini-frame{padding:6px;border-radius:9px}
+  .stat{padding:14px}
+  .stat-v{font-size:22px}
+  .att-row{padding:12px 14px;gap:12px}
+}

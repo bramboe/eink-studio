@@ -615,3 +615,17 @@ class BuilderApiTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class IntegrationStatusTests(unittest.TestCase):
+    def test_restart_notice_clears_once_bundled_version_calls_in(self):
+        from types import SimpleNamespace
+
+        from picpak.main import _integration_status, bundled_version
+
+        updated = SimpleNamespace(status="updated")
+        self.assertEqual(_integration_status(None, None), "pending")
+        self.assertEqual(_integration_status(updated, None), "updated")
+        self.assertEqual(_integration_status(updated, "0.0.1-old"), "updated")
+        self.assertEqual(_integration_status(updated, bundled_version()), "active")
+        self.assertEqual(_integration_status(SimpleNamespace(status="up_to_date"), None), "up_to_date")
