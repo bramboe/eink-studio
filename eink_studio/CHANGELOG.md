@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.3
+
+- When the sidebar is collapsed, the counts for Screens, Library and Rules show as small round badges on the icons.
+- More space between the collapse button and the menu icons.
+
 ## 0.1.2
 
 - The sidebar can collapse to icons only with the button next to the name. Labels show as tooltips and stay readable for screen readers. The choice is remembered in this browser. The mobile layout is unchanged.
