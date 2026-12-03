@@ -1,14 +1,14 @@
-# PicPak Builder — Build Plan
+# E-Ink Studio — Build Plan
 
 Updated 30 November 2026
 
 ## Goal and principles
 
-PicPak Builder aims to turn a stock PicPak (4.2-inch BWRY, ESP32-C3) into a frame managed from Home Assistant or used standalone: detect → flash → use → optionally restore stock firmware. The product design is in `PicPak Builder.md`; this document records implementation order and progress.
+E-Ink Studio aims to turn a stock PicPak (4.2-inch BWRY, ESP32-C3) into a frame managed from Home Assistant or used standalone: detect → flash → use → optionally restore stock firmware. The product design is in `E-Ink Studio.md`; this document records implementation order and progress.
 
 Principles:
 
-- **One app:** users install PicPak Builder only, as a Home Assistant app or Docker image.
+- **One app:** users install E-Ink Studio only, as a Home Assistant app or Docker image.
 - **AGPL-3.0 open source.** The project is shared with the community.
 - **Standalone and Home Assistant modes:** frames communicate with the Builder core, not directly with Home Assistant.
 - **Back up before modifying flash:** obtain and verify a full flash dump before experimenting with firmware or partitions. Keep a separate NVS backup for each device, keyed by MAC address. Restoration must remain possible.
@@ -22,7 +22,7 @@ Principles:
 | Core service and API | Device management, backups, flash/restore workflow, renderer, sources, scheduling, rules, and device-protocol server | No |
 | Web UI | Screens and Rules; available through HA ingress or a browser | No |
 | Renderer | Template → 400×300 → four colours (BT.601 + Atkinson) → mirror → 30,000 bytes; preview uses measured panel colours | No |
-| Home Assistant integration | Device and entities per frame, `picpak.show`, `picpak.notify`; copied into `custom_components` by the app | No |
+| Home Assistant integration | Device and entities per frame, `eink_studio.show`, `eink_studio.notify`; copied into `custom_components` by the app | No |
 | BLE layer | Discover/read stock PicPak, send stage 1 over BLE OTA, configure Wi-Fi; use HA Bluetooth/proxies or host Bluetooth | Simulator first |
 | Stage-1 firmware | Small image (≤1.5 MB, stock partition table) that receives Wi-Fi credentials, uploads an NVS backup, and installs the full firmware | ESP32-C3 dev board first, then a frame |
 | Frame firmware | Use varanu5 Local REST firmware as a starting point, or develop firmware later; core communicates through adapters | PicPak |
@@ -33,7 +33,7 @@ The core and UI are one Docker image. The Home Assistant app uses the same image
 
 ## Repository and technology
 
-The project uses a monorepo so the app, integration, and firmware can be released as a tested combination. Current implementation paths are under `picpak_builder/`.
+The project uses a monorepo so the app, integration, and firmware can be released as a tested combination. Current implementation paths are under `eink_studio/`.
 
 | Area | Choice | Reason |
 | --- | --- | --- |
@@ -53,7 +53,7 @@ M0–M4 can progress without a physical PicPak. M5 requires frame 1.
 | M0 | Foundation | Repository, license, CI, Docker skeleton, HA app definition | Empty image starts as both an HA app and standalone container | — |
 | M1 | Renderer and templates | BWRY conversion, preview, photo and flat-colour layouts | Output matches the JavaScript reference in `reference/image-pipeline.md`; text and graphics use flat palette mapping | — |
 | M2 | Core and UI | API, persistence, Screens and Rules, multi-screen simulator, playlist and rule engine | A saved item previews, assigns to selected screens, splits across 2–4 screens, and temporary rules restore the previous assignment | — |
-| M3 | HA integration | App installs integration; config flow, per-screen sensors, `picpak.show` and `picpak.notify` targets | After installation, one HA restart, and adding the integration, sensors appear and services control selected screens | — |
+| M3 | HA integration | App installs integration; config flow, per-screen sensors, `eink_studio.show` and `eink_studio.notify` targets | After installation, one HA restart, and adding the integration, sensors appear and services control selected screens | — |
 | M4 | BLE and simulator | C6 GATT smoke test (FF00, FF01–FF03, write echo); full protocol simulator and core BLE layer | HA discovers simulator through a Bluetooth proxy, tests GATT traffic, and later sends a test image to the protocol simulator | ESP32-C6; ESP32-C3 for target firmware |
 | M5 | Inspect frame 1 | Two matching full dumps, eFuse inspection, brownout and battery measurements, BLE update test with hello-world firmware | Secure Boot state is known, stock accepts a test image over BLE, and stock firmware is restored | Frame 1, USB |
 | M6 | Flash and restore | Stage 1, Wi-Fi provisioning, full dump + NVS backup, frame firmware, restore | Frame 2 completes stock → Builder → stock without USB | Frame 2 |
@@ -69,7 +69,7 @@ After M8: IMU events, local photo cache, triptych mode, MCP for dashboards, Open
 | M0 | Implemented; CI and standalone image build pass | App/container skeleton, repository metadata, CI workflow; app installation verified on Home Assistant OS | Validate with an external Home Assistant user |
 | M1 | Implemented; reference parity verified | BWRY renderer, previews, photo and flat-colour templates; golden comparison with the JavaScript reference | Template appearance should be reviewed on the physical panel |
 | M2 | Software simulator implemented | Mobile-responsive Screens and Rules UI, four simulator screens, item library/editor, split preview, multi-playlists, quiet hours, temporary rules and restore | Simulator runs in software; it is not ESP32-C3 firmware |
-| M3 | Implemented; validated on Home Assistant OS | Config flow, per-screen status entities, target-aware `picpak.show` and `picpak.notify`; 52 API/unit tests pass | Validate with an external Home Assistant user |
+| M3 | Implemented; validated on Home Assistant OS | Config flow, per-screen status entities, target-aware `eink_studio.show` and `eink_studio.notify`; 52 API/unit tests pass | Validate with an external Home Assistant user |
 | M4 | C6 BLE transport and V0.5.0 protocol simulator validated through HA | HA discovered the C6 through an ESPHome Bluetooth proxy; GATT reads/writes, notification echo, and a 30,000-byte frame round trip passed. | Validate real C3/PicPak behavior and current stock firmware compatibility; protocol simulation is not a frame implementation. |
 | M5 | Blocked | Research and test procedure documented | PicPak hardware, USB access, measurement equipment, and verified dump/eFuse results |
 | M6 | Blocked | No hardware-changing flash/restore implementation | M5 evidence and a second frame |
@@ -113,4 +113,4 @@ Before every physical-frame test:
 - [ ] Provision Wi-Fi after flashing through varanu5's BLE maintenance protocol or Improv-BLE in stage 1.
 - [ ] Obtain an ESP32-C3 dev board for simulator/stage-1 work; consider a separate 4.2-inch BWRY panel (GDEY042F51) for driver validation.
 - [ ] Decide when/how to propose the BLE update route to varanu5.
-- [ ] Decide whether to keep the Tesserae HA app as a temporary path or remove it as PicPak Builder matures.
+- [ ] Decide whether to keep the Tesserae HA app as a temporary path or remove it as E-Ink Studio matures.

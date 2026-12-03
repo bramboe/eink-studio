@@ -1,0 +1,39 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to E-Ink Studio",
+        "description": "Use the default internal Home Assistant app address, or enter the Builder API URL.",
+        "data": {
+          "url": "Builder API URL"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not connect to E-Ink Studio. Check that the app is running and the URL is correct."
+    },
+    "abort": {
+      "already_configured": "This E-Ink Studio URL is already configured."
+    }
+  },
+  "services": {
+    "show": {
+      "name": "Show design",
+      "description": "Render a saved design on the E-Ink Studio simulator.",
+      "fields": {
+        "design_id": {
+          "name": "Design ID",
+          "description": "ID of a saved design shown in the E-Ink Studio design list."
+        }
+      }
+    },
+    "notify": {
+      "name": "Show notification",
+      "description": "Render a notification and display it through E-Ink Studio.",
+      "fields": {
+        "title": { "name": "Title", "description": "Optional notification title." },
+        "message": { "name": "Message", "description": "Notification text (up to 500 characters)." }
+      }
+    }
+  }
+}

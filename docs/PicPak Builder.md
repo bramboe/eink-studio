@@ -1,13 +1,13 @@
-# PicPak Builder — A Home Assistant Platform for PicPak
+# E-Ink Studio — A Home Assistant Platform for PicPak
 
 29 November 2026
 
-PicPak Builder is intended to detect stock PicPak e-ink frames (4.2-inch BWRY, 400×300, ESP32-C3), flash compatible firmware, and manage the frames from Home Assistant or as a standalone service. The workflow is detect → flash → use → optionally restore stock firmware. The product follows the one-app pattern of Matter Builder: build, adopt, and update from one place.
+E-Ink Studio is intended to detect stock PicPak e-ink frames (4.2-inch BWRY, 400×300, ESP32-C3), flash compatible firmware, and manage the frames from Home Assistant or as a standalone service. The workflow is detect → flash → use → optionally restore stock firmware. The product follows the one-app pattern of Matter Builder: build, adopt, and update from one place.
 
 ## Principles
 
 - **Open source under AGPL-3.0**, shared with the community.
-- **One app:** users install PicPak Builder only, as a Home Assistant app or Docker image. The HA Companion app is simply a way to access Home Assistant, not another required app. No Tesserae service, separate firmware download, or separate HACS integration should be required.
+- **One app:** users install E-Ink Studio only, as a Home Assistant app or Docker image. The HA Companion app is simply a way to access Home Assistant, not another required app. No Tesserae service, separate firmware download, or separate HACS integration should be required.
 - **Standalone and Home Assistant modes:** the core works independently; Home Assistant adds integrations and data sources.
 - **Collaborate without depending on upstream:** cooperate with varanu5 on firmware where useful, while keeping the core, integration, flash route, and protocol under this project's control.
 
@@ -24,7 +24,7 @@ The first custom image may use the inactive slot, but a later update could overw
 
 ## Strengths of the approach
 
-- **Backup first:** Tesserae and open-PicPak currently require command-line backup steps. PicPak Builder should back up the device before flashing and make recovery an actual workflow rather than a promise.
+- **Backup first:** Tesserae and open-PicPak currently require command-line backup steps. E-Ink Studio should back up the device before flashing and make recovery an actual workflow rather than a promise.
 - **One place for the workflow:** discovery, flashing, provisioning, and automations share one interface, without an extra server between Home Assistant and the frame.
 - **Two-stage discovery:** distinguish an unmodified stock device from a frame running Builder-compatible firmware, consistent with Home Assistant's device discovery model.
 
@@ -48,13 +48,13 @@ Stock firmware is BLE-only, so Home Assistant may discover new PicPaks through i
 
 ### 3. The design editor is a major part of the work
 
-The editor belongs in PicPak Builder rather than Tesserae or Home Assistant dashboards alone. To keep its scope manageable, grow it in stages:
+The editor belongs in E-Ink Studio rather than Tesserae or Home Assistant dashboards alone. To keep its scope manageable, grow it in stages:
 
 1. **Fill-in templates:** fixed 400×300 four-colour layouts for a photo, photo with clock, weather and calendar, notification, or daily energy. Each field can use an HA entity, calendar, photo folder, or text.
 2. **Template customization:** font size, red or yellow accent, field ordering, and user text templates.
 3. **Free-form canvas (later):** drag-and-drop positioning, only if the first two levels prove insufficient.
 
-Tesserae is a general dashboard server for several e-ink displays, with Home Assistant as one of its integrations. PicPak Builder starts with one device family and the complete unpack → flash → use → restore path.
+Tesserae is a general dashboard server for several e-ink displays, with Home Assistant as one of its integrations. E-Ink Studio starts with one device family and the complete unpack → flash → use → restore path.
 
 ### 4. Battery and device behavior
 
@@ -132,7 +132,7 @@ Sources: [PicPak BLE protocol gist](https://gist.github.com/andycopley/a44654da2
 
 ### 3. Use
 
-**MVP:** device entities for battery, signal, last seen, next wake, online state, configurable wake interval, and firmware update; short/long/double button events; `picpak.show` for an image, URL, media source, camera snapshot, or text; per-frame notification entity; photos from folders or Immich, HA dashboard screenshots, text/template cards; preview in four colours before sending.
+**MVP:** device entities for battery, signal, last seen, next wake, online state, configurable wake interval, and firmware update; short/long/double button events; `eink_studio.show` for an image, URL, media source, camera snapshot, or text; per-frame notification entity; photos from folders or Immich, HA dashboard screenshots, text/template cards; preview in four colours before sending.
 
 **Later:** IMU events and rotation, 12 MiB local photo cache (about 400 frames of 30 KiB), quiet hours and schedules, multi-frame groups/triptychs, and blueprints for doorbell snapshots, washer completion, and morning weather.
 
@@ -163,7 +163,7 @@ The software simulator currently has four seeded screens. Physical PicPak discov
 
 ### Home Assistant integration
 
-Create a device with battery, online state, next wake, button/IMU events, a notification entity, `picpak.show`, and a content selector. Build automations in Home Assistant rather than in a separate automation editor. The integration discovers the core and makes HA entities, cameras, and dashboards available as content sources.
+Create a device with battery, online state, next wake, button/IMU events, a notification entity, `eink_studio.show`, and a content selector. Build automations in Home Assistant rather than in a separate automation editor. The integration discovers the core and makes HA entities, cameras, and dashboards available as content sources.
 
 **Installation decision:** the HA app copies integration files into `custom_components` and asks for one HA restart. This keeps setup to one app while providing real entities and services. MQTT discovery is a fallback; an official HA integration is a longer-term option.
 
@@ -175,7 +175,7 @@ Create a device with battery, online state, next wake, button/IMU events, a noti
 | Flash and restore | Full workflow | Full workflow |
 | Content | Photos (folder/Immich), clock, weather, ICS calendar, text | Also HA entities, cameras, and dashboards |
 | Playback and rules | Schedules, rotation, quiet hours | Also HA triggers such as doorbell, washer, and presence |
-| Remote control | API and webhooks | Entities, `picpak.show`, notifications, blueprints |
+| Remote control | API and webhooks | Entities, `eink_studio.show`, notifications, blueprints |
 
 Standalone mode cannot use HA Bluetooth proxies. Web Bluetooth in Chrome requires HTTPS or localhost. Store backups in the app data directory; for the HA app this directory is included in HA backups.
 
@@ -204,7 +204,7 @@ Constraints documented in `reference/device.md`:
 1. **Inspect frame 1 over USB:** dump stock, inspect eFuses, verify BLE OTA behavior.
 2. **Discover:** BLE discovery in HA, read device details, version check, identify action.
 3. **Flash:** stage 1 over BLE, Improv Wi-Fi, verified backup, then full firmware.
-4. **Basic use:** show one image with battery, button, and wake interval; connect `picpak.show` and notifications.
+4. **Basic use:** show one image with battery, button, and wake interval; connect `eink_studio.show` and notifications.
 5. **Restore:** end-to-end restore from backup on frame 2 before flashing frame 3.
 6. **Content:** photos, dashboard screenshots, and four-colour preview.
 7. **Later features:** IMU, local cache, triptych, and blueprints.

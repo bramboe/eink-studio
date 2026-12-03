@@ -1,0 +1,399 @@
+# Changelog
+
+## 0.1.0
+
+PicPak Builder is now **E-Ink Studio**, with new technical names.
+
+- Name: E-Ink Studio in the app, the Home Assistant sidebar and the integration. PicPak stays the name of the frames.
+- New technical names: the Home Assistant app `eink_studio`, the integration `eink_studio` (actions `eink_studio.show`, `eink_studio.notify`, `eink_studio.ble_scan`, …, event `eink_studio_button`), the Python package `eink_studio`, the repository `bramboe/eink-studio`.
+- Moving over: E-Ink Studio is a new Home Assistant app. On its first start it takes over the data that PicPak Builder 0.0.66 copied to the config folder (library, screens, playlists, rules, settings). It also removes the old `picpak` integration files; add the E-Ink Studio integration once after the restart, and delete the old PicPak entry.
+
+## 0.0.66
+
+Prepares the move to E-Ink Studio, the app's new name.
+
+- On every start the app copies its data (library, screens, playlists, rules, settings) to `.eink_studio_move` in the Home Assistant config folder. E-Ink Studio is a new Home Assistant app and takes this copy over on its first start.
+
+## 0.0.65
+
+Fixes for phones and for the restart notice.
+
+- Phones: the end of every page is no longer hidden behind the tab bar; the page now grows with its content. Toasts sit above the tab bar, and the selection bar on Screens stays below the top bar.
+- Home on a phone: screens show two per row, and the tiles and lists are a bit more compact.
+- "Restart Home Assistant" no longer stays on Home and in Settings after the restart. The PicPak integration now names its version when it calls the app; once the new version calls in, the notice goes.
+
+## 0.0.64
+
+A new home and an easier way to add content, built from the UI concept.
+
+- New layout: a sidebar on desktop (Home, Screens, Library, Rules, with counts, and an Add content button) and a top bar with a tab bar on phones. The + in the tab bar opens a short sheet: a photo, make something, or add a screen.
+- Home: a greeting, four tiles from your own data (screens up to date, lowest battery, next check-in, rules), your screens as small cards (click one to open it on the Screens page), and "Needs attention" with the action that fixes each row: Keep a screen that is being removed, open a screen with a low battery or out of reach, edit an item that could not refresh, restart Home Assistant after an integration update. "All good" when there is nothing.
+- Add content is its own page: drop a photo, "Ready from Home Assistant" (agenda, weekly menu, reminders, sensor; in the Home Assistant app) and "Or make something".
+- Where and when: after you save a new item or upload a photo you choose when it shows (from now on, for a while, in a playlist, or every day at a time as a rule) and on which screens, with a sentence that says what will happen. The done step says per screen when it changes (at its next check-in, or now for a simulated screen) and has Undo.
+- One switch for originals: an icon button on Home and in the library shows photos as the original instead of as the screen shows them, everywhere, also on the screen cards. In the editor the "Show original" checkbox is now the same icon button.
+- Restyle: black and white with hairline cards, so colour comes from the screens and your content. Dark mode follows.
+- Search moved into the library header.
+
+## 0.0.63
+
+Completes the product owner's decisions in the screens and button handover (§12).
+
+- Identify: a frame can show an identify image (a big number, its colour name and the four panel colours), also on stock firmware. In Add screen every discovered frame has Identify, which asks first because it replaces what the frame shows and takes about a minute. Screen settings has Identify for every screen; a simulator shows the image on its card for 15 seconds.
+- Case colour from the serial number: a stock serial (D2 + unit id + N/W/B/R) sets the colour by itself.
+- Add screen, setup step: the name comes from the area of the proxy that hears the frame best (else PicPak + the unit id), there is a Home Assistant area picker prefilled with that area, and a firmware panel (stock: works now over Bluetooth, PicPak Builder firmware "coming soon", backup first). The list says which proxy hears a frame by name.
+- Removing with "Clear the screen" now waits for the screen: it gets a blank image at its next check-in (at once for a linked frame in reach) and is removed then. Until that it shows "Removing… (waiting for screen)" with Keep this screen, which brings its content and rules back. The dialog explains both choices.
+- Battery impact next to Check in every and Connect over, in Screen settings and in the defaults for new screens: relative to the default, updated live, with why. Estimate until measured on a frame.
+- The double-press row offers "No double press (single press acts at once)".
+- Check-in intervals of an hour or more read as hours.
+
+## 0.0.62
+
+- Discovered frames: a placeholder serial number made of zeros (as the C6 test board sends) is no longer shown, and a serial that already starts with "SN" is not shown as "SN SN…".
+
+## 0.0.61
+
+- Adding a photo from a phone works again. Some phone browsers and the Home Assistant app sent a picked photo without its contents, so the server answered "Field required". The app now makes an in-memory copy of the photo first, scaled to at most 2400 px, which always uploads and is much smaller.
+- If a photo still does not arrive, the message says so plainly instead of showing technical field errors.
+
+## 0.0.60
+
+- Add screen reads each discovered frame by itself, one at a time and read-only: model, firmware, battery, serial number, and whatever the frame offers in the standard Bluetooth Device Information service (manufacturer, model, serial, hardware, firmware). The list shows "Reading device info…" and then the details.
+- When the frame names its case colour (in its model, name or serial), that colour is preselected. The known PicPak protocol has no colour field, so otherwise you still choose it.
+- Add goes straight to setup when the info is already read, and never opens a second Bluetooth connection while a read is running.
+- Screen settings has a new "Device info" section for real frames: model, manufacturer, serial number, hardware, firmware and Bluetooth address.
+
+## 0.0.59
+
+- Add screen works like adding a device in Home Assistant: a centred dialog instead of a side sheet, with no "step x of 4".
+- It opens on what was found: a "Discovered" list that updates by itself (signal in words, which proxy, Add or Added), and "Simulated screen" under "Without a frame".
+- Choosing a frame shows a connecting step, then one setup step with the frame's identity (hardware, firmware, battery), a name, the case colour and what to show first with a preview. Finish adds it.
+- Clear messages when the search or the connection fails, with Try again or Back to the list. On a phone the dialog fills the screen.
+
+## 0.0.58
+
+- Rules never start empty: one example rule is added, switched off so it never takes over a screen by itself. In Home Assistant it uses your front door (door opens, show a notice until it closes); otherwise a morning agenda at 07:30. Try it with Test now. An empty Rules page offers "Add an example rule".
+- Rules are easier to read: a three-step explainer (When, Show, Then), and each rule card reads as a sentence: "Front door opens", "shows … until it changes back", on which screens, then back to the playlist.
+- Rule editor in the same three steps, with entity suggestions from Home Assistant, the entity's current state, and on/off explained. Standalone only offers time rules.
+- Deleting an item that only an example rule uses also removes that example rule.
+- Library cards: no grey edge around the preview, and the buttons line up at the bottom even when a name takes two lines.
+
+## 0.0.57
+
+- Settings: one spacing rhythm throughout. Group labels get room above them, fields sit 8 px under their label, and the Save row is set apart by a divider.
+- Settings: removed the divider pressed under every card's description; cards and source rows have even inner padding.
+
+## 0.0.56
+
+- On this screen is reorganised so different kinds of actions no longer look the same:
+  - The header holds what concerns the screen itself: its status, Preview playlist, Screen settings (gear) and Close.
+  - The facts read as a list (showing, playlist, next, order, quiet hours, rules, status). Quiet hours and rules have small inline Edit/View links instead of buttons.
+  - One action bar for changing what it shows: Change content (primary), Show something now, Pause.
+  - Simulated screens get a separate "Round button" strip for single, double and long presses.
+- Change content, Show something now and Split a photo use a picker with thumbnails, clear Items/Playlists tabs, a selected state and a short explanation. Double-click a choice to use it.
+- Settings is rebuilt as cards with a purpose line and a section bar: a segmented theme choice, round-button defaults and behaviour in the app's field style with a saved/unsaved state, a Home Assistant status chip with a restart banner when needed, and sources as rows whose connect form opens only when needed.
+- Quiet hours open in a small dialog with "Turn off". Library card buttons keep one height.
+
+## 0.0.55
+
+- New Home Assistant actions for a real PicPak, safe to use before any backup:
+  - `picpak.ble_scan` lists Bluetooth devices that look like a PicPak (FF00 service or "picpak" in the name), with signal, proxy and advertisement data. It changes nothing.
+  - `picpak.ble_probe` connects once and reads the GATT layout, every readable characteristic, and the stock getters (capability, device version, state, image list, display state). It returns the raw bytes, plus a parsed view where the simulator layout fits. Every command passes a read-only allowlist; uploads, deletes, renames, config writes and OTA data are refused in code and in tests.
+- Fixed: a screen without an image yet (newly added, or right after the first start) collapsed to a small pill in the screens column.
+- `picpak.ble_protocol_test` now stops after the device-version step unless the device reports hardware `C6-SIM`, because it uploads, deletes and sends OTA data. Use `ble_probe` on a real frame.
+
+## 0.0.54
+
+- Select a screen to see its current content, playlist order, next change, quiet hours and interrupting rules. Change content, jump, pause or show a temporary item independently on each screen.
+- Screen cards now have one selection button. Screen settings, demos and simulated presses live in the selected screen panel. Library shortcuts can assign content immediately with Undo.
+- Manage appearance, defaults for new screens, Home Assistant entity lists, ICS and Immich connections in Settings.
+
+## 0.0.53
+
+- Screens use large add choices, registered Home Assistant areas, and mobile layouts with two create tiles per row. Try a button action before saving its mapping.
+- Split the HTTP API and browser UI by feature, centralise atomic storage and move the C6 sources outside the image context.
+- Add version checks, linting and browser regression coverage to the release workflow.
+
+## 0.0.52
+
+- In Home Assistant, choose **Add screen → PicPak nearby · C6 test board**. Identify the board by reading its hardware and firmware version and link it without typing a Bluetooth address.
+- Choose first content to transfer it to the board. Use **Manage → Send current preview to C6** for later transfers or retries. The C6 confirms the display command and keeps the image in RAM.
+- Restart Home Assistant after the updated bundled integration is installed to load its new discovery and transfer actions.
+
+## 0.0.51
+
+- Add simulated screens with a name, case colour and initial content. Manage, reorder and remove screens from the Screens page.
+- Set default and per-screen actions for single, double and long presses. Try them from the management sheet or use the simulated round button. Settings take effect at the next simulated check-in.
+- The bundled Home Assistant integration exposes a Button event entity and emits picpak_button events. Physical discovery, stock frame identification and device firmware are scheduled separately.
+
+## 0.0.50
+
+- Every screen has a Demo button. It plays the screen's own playlist (or else the first playlist) right there in the app, one item every few seconds with the e-ink refresh flash, so you see how it will look. After one round the screen shows its real content again; Stop ends it early. Nothing is sent to the screen.
+
+## 0.0.49
+
+- A new installation also gets an "Examples" playlist with the example items (notifications stay out; they belong in rules). It plays on every screen that shows nothing yet, changing every hour, so there is content straight away. Examples added later via Settings get the playlist too, without taking over any screen.
+- Deleting an item now also takes it out of its playlists (a playlist left empty is removed), instead of refusing. Items used by a rule still need the rule removed first.
+- Selecting screens: a click selects just that screen; hold ⌘ or Ctrl (or Shift) to add or remove more. Clicking the only selected screen again clears the selection. On phones and tablets a tap still adds or removes, as they have no such key.
+
+## 0.0.48
+
+- Example items. The first time the library is empty, it is filled for you:
+  - In Home Assistant, from your own data: a welcome note with your home's name, your most useful sensor (an outdoor temperature first), your first calendar and your shopping list, all kept up to date, plus a weekly menu (from a to-do list with "menu", "eten" or "meal" in its name, otherwise a sample). Missing sources are skipped.
+  - Standalone: a note, an agenda, a shopping list, a weekly menu and a notification.
+- It happens once: deleted examples do not come back. "Add examples" in Settings, or in an empty library, adds them again.
+- New API: `POST /api/library/examples`.
+
+## 0.0.47
+
+- Drawing opens in the editor again; fullscreen is your choice, and fullscreen is always landscape (on an upright phone the drawing area turns a quarter).
+- Leave fullscreen with a round X in the top-right corner. The fullscreen button in the tool bar hides while you are in fullscreen.
+- Picked shapes and text get handles: drag a corner to resize (text scales its letters), the round handle above to rotate (Shift snaps to 15°), and each end of a line or arrow to move that end. Handles are sized for fingers.
+- A new drawing starts on a blank sheet, without the date.
+
+## 0.0.46
+
+- Drawing always opens in fullscreen, with Save in the tool bar. On a phone held upright the drawing area turns a quarter so you draw in landscape; where the device allows it (browser fullscreen with orientation lock) the screen turns instead.
+- Shapes and text are now movable objects on top of the pen drawing. The new Move tool picks one up (dashed outline) to drag it; while picked, the colour, size, fill and lettering buttons change it and Delete removes it (also the Delete key). Tap text with the Text tool to edit it. Today's date on a new drawing is a movable text object too.
+- Objects stay movable after saving: the pen layer and the objects are stored next to the finished picture.
+
+## 0.0.45
+
+- Drawing tools: pen, line, arrow, rectangle, ellipse, text and eraser in one tool bar. Rectangles and ellipses can be outlined or filled; hold Shift for straight 45° lines, squares and circles. "Fill" is now called Background.
+- Sharper drawing: the canvas works at three times the panel resolution (1200×900), so lines and text stay crisp in fullscreen. The panel still receives 400×300; a sharp working copy is kept so a drawing stays crisp when you edit it again.
+
+## 0.0.44
+
+- Drawing has a text tool. Tap Text, tap the canvas and type; Enter places the text (Shift+Enter for a new line), tapping elsewhere places it and starts a new one, Esc cancels. The pen colour and the three sizes apply, with Sans, Serif or Mono lettering. Undo removes placed text. The text box stays on its spot when the canvas changes size, for example in fullscreen.
+
+## 0.0.43
+
+- Drawing has a fullscreen mode: the canvas fills the screen on a dark stage with the tools along the bottom. It works inside the Home Assistant companion app too (no browser fullscreen permission needed). Leave it with the button or Esc; on a phone, turn it sideways for the largest canvas.
+
+## 0.0.42
+
+- The empty library no longer repeats the create tiles as starter cards; it shows one line pointing to the tiles, which open filled in.
+- Maths, symbol and emoji fonts are left out of the typeface list.
+
+## 0.0.41
+
+- Full styling freedom. Every item has a Style section:
+  - Colours per element, from the four panel colours: header, header text, background, text, and per type extras (day names, today's row and its text, checkboxes, dividers, sensor value, alert background and text, energy bar). "Automatic" picks a readable text colour; dividers can be off.
+  - Typeface from the fonts installed in the app, weight (regular or bold; bold is simulated for families without a bold file), text size (small, medium, large) for lists, and header letters (UPPERCASE or as typed) for the weekly menu, which also gets an editable title.
+- The app image now includes open-source fonts: DejaVu, Liberation, Inter, Roboto, Open Sans, Montserrat, Merriweather and JetBrains Mono. Before, "serif" and "mono" fell back to Pillow's built-in font. Existing items keep working: sans, serif and mono map to the best installed family.
+- New Drawing item: draw with a finger, mouse or pen (works in the Home Assistant companion app) in black, white, yellow and red, with three pen sizes, eraser, background fill, undo and clear. It starts with today's date in the corner, and you can keep drawing on a saved drawing. Drawings render without dithering.
+- New API: `GET /api/fonts` and `GET /api/designs/{id}/source`; `PUT /api/designs/{id}` accepts a new image for drawings.
+
+## 0.0.40
+
+- Fixed: after an update the browser could keep using the old app.js and app.css, so new features (such as the colour swatches from 0.0.39) did not appear. The page now links versioned asset URLs and tells the browser to revalidate the UI files.
+
+## 0.0.39
+
+- Colours are chosen with swatches of the four panel colours instead of fixed combinations. Any pairing is allowed, yellow on yellow included.
+  - Text: text colour and background colour.
+  - Agenda, weekly menu and reminders: header colour and header text colour. Header text "Automatic" picks white on black or red, and black on white or yellow.
+
+## 0.0.38
+
+- A second line also means smaller type. Rows in agendas and reminders stay 18 px on one line and switch to 15 px (down to 13 px) when they wrap. Headers shrink a little on one line, then use two lines at 16 px (down to 13 px). Sensor titles and weekly-menu rows follow the same rule.
+
+## 0.0.37
+
+- Long lines wrap instead of ending in "…". Headers shrink first (down to 15 px), then use a second line (down to 13 px). List rows in agendas and reminders wrap onto a second line and the list flows on; when it no longer fits, the panel shows "+N more". In the weekly menu only the long row wraps and shrinks; short rows stay full size. "…" is now only a last resort.
+
+## 0.0.36
+
+- Text always fits the panel. Every template shrinks the font first, then wraps (where there is room), and only then ends with "…". Lists use one size for all rows so they stay even. Applies to text notes, sensors, agendas, weekly menus, reminders and notifications.
+- Sensor titles are shortened from long Home Assistant names: "Aqara - Temperature - Attic - Bedroom Temperature" becomes "Temperature", with "Attic Bedroom" on the detail line. The library name becomes "Temperature · Attic Bedroom".
+
+## 0.0.35
+
+- Suggested sensors prefer real climate sensors: temperatures reported by window or door contacts, leak sensors, kettles or CPUs rank lower, and living-room sensors rank higher.
+
+## 0.0.34
+
+- New UX principle: never start with an empty canvas. New items open filled in:
+  - Sensor: the most useful Home Assistant sensor is picked (outdoor temperature first), with its name, value, unit and area, and live refresh every 15 minutes.
+  - Agenda: your first calendar with its upcoming events. Reminders: your shopping list (or first to-do list) with its open items. Weekly menu: a sample, or a to-do list or calendar you choose.
+  - An empty library shows starters instead of an empty message.
+- Entity picker in Home Assistant style: search, area, current value and entity ID, with suggested sensors first. Replaces typing entity IDs; fields that come from Home Assistant are read-only and marked live.
+- Sensors include binary sensors, shown as words (Open/Closed, Wet/Dry); timestamps are formatted. "Red alert screen" can be Automatic: red for problems such as leaks or smoke.
+- The Sensor type only appears when PicPak Builder runs as a Home Assistant app.
+- New API: `GET /api/home-assistant/sensors` and `POST /api/home-assistant/fill`. Live refresh and the editor now share one fill routine.
+- Fixed: the Home Assistant calendar events endpoint failed because it did not pass its settings.
+- The panel preview retries once when the connection drops.
+
+## 0.0.33
+
+- Form fields now follow the Home Assistant (Material) filled style: the label sits inside the field and turns blue on focus, with a 2px blue bottom line. This replaces the 0.0.32 field tweaks.
+- Dropdowns open a Home Assistant-style menu instead of the browser's native list, with the current choice highlighted; template choices read as words ("Black / white", "Center").
+- Sliders, file pickers and checkboxes use the app's primary colour.
+
+## 0.0.32
+
+- Refined form fields to match Home Assistant's filled controls, including hover, focus, placeholder, and disabled states.
+
+## 0.0.31
+
+- The Screens page and header now use the full window width instead of stopping at 1360 px.
+
+## 0.0.30
+
+- Rebuilt the interface after the approved design in `design/ui-redesign/demo.html`:
+  - Screens are shown large, in their case colour, in a column with magnetic scroll (pull against a spring, the next screen falls into place); a row on phones.
+  - Tap screens, then Show or Split an item: the selected screens preview it before you put it on them. Play a playlist on selected screens from the selection bar.
+  - Compact photo upload with drag and drop, five create tiles, filter chips by type, library cards with an original-photo toggle, playlist membership menu and delete.
+  - Playlists show their items as a numbered strip; rules show a card with preview, target screens and an on/off switch. Adding a screen uses a dialog with case colours.
+
+## 0.0.29
+
+- Restored the 0.0.24 app and integration (screens-and-rules interface with the first mobile layouts). Releases 0.0.25 to 0.0.28 are withdrawn.
+
+## 0.0.24
+
+- Improved mobile layouts across navigation, screen selection, upload, content creation, library cards, playlists, rules, and editors.
+- Added safe-area spacing for notched phones, larger touch targets, mobile-sized form text, and a compact selection bar that stays within narrow screens.
+- Prevented the upload controls and screen carousel from forcing horizontal page overflow on small phones.
+
+## 0.0.23
+
+- Replaced the four-tab interface with a responsive Screens and Rules workspace, item editor, original-photo preview, adjustment controls, and a flat-colour renderer for text and graphics.
+- Added four simulator screen records, fixed-item and playlist assignments, split-photo preview and ordered assignment across up to four screens.
+- Added independently advancing playlists with screen targets, ordering, pause/resume, intervals, and quiet hours.
+- Added rule target screens, temporary display durations, immediate testing, and restoration of the previous screen assignment.
+- Added scheduled Home Assistant refresh for calendar, to-do, and sensor items while preserving the previous frame if a source fails.
+- Preserved `picpak.show` and `picpak.notify`, with optional target screen IDs and all-screen defaults.
+- Passed all 52 unit/API tests, including renderer-reference, screen split, playlist, and rule coverage.
+
+## 0.0.22
+
+- Added `services.yaml` so Home Assistant documents the PicPak actions and stops logging an error at startup.
+- Documented the V0.5.0 protocol simulator and its validated round trip.
+
+## 0.0.21
+
+- Requests without arguments (capability, GET-ALL, display state) now carry one `00` byte; the stock parser rejects frames shorter than 4 bytes, and the simulator enforces this.
+
+## 0.0.20
+
+- C6 firmware now simulates the PicPak V0.5.0 stock BLE protocol (`AA … FF` frames): capability, device version, name/config, image upload with MD5 commit, read-back, GET-ALL, DISPLAY, display state, delete, and OTA framing with per-packet ACKs. Images are kept in four RAM slots; the OTA path only counts and hashes data and never writes flash or reboots. Responses the reference does not document use simulator-defined layouts, marked [sim].
+- Added `protocol.py` with V0.5.0 frame builders/parsers and unit tests.
+- Added the `picpak.ble_protocol_test` diagnostic action: uploads the software simulator's current 30,000-byte frame over BLE, verifies it by reading it back, displays it, runs a simulated OTA exchange, deletes it, and returns a per-step report.
+
+## 0.0.19
+
+- C6 simulator firmware sends an explicit echo notification after every write: `EC seq char len payload xor`, only when the client has enabled notifications. A read never returns this header, so a received echo proves the notify path.
+- Added the `picpak.ble_echo_test` diagnostic action (returns a response): subscribes to notifications, writes random bytes, waits for the echo frame, and reports success, latency, sequence number and any mismatch.
+
+## 0.0.18
+
+- Fixed Home Assistant app mode never being detected. The HA base image starts the app under s6-overlay, which does not pass `SUPERVISOR_TOKEN` to the start script; `run.sh` now loads the s6 container environment. This affected HA weather/calendar sources, HA-state rules, the restart notice and the integration URL default.
+
+## 0.0.17
+
+- The integration's config flow now defaults to the app's real internal URL. The app records its Supervisor hostname (for example `c05fdcf4-picpak-builder`, which depends on the repository) next to the installed integration; the old fixed `local-picpak-builder` default only worked for local installs.
+
+## 0.0.16
+
+- Home Assistant now pulls prebuilt images from GHCR (`ghcr.io/bramboe/{arch}-picpak-builder`) instead of building the app locally. A new workflow publishes amd64 and aarch64 images on every `v*` tag.
+- Added a byte-for-byte renderer parity test against the JavaScript reference in `reference/image-pipeline.md`; all five test charts match exactly.
+- Added the static inspection of official firmware V1.1.25 (`reference/official-firmware-v1.1.25.md`). The V0.5.0 BLE protocol notes are no longer assumed to apply to current stock firmware.
+- Fixed an ICS API test that depended on today's date.
+
+## 0.0.15
+
+- Added Home Assistant Bluetooth discovery for connectable devices advertising the PicPak FF00 service, using HA's shared scanner so Bluetooth proxies can report RSSI and advertisement metadata.
+- Added temporary `picpak.ble_read` and `picpak.ble_write` diagnostic actions. They resolve devices through Home Assistant Bluetooth and open a fresh GATT connection for each operation.
+- ESP32-C6 GATT smoke test was built, flashed, and verified from an iPhone for discovery, connection, read, and write. Notification echo and HA-proxy discovery remain to be verified.
+
+## 0.0.14
+
+- `BYSETPOS` is applied to daily, weekly, monthly, and yearly recurrence periods, for example to select the last weekday of a month.
+- Added a test for `BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1`.
+
+## 0.0.13
+
+- ICS exceptions with UID and RECURRENCE-ID are applied: moved events replace the original occurrence and cancelled occurrences are removed.
+- Added tests for moved and cancelled instances in recurring events.
+
+## 0.0.12
+
+- Direct ICS feeds expand DAILY, WEEKLY, MONTHLY, and YEARLY recurrence, including ordinal BYDAY, BYMONTH, BYMONTHDAY, WKST, EXDATE, and RDATE.
+- Cancelled single events are skipped; unsupported options and moved RECURRENCE-ID exceptions return an explicit error.
+- Added tests for month-end, last Friday, leap day, yearly weekday, and exceptions.
+
+## 0.0.11
+
+- Direct ICS feeds expand daily and weekly RRULE events, with INTERVAL, COUNT, UNTIL, BYDAY, EXDATE, and RDATE.
+- Unsupported recurrence frequencies or options return a clear error; events are not silently scheduled incorrectly.
+- Added ICS tests for recurrence, exceptions, end boundaries, and unsupported rules.
+
+## 0.0.10
+
+- Saved designs now show whether automatic source refresh is enabled and flag a failed latest refresh.
+
+## 0.0.9
+
+- Added battery-life estimates based on user-measured capacity, sleep current, refresh charge and reserve.
+- Estimate follows the playlist refresh interval and clearly labels its input basis; no default device consumption values are invented.
+- Added pure formula tests and API tests for profile persistence and interval validation.
+
+## 0.0.8
+
+- Weather/calendar designs can opt into automatic source refresh every 15 minutes to 24 hours.
+- Refresh supports one HA weather entity and one calendar source (HA calendar or direct ICS).
+- Updated designs are re-rendered and the active simulator display is refreshed; source failures keep the last good frame.
+- Added API coverage for refresh validation and the ICS refresh path.
+
+## 0.0.7
+
+- Direct ICS feed URL can be tested, stored privately and refreshed into the calendar template.
+- `webcal://` links are normalized to HTTPS; redirects are rejected and feed responses are limited to 2 MB.
+- Upcoming basic VEVENT summaries and dates are parsed; recurrence expansion remains delegated to Home Assistant calendars.
+- Added ICS parser, private URL storage and connector API tests.
+
+## 0.0.6
+
+- Added a read-only Immich connector: test the connection, list recent photos, preview, and import a selected image.
+- Immich API key is stored in the app data directory with owner-only file permissions and is never returned by the API.
+- Added tests for Immich connection validation, secret storage, asset parsing and API import flow.
+
+## 0.0.5
+
+- Home Assistant weather entities can fill the weather template.
+- Home Assistant calendar events can fill the calendar template, including ICS calendars already configured in HA.
+- Browser-based local photo folder import creates saved BWRY designs (50 files, 100 MB total).
+- New and deleted designs refresh playlist and rule selectors.
+- Input tests added for local folder import and HA source validation.
+
+## 0.0.4
+
+- Added five BWRY templates with preview and save-as-design support.
+- Added playlists with rotation intervals and quiet hours, plus time and HA entity rules.
+- Added the Home Assistant service `picpak.notify` alongside `picpak.show`.
+- Design deletion is rejected while a playlist or rule references it.
+- CI runs unit and API tests and builds the standalone container.
+
+## 0.0.3
+
+- Added a Home Assistant integration config flow for the Builder API URL.
+- Added status and current-design sensors for the software simulator.
+- Added the `picpak.show` service to display a saved design on the simulator.
+- Made the design ID visible in the UI so the HA service can use it.
+
+## 0.0.2
+
+- Save designs with a preview and the exact 30,000-byte BWRY framebuffer.
+- List saved designs, download them as `.bin`, and delete them.
+- Added a software PicPak simulator with current status, preview, and an action to display a design.
+- Added dated GitHub research notes; full flash dumps and NVS backups are documented as separate backups.
+- Added `python-multipart` for FastAPI upload and form endpoints.
+
+## 0.0.1
+
+- Initial skeleton: HA app with ingress panel, core health/info endpoints, and renderer for PicPak BWRY format.
+# Unreleased
+
+- Translate remaining application errors, UI fallbacks, and test fixtures into English.
+- Keep the Immich API test isolated from external network access.
+- Correct the recurrence error-message assertion. GitHub Actions now passes all 35 tests and builds the standalone Docker image.

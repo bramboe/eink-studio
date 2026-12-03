@@ -1,4 +1,4 @@
-name: PicPak Builder CI
+name: E-Ink Studio CI
 
 on:
   push:
@@ -13,16 +13,16 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: picpak_builder/app/requirements*.txt
+          cache-dependency-path: eink_studio/app/requirements*.txt
       - name: Install app and test dependencies
-        run: python -m pip install -r picpak_builder/app/requirements-dev.txt
+        run: python -m pip install -r eink_studio/app/requirements-dev.txt
       - name: Verify release versions and Python formatting
         run: |
           python tools/release.py check
-          ruff check picpak_builder/app picpak_builder/tests browser_tests tools/release.py
-          ruff format --check picpak_builder/app picpak_builder/tests browser_tests tools/release.py
+          ruff check eink_studio/app eink_studio/tests browser_tests tools/release.py
+          ruff format --check eink_studio/app eink_studio/tests browser_tests tools/release.py
       - name: Run test suite
-        run: python -m unittest discover -s picpak_builder/tests -v
+        run: python -m unittest discover -s eink_studio/tests -v
       - name: Run browser regression tests
         run: |
           python -m playwright install --with-deps chromium
@@ -33,4 +33,4 @@ jobs:
           name: browser-results
           path: test-results/
       - name: Build standalone app image
-        run: docker build -t picpak-builder:ci picpak_builder
+        run: docker build -t eink-studio:ci eink_studio
