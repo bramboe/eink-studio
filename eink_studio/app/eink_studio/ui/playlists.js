@@ -2,7 +2,7 @@ import { $, state, esc, icon, plural, enc, HOUSINGS, setField, $$ } from "./stat
 import { intervalLabel, designById, toast, api, json, playlistById } from "./api.js";
 import { refresh, setView } from "./navigation.js";
 import {showMenu} from "./menu.js";
-import {renderAll} from "./navigation.js";
+import {renderAll, setPage} from "./navigation.js";
 
 /* ---------- playlists ---------- */
 function renderPlaylists() {
@@ -14,7 +14,7 @@ function renderPlaylists() {
       <div class="pl-meta"><span>${plural(pl.design_ids.length, "item", "items")}</span><span>·</span><span>Changes ${esc(intervalLabel(pl.interval_seconds))}</span><span>·</span><span>${screens.length ? esc(screens.map(d => d.name).join(", ")) : "No screens"}</span>${pl.quiet_start && pl.quiet_end ? `<span>·</span><span>Quiet ${esc(pl.quiet_start)}–${esc(pl.quiet_end)}</span>` : ""}</div>
       <div class="strip"></div>
       <div class="panel-actions targets"></div><div class="pl-foot"><button class="btn tint a-edit">Edit</button><button class="btn more" aria-label="Playlist actions">⋯</button></div>`;
-    for(const d of screens){const b=document.createElement("button");b.className="chip";b.textContent=d.name;b.onclick=()=>{state.sel=new Set([d.id]);renderAll();$("#on-screen").scrollIntoView({block:"nearest"});};$(".targets",c).append(b);}
+    for(const d of screens){const b=document.createElement("button");b.className="chip";b.textContent=d.name;b.onclick=()=>{state.sel=new Set([d.id]);setPage("home");renderAll();$("#on-screen").scrollIntoView({block:"nearest"});};$(".targets",c).append(b);}
     const strip = c.querySelector(".strip");
     pl.design_ids.forEach((id, i) => { const d = designById(id); if (!d) return; const s = document.createElement("div"); s.className = "st"; s.innerHTML = `<img alt="" loading="lazy" src="api/designs/${enc(id)}/preview?v=${enc(d.updated_at || "")}"><span class="ord">${i + 1}</span><span class="n">${esc(d.name)}</span>`; strip.append(s); });
     if (!strip.children.length) strip.outerHTML = '<p class="pl-empty">This playlist is empty.</p>';

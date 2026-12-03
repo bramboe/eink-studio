@@ -21,6 +21,7 @@ function setPage(page) {
   if (page === "library") { setView("items"); requestAnimationFrame(() => $(".content-head").scrollIntoView({ block: "start" })); }
   else if (page === "home") $(".col.right").scrollTop = 0;
   if (page === "dash") renderDash();
+  if (page === "home" || page === "library") renderGallery();
 }
 /* Sidebar: collapse to icons only (desktop); remembered in this browser. */
 export function setSideCollapsed(on) {
