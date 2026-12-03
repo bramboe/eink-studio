@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.10
+
+- Change content never dead-ends: the picker starts with New item and Upload photo, and the Playlists tab with New playlist. After you make or upload something, the show-on step has the screen already selected, and you come back to Screens. A new playlist made from the picker plays on that screen straight away.
+
 ## 0.1.9
 
 - Screens always has a screen selected: the first one, unless you pick another. No more empty panel.
