@@ -68,7 +68,7 @@ function renderGallery() {
     const usedRules = state.rules.filter(r => r.design_id === it.id).length;
     const live = it.source_refresh?.enabled;
     const c = document.createElement("article"); c.className = "card item" + (state.preview?.item.id === it.id ? " previewing" : "");
-    const targets=state.devices.filter(d=>state.sel.has(d.id));
+    const targets=state.page==="library"?[]:state.devices.filter(d=>state.sel.has(d.id));
     const label=editing?(editing.design_ids.includes(it.id)?"In "+editing.name:"Add to "+editing.name):targets.length===1?"Show on "+targets[0].name:targets.length?"Show on "+targets.length+" screens":"Edit";
     c.innerHTML = `<button class="thumb" type="button" aria-label="Edit ${esc(it.name)}"><img loading="lazy" alt="" class="${orig?"orig":""}" src="api/designs/${enc(it.id)}/${orig?"original":"preview"}?v=${enc(it.updated_at||"")}"></button>
       <div class="i-head"><h3>${esc(it.name)}</h3></div><div class="i-chips"><span class="chip">${esc(info.label)}</span>${live?'<span class="chip ok">Live</span>':""}${inLists.map(p=>`<span class="chip accent">${esc(p.name)}</span>`).join("")}</div>

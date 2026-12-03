@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.7
+
+- Library is now its own page: your library at full width, without the screens column. Showing something on a screen still happens from Screens.
+- The screen chips on a playlist no longer show the browser's default button border, and clicking one opens that screen on Screens.
+
 ## 0.1.6
 
 - Settings › Appearance now lets you choose the sidebar view: Full or Icons only. It stays in sync with the menu button in the sidebar.

@@ -828,3 +828,11 @@ body.side-collapsed .side-nav .n{position:absolute;top:2px;left:calc(50% + 4px);
 body.side-collapsed .side-nav .n:empty{display:none}
 }
 @media (max-width:880px){.side-collapse{display:none}.side-top{margin-left:0}}
+
+/* Clickable chips are buttons: drop the browser's default button border. */
+button.chip{border:0;cursor:pointer}
+button.chip:hover{background:var(--line);color:var(--fg)}
+/* Library is its own page: the library at full width, without the screens column or the screen panel. */
+body[data-page=library] #page-home{grid-template-columns:minmax(0,1fr)}
+body[data-page=library] #page-home .col.left,body[data-page=library] #on-screen{display:none}
+body[data-page=library] #page-home .col.right{padding-left:0}
