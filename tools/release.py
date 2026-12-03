@@ -6,15 +6,15 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-CONFIG = ROOT / "picpak_builder/config.yaml"
+CONFIG = ROOT / "eink_studio/config.yaml"
 VERSION = r"(\d+\.\d+\.\d+)"
 COPIES = {
     CONFIG: rf'^version: "{VERSION}"',
-    ROOT / "picpak_builder/app/picpak/__init__.py": rf'^__version__ = "{VERSION}"',
+    ROOT / "eink_studio/app/eink_studio/__init__.py": rf'^__version__ = "{VERSION}"',
     ROOT
-    / "picpak_builder/app/picpak/integration/custom_components/picpak/manifest.json": rf'"version": "{VERSION}"',
+    / "eink_studio/app/eink_studio/integration/custom_components/eink_studio/manifest.json": rf'"version": "{VERSION}"',
 }
-CHANGELOG = ROOT / "picpak_builder/CHANGELOG.md"
+CHANGELOG = ROOT / "eink_studio/CHANGELOG.md"
 
 
 def git(*args):
@@ -79,7 +79,7 @@ def main():
         ):
             raise SystemExit("Publish from clean, merged main")
         tag = "v" + version
-        git("tag", "-a", tag, "-m", "PicPak Builder " + version)
+        git("tag", "-a", tag, "-m", "E-Ink Studio " + version)
         git("push", "origin", "refs/tags/" + tag)
 
 

@@ -18,11 +18,9 @@ def app_url(tmp_path):
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     url = f"http://127.0.0.1:{port}"
-    env = dict(os.environ, PICPAK_DATA_DIR=str(tmp_path))
-    env["PYTHONPATH"] = os.pathsep.join(
-        [str(Path("picpak_builder/app").resolve()), env.get("PYTHONPATH", "")]
-    )
-    process = subprocess.Popen([sys.executable, "-m", "picpak", "--port", str(port)], env=env)
+    env = dict(os.environ, EINK_STUDIO_DATA_DIR=str(tmp_path))
+    env["PYTHONPATH"] = os.pathsep.join([str(Path("eink_studio/app").resolve()), env.get("PYTHONPATH", "")])
+    process = subprocess.Popen([sys.executable, "-m", "eink_studio", "--port", str(port)], env=env)
     try:
         for _ in range(100):
             try:

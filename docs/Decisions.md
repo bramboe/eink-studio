@@ -8,4 +8,4 @@
 
 6. **2 December 2026.** Selecting a screen opens its playback panel. Content changes apply immediately with ten seconds to undo. Temporary items return to the underlying assignment. Appearance, shared sources and new-screen defaults belong in Settings. Linked C6 screens retain explicit transfer.
 
-See the [screen handover](Screens%20and%20button%20handover.md) for the intended hardware behaviour and the [changelog](../picpak_builder/CHANGELOG.md) for shipped features.
+See the [screen handover](Screens%20and%20button%20handover.md) for the intended hardware behaviour and the [changelog](../eink_studio/CHANGELOG.md) for shipped features.

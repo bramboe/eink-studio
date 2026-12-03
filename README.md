@@ -1,8 +1,8 @@
-# PicPak Builder
+# E-Ink Studio
 
 [![Sponsor on GitHub](https://img.shields.io/badge/Sponsor-GitHub-EA4AAA?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/bramboe?frequency=one-time) [![Sponsor bunq.me](https://img.shields.io/badge/Sponsor-bunq.me-2E9AD0)](https://bunq.me/bramboe)
 
-PicPak Builder turns PicPak e-ink frames (4.2-inch, 400×300, black / white / red / yellow) into smart displays you control from Home Assistant, or from a small standalone web app. It finds frames over Bluetooth, adds them in a few taps, and keeps each one showing the right thing: photos, your agenda, a sensor, the weekly menu, a drawing, or a notice when the front door opens.
+E-Ink Studio turns PicPak e-ink frames (4.2-inch, 400×300, black / white / red / yellow) into smart displays you control from Home Assistant, or from a small standalone web app. It finds frames over Bluetooth, adds them in a few taps, and keeps each one showing the right thing: photos, your agenda, a sensor, the weekly menu, a drawing, or a notice when the front door opens.
 
 Everything lives in one app. There is no separate server, firmware download or HACS integration to install: the Home Assistant integration comes bundled.
 
@@ -21,7 +21,7 @@ Everything lives in one app. There is no separate server, firmware download or H
 ### The round button
 - Single, double and long press each do what you choose: next item, show status, send an event to Home Assistant, or nothing.
 - App-wide defaults, overridable per screen. Turn double press off and a single press acts at once.
-- Presses arrive in Home Assistant as a `picpak_button` event and an event entity, ready for automations.
+- Presses arrive in Home Assistant as an `eink_studio_button` event and an event entity, ready for automations.
 
 ### Library
 Content is made from items. Every item is rendered into the panel's four colours, with a live preview.
@@ -53,19 +53,19 @@ Content is made from items. Every item is rendered into the panel's four colours
 
 ### Home Assistant
 - Runs as a Home Assistant app in the sidebar (ingress), in Home Assistant's look and feel, on desktop, phone and in the companion app.
-- The bundled `picpak` integration adds sensors, a button event entity and actions:
-  - `picpak.show` puts an item on one or more screens;
-  - `picpak.notify` shows a notification;
-  - `picpak.ble_scan` and `picpak.ble_probe` find a PicPak and read it, without changing anything.
+- The bundled `eink_studio` integration adds sensors, a button event entity and actions:
+  - `eink_studio.show` puts an item on one or more screens;
+  - `eink_studio.notify` shows a notification;
+  - `eink_studio.ble_scan` and `eink_studio.ble_probe` find a PicPak and read it, without changing anything.
 - Bluetooth goes through Home Assistant's own Bluetooth stack, so ESPHome Bluetooth proxies extend the range across the house.
 
 ## How it works
 
 ```
  PicPak frame  ──Bluetooth──▶  HA Bluetooth proxy  ──▶  Home Assistant
-                                                          │  picpak integration
+                                                          │  eink_studio integration
                                                           ▼
-                                                   PicPak Builder app
+                                                   E-Ink Studio app
                                        library · playlists · rules · renderer
 ```
 
@@ -74,22 +74,22 @@ Content is made from items. Every item is rendered into the panel's four colours
 3. **Compose.** You build items in the library, put them in playlists and add rules.
 4. **Render.** The app renders each item into the frame's exact 400×300, four-colour image.
 5. **Deliver.** At each check-in the screen gets its next image. Button presses come back as events.
-6. **Firmware (next).** Stock frames work over Bluetooth today. The next stage is installing PicPak Builder firmware, always with a verified backup of the frame first and a one-click restore of the stock firmware.
+6. **Firmware (next).** Stock frames work over Bluetooth today. The next stage is installing E-Ink Studio firmware, always with a verified backup of the frame first and a one-click restore of the stock firmware.
 
 ## Install in Home Assistant
 
-1. Add `https://github.com/bramboe/picpak-builder` as a repository in the app store.
-2. Install **PicPak Builder** and start it.
+1. Add `https://github.com/bramboe/eink-studio` as a repository in the app store.
+2. Install **E-Ink Studio** and start it.
 3. When asked, restart Home Assistant to load the bundled integration.
-4. Under **Settings → Devices & services → Add integration**, choose **PicPak**.
-5. Open **PicPak** in the sidebar and choose **Screens → Add screen**.
+4. Under **Settings → Devices & services → Add integration**, choose **E-Ink Studio**.
+5. Open **E-Ink Studio** in the sidebar and choose **Screens → Add screen**.
 
 ## Standalone
 
-From `picpak_builder/`, install `app/requirements.txt` in a virtual environment and run:
+From `eink_studio/`, install `app/requirements.txt` in a virtual environment and run:
 
 ```bash
-PYTHONPATH=app python -m picpak
+PYTHONPATH=app python -m eink_studio
 ```
 
 Open http://127.0.0.1:8099. With Docker, publish the port on loopback only: `-p 127.0.0.1:8099:8099`.
@@ -100,7 +100,7 @@ Standalone mode has no login and no Home Assistant data, so items that need Home
 
 - [Contribution and release workflow](CONTRIBUTING.md)
 - [Product decisions](docs/Decisions.md) · [Build plan](docs/Build%20plan.md) · [Project status](docs/Project%20status.md)
-- [Changelog](picpak_builder/CHANGELOG.md)
+- [Changelog](eink_studio/CHANGELOG.md)
 - [C6 test-board firmware](firmware/c6_ble_simulator): an ESP32-C6 that speaks the PicPak Bluetooth protocol, for development without a frame.
 
 ## License

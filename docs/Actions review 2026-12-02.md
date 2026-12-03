@@ -1,4 +1,4 @@
-# Actions review — PicPak Builder v0.0.53 (2 December 2026)
+# Actions review — E-Ink Studio v0.0.53 (2 December 2026)
 
 **For:** the implementer (ChatGPT/Codex), with decisions from the product owner. **Status:** implemented in v0.0.54 (PR #2). Library import/export remains a later feature.
 **Based on:** `main` at `b7ec9b4` (v0.0.53, after PR #1), walked through in a browser against a simulated Home Assistant.
@@ -78,7 +78,7 @@ Four places, each with one job:
 ### 3.1 Layout
 
 ```
-┌ Header: PicPak Builder · Screens | Rules ··············· Search ·· ⚙ Settings ┐
+┌ Header: E-Ink Studio · Screens | Rules ··············· Search ·· ⚙ Settings ┐
 ├──────────────┬───────────────────────────────────────────────────────────────┤
 │ Screens      │  ON THIS SCREEN — Living room          [▶ Demo] [⚙ Screen settings]│
 │ ┌──────────┐ │  ┌───────────┐  Playing: Examples · changes every hour        │

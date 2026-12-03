@@ -1,14 +1,14 @@
-# PicPak Builder — Data Sources
+# E-Ink Studio — Data Sources
 
 30 November 2026
 
 ## Home Assistant weather
 
-The editor reads Home Assistant `weather` entities through `GET /api/states`, using the Supervisor token. The selected entity supplies the location, temperature, and condition fields in the weather-and-calendar template. This source is available only when PicPak Builder runs as a Home Assistant app.
+The editor reads Home Assistant `weather` entities through `GET /api/states`, using the Supervisor token. The selected entity supplies the location, temperature, and condition fields in the weather-and-calendar template. This source is available only when E-Ink Studio runs as a Home Assistant app.
 
 ## Home Assistant calendar
 
-The user selects a Home Assistant `calendar` entity. PicPak Builder requests events for the next three days through `GET /api/calendars/{entity_id}?start=…&end=…`. An ICS calendar already configured in Home Assistant is therefore available through HA; Home Assistant handles that calendar integration and recurring events.
+The user selects a Home Assistant `calendar` entity. E-Ink Studio requests events for the next three days through `GET /api/calendars/{entity_id}?start=…&end=…`. An ICS calendar already configured in Home Assistant is therefore available through HA; Home Assistant handles that calendar integration and recurring events.
 
 ## Home Assistant to-do list
 
@@ -26,7 +26,7 @@ The parser reads `VEVENT`, `DTSTART`, and `SUMMARY`, including folded lines, all
 
 ## Local photo folder
 
-The browser lets the user choose a local folder and deliberately uploads its files to PicPak Builder. Each import is limited to 50 images and 100 MB total; each image can be up to 20 MB. Images Pillow cannot open are skipped and reported in the import result.
+The browser lets the user choose a local folder and deliberately uploads its files to E-Ink Studio. Each import is limited to 50 images and 100 MB total; each image can be up to 20 MB. Images Pillow cannot open are skipped and reported in the import result.
 
 ## Immich
 

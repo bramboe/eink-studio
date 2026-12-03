@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>E-Ink Studio</title>
+  <link rel="stylesheet" href="ui/app.css">
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4m0 0-5 5m5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></symbol>
+    <symbol id="i-split" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 5v14"/></symbol>
+    <symbol id="i-show" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7 4h3v16H7zM14 4h3v16h-3z"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5L20 7"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5L5 20"/></symbol>
+    <symbol id="i-type" viewBox="0 0 24 24"><path d="M4 7V5h16v2M9 19h6M12 5v14"/></symbol>
+    <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></symbol>
+    <symbol id="i-food" viewBox="0 0 24 24"><path d="M7 3v8a2 2 0 0 0 2 2v8M5 3v6M9 3v6M17 21V3c-2 1-3 3-3 6v4h3"/></symbol>
+    <symbol id="i-checks" viewBox="0 0 24 24"><path d="m4 7 2 2 4-4M4 16l2 2 4-4M14 7h6M14 16h6"/></symbol>
+    <symbol id="i-gauge" viewBox="0 0 24 24"><path d="m12 14 4-4"/><path d="M3.3 17a9 9 0 1 1 17.4 0"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/></symbol>
+    <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+    <symbol id="i-expand" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+    <symbol id="i-shrink" viewBox="0 0 24 24"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></symbol>
+    <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 9h2M11 9h2M15 9h2M9 12h2M13 12h2M7 15h2M11 15h2M15 15h2"/></symbol>
+  </svg>
+
+  <aside class="side" aria-label="E-Ink Studio">
+    <div class="brand"><span class="logo" aria-hidden="true"><i></i></span><span>E-Ink Studio</span></div>
+    <button class="btn pri add-btn" type="button" data-go="add"><svg class="i"><use href="#i-plus"/></svg>Add content</button>
+    <nav class="side-nav" aria-label="Sections">
+      <button class="on" aria-current="page" data-page="dash"><svg class="i"><use href="#i-home"/></svg><span class="grow">Home</span></button>
+      <button data-page="home"><svg class="i"><use href="#i-show"/></svg><span class="grow">Screens</span><span class="n" id="nav-screens"></span></button>
+      <button data-page="library"><svg class="i"><use href="#i-grid"/></svg><span class="grow">Library</span><span class="n" id="nav-library"></span></button>
+      <button data-page="rules"><svg class="i"><use href="#i-bolt"/></svg><span class="grow">Rules</span><span class="n" id="rule-count"></span></button>
+    </nav>
+    <div class="side-foot">
+      <span class="app-status" id="app-status">Connecting…</span>
+      <p class="side-source" id="side-source"></p>
+      <button class="side-link" id="settings-toggle" type="button" title="Settings" aria-label="Settings"><svg class="i"><use href="#i-gear"/></svg><span>Settings</span></button>
+    </div>
+  </aside>
+
+  <main class="gut">
+    <div id="page-dash" class="page">
+      <div class="dash">
+        <div class="dash-hero">
+          <div class="grow"><h1 id="greeting">Hello</h1><p class="lead" id="dash-sub"></p></div>
+          <button class="btn pri" type="button" data-go="add"><svg class="i"><use href="#i-plus"/></svg>Add content</button>
+        </div>
+        <div class="stats" id="dash-stats"></div>
+        <section class="dash-sec" aria-labelledby="h-dash-screens">
+          <div class="section-head"><h2 id="h-dash-screens">Your screens</h2><span class="grow"></span><button class="hbtn view-toggle" type="button" data-view-toggle aria-pressed="false" title="Show originals" aria-label="Show originals"><svg class="i"><use href="#i-panel"/></svg></button><button class="btn text" type="button" data-page-link="home">All screens</button></div>
+          <div class="mini-screens" id="dash-screens"></div>
+        </section>
+        <section class="dash-sec" aria-labelledby="h-attention">
+          <div class="section-head"><h2 id="h-attention">Needs attention</h2></div>
+          <div class="card attention" id="dash-attention"></div>
+        </section>
+      </div>
+    </div>
+
+    <div id="page-add" class="page" hidden>
+      <div class="add-page">
+        <div class="page-head"><h1>Add content</h1><p>Start from something you already have. Everything opens filled in, and you choose the screens at the end.</p></div>
+        <div class="create">
+          <label class="card upload" id="drop">
+            <input type="file" accept="image/*" hidden id="quick-upload">
+            <span class="ic" aria-hidden="true"><svg class="i"><use href="#i-upload"/></svg></span>
+            <span><b>Drop a photo here</b><span>It is converted to the colours of your screen.</span></span>
+            <span class="btn pri" aria-hidden="true">Choose photo</span>
+          </label>
+        </div>
+        <section class="add-sec" id="add-ha" hidden>
+          <div class="section-head"><h2>Ready from Home Assistant</h2><span class="muted">These keep themselves up to date</span></div>
+          <div class="ha-cards" id="ha-cards"></div>
+        </section>
+        <section class="add-sec">
+          <div class="section-head"><h2 id="h-make">Or make something</h2></div>
+          <div class="tiles" id="create-tiles" role="group" aria-labelledby="h-make"></div>
+        </section>
+      </div>
+    </div>
+
+    <div class="home page" id="page-home" hidden>
+      <section class="col left" aria-labelledby="h-screens">
+        <div class="section-head"><h2 id="h-screens">Screens</h2><span class="chip" id="dev-count"></span></div>
+        <p class="lead" id="screens-lead">Click a screen to select it; hold ⌘ or Ctrl to select more. Selected screens show the preview straight away.</p>
+        <div class="screen-wrap"><div class="screen-list" id="screen-list" tabindex="0" aria-label="Screens, use the arrow keys to move one screen at a time"></div></div>
+      </section>
+
+      <section class="col right" aria-labelledby="h-content">
+        <section class="card screen-panel" id="on-screen" aria-label="On this screen"></section>
+
+
+        <div class="section-head content-head">
+          <h2 id="h-content">Library</h2><span class="grow"></span>
+          <label class="search"><svg class="i"><use href="#i-search"/></svg><input id="search" type="search" placeholder="Search" aria-label="Search the library"></label>
+          <button class="hbtn view-toggle" type="button" data-view-toggle aria-pressed="false" title="Show originals" aria-label="Show originals"><svg class="i"><use href="#i-panel"/></svg></button>
+          <div class="seg" role="tablist" aria-label="View">
+            <button class="on" data-view="items" role="tab" aria-selected="true">Library</button>
+            <button data-view="playlists" role="tab" aria-selected="false">Playlists <span id="pl-count"></span></button>
+          </div>
+        </div>
+        <div id="view-items"><div id="playlist-context" class="panel-actions"></div>
+          <div class="filters" id="filters" role="toolbar" aria-label="Filter by type"></div>
+          <div class="gallery" id="library-items"></div>
+        </div>
+        <div id="view-playlists" hidden><div class="pl-list" id="library-playlists"></div></div>
+      </section>
+    </div>
+
+    <div id="page-rules" class="page" hidden>
+      <div class="rules-wrap">
+        <div class="page-head">
+          <h1>Rules</h1>
+          <p>A rule briefly takes over a screen when something happens, then hands it back.</p>
+          <ol class="rule-steps" aria-label="How a rule works">
+            <li><span class="n">1</span><div><strong>When</strong><span>a time arrives, or something changes in Home Assistant</span></div></li>
+            <li><span class="n">2</span><div><strong>Show</strong><span>an item from your library on the screens you pick</span></div></li>
+            <li><span class="n">3</span><div><strong>Then</strong><span>go back to the playlist or photo after a while</span></div></li>
+          </ol>
+        </div>
+        <section id="rule-editor" class="card rule-editor" hidden>
+          <div class="section-head"><h2 id="rule-editor-title">New rule</h2><span class="grow"></span><button class="hbtn close-rule" type="button" aria-label="Close rule editor"><svg class="i"><use href="#i-x"/></svg></button></div>
+          <form id="rule-form" class="form-grid">
+            <input id="rule-id" type="hidden">
+            <label class="fld form-span"><span class="lbl">Rule name</span><input class="in" id="rule-name" maxlength="80" required placeholder="For example, morning agenda"></label>
+            <h3 class="set-sub form-span">1 · When</h3>
+            <label class="fld form-span"><span class="lbl">This happens</span><select class="in" id="rule-trigger-type"><option value="state">Something changes in Home Assistant</option><option value="time">A time of day arrives</option></select></label>
+            <div id="rule-trigger-fields" class="form-span trigger-fields"></div>
+            <h3 class="set-sub form-span">2 · Show</h3>
+            <label class="fld"><span class="lbl">Item</span><select class="in" id="rule-item" required></select></label>
+            <label class="fld"><span class="lbl">Show it for</span><select class="in" id="rule-duration"><option value="60">1 minute</option><option value="120">2 minutes</option><option value="600" selected>10 minutes</option><option value="1800">30 minutes</option><option value="until_change">Until it changes back</option></select></label>
+            <div class="group form-span"><span class="lbl">On these screens</span><div id="rule-targets" class="toggles"></div></div>
+            <h3 class="set-sub form-span">3 · Then</h3>
+            <p class="hint form-span">Afterwards each screen goes back to its playlist or photo by itself.</p>
+            <details class="form-span"><summary>Quiet hours</summary><p class="hint">The rule does not go off between these times, for example at night.</p><div class="quiet-hours"><label class="fld"><span class="lbl">From</span><input class="in" id="rule-quiet-start" type="time"></label><label class="fld"><span class="lbl">To</span><input class="in" id="rule-quiet-end" type="time"></label></div></details>
+            <div class="form-span form-actions"><span id="rule-save-status" class="muted" role="status"></span><span class="grow"></span><button class="btn text close-rule" type="button">Cancel</button><button class="btn pri" type="submit">Save rule</button></div>
+          </form>
+        </section>
+        <div id="rule-list" class="rule-list"></div>
+      </div>
+    </div>
+  </main>
+  <nav class="tabbar" aria-label="Sections">
+    <button data-page="dash" class="on"><svg class="i"><use href="#i-home"/></svg>Home</button>
+    <button data-page="home"><svg class="i"><use href="#i-show"/></svg>Screens</button>
+    <button class="tab-add" type="button" data-sheet="add" aria-label="Add"><svg class="i"><use href="#i-plus"/></svg></button>
+    <button data-page="library"><svg class="i"><use href="#i-grid"/></svg>Library</button>
+    <button data-page="rules"><svg class="i"><use href="#i-bolt"/></svg>Rules</button>
+  </nav>
+  <button class="btn pri fab" id="new-rule" type="button" hidden><svg class="i"><use href="#i-plus"/></svg>New rule</button>
+
+  <dialog id="editor" class="sheet-dialog" aria-labelledby="editor-title">
+    <form id="item-form" class="sheet">
+      <div class="sheet-head"><div class="grow"><p class="eyebrow" id="editor-kind">NEW ITEM</p><h2 id="editor-title">Create item</h2></div><button id="close-editor" class="hbtn" type="button" aria-label="Close editor"><svg class="i"><use href="#i-x"/></svg></button></div>
+      <div class="sheet-body">
+        <div id="draw-stage">
+          <button type="button" class="draw-exit" id="draw-exit" aria-label="Leave fullscreen" title="Leave fullscreen"><svg class="i"><use href="#i-x"/></svg></button>
+          <div class="frame"><div class="panel"><img id="item-preview" alt="PicPak panel preview"><canvas id="draw-canvas" class="draw-canvas" width="1200" height="900" hidden aria-label="Drawing canvas"></canvas><textarea id="draw-text" class="draw-text" rows="1" wrap="off" hidden aria-label="Text on the drawing" placeholder="Type…" spellcheck="false"></textarea></div></div>
+          <div id="draw-tools" class="draw-tools" hidden>
+            <div class="seg draw-tool-seg" role="radiogroup" aria-label="Tool">
+              <button type="button" data-tool="move" role="radio" title="Move and select" aria-label="Move and select"><svg class="i" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/></svg></button>
+              <button type="button" data-tool="pen" role="radio" title="Pen" aria-label="Pen"><svg class="i"><use href="#i-edit"/></svg></button>
+              <button type="button" data-tool="line" role="radio" title="Line" aria-label="Line"><svg class="i" viewBox="0 0 24 24"><path d="M5 19 19 5"/></svg></button>
+              <button type="button" data-tool="arrow" role="radio" title="Arrow" aria-label="Arrow"><svg class="i" viewBox="0 0 24 24"><path d="M5 19 19 5M10 5h9v9"/></svg></button>
+              <button type="button" data-tool="rect" role="radio" title="Rectangle" aria-label="Rectangle"><svg class="i" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="1"/></svg></button>
+              <button type="button" data-tool="ellipse" role="radio" title="Ellipse" aria-label="Ellipse"><svg class="i" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="8.5" ry="6.5"/></svg></button>
+              <button type="button" data-tool="text" role="radio" title="Text" aria-label="Text"><svg class="i"><use href="#i-type"/></svg></button>
+              <button type="button" data-tool="eraser" role="radio" title="Eraser" aria-label="Eraser"><svg class="i" viewBox="0 0 24 24"><path d="M8 20h12M5 15l9-9 5 5-8 9H8z"/></svg></button>
+            </div>
+            <div class="swatch-row" role="radiogroup" aria-label="Colour">
+              <button type="button" class="swatch" data-colour="#121412" style="--c:#121412" role="radio" aria-label="Black"></button>
+              <button type="button" class="swatch" data-colour="#e9e9e3" style="--c:#e9e9e3" role="radio" aria-label="White"></button>
+              <button type="button" class="swatch" data-colour="#caae3e" style="--c:#caae3e" role="radio" aria-label="Yellow"></button>
+              <button type="button" class="swatch" data-colour="#a43f37" style="--c:#a43f37" role="radio" aria-label="Red"></button>
+            </div>
+            <div class="seg pen-sizes" role="radiogroup" aria-label="Size">
+              <button type="button" data-size="3" role="radio" aria-label="Thin"><i style="--d:4px"></i></button>
+              <button type="button" data-size="6" role="radio" aria-label="Medium"><i style="--d:8px"></i></button>
+              <button type="button" data-size="14" role="radio" aria-label="Thick"><i style="--d:14px"></i></button>
+            </div>
+            <button type="button" class="btn" id="draw-filled" aria-pressed="false" hidden>Filled</button>
+            <button type="button" class="btn warn" id="draw-delete" hidden>Delete</button>
+            <div class="seg draw-fonts" id="draw-fonts" role="radiogroup" aria-label="Lettering" hidden>
+              <button type="button" data-font="sans" role="radio">Sans</button>
+              <button type="button" data-font="serif" role="radio" style="font-family:Georgia,serif">Serif</button>
+              <button type="button" data-font="mono" role="radio" style="font-family:ui-monospace,Menlo,monospace">Mono</button>
+            </div>
+            <button type="button" class="btn" id="draw-fill" title="Fill the whole background with the chosen colour">Background</button>
+            <span class="grow"></span>
+            <button type="button" class="btn icon" id="draw-undo" title="Undo" aria-label="Undo">↶</button>
+            <button type="button" class="btn icon" id="draw-full" title="Fullscreen" aria-label="Fullscreen" aria-pressed="false"><svg class="i"><use href="#i-expand"/></svg></button>
+            <button type="button" class="btn text" id="draw-clear">Clear</button>
+            <button type="button" class="btn pri" id="draw-save">Save</button>
+          </div>
+          <div class="preview-tools"><button type="button" id="show-original" class="btn icon view-btn" aria-pressed="false" title="Show original" aria-label="Show original" hidden><svg class="i"><use href="#i-panel"/></svg></button></div>
+          <div id="photo-adjust" class="adjust" hidden>
+            <label><span>Brightness</span><input type="range" id="photo-brightness" min="-80" max="80" value="0"></label>
+            <label><span>Contrast</span><input type="range" id="photo-contrast" min="-60" max="90" value="0"></label>
+          </div>
+        </div>
+        <input id="item-id" type="hidden">
+        <label class="fld"><span class="lbl">Name</span><input class="in" id="item-name" maxlength="80" required placeholder="Give this item a name"></label>
+        <label id="photo-field" class="group" hidden><span class="lbl">Photo</span><input id="item-photo" type="file" accept="image/*"><small class="hint">Images are fitted to the 4:3 panel and converted to PicPak colours.</small></label>
+        <div id="item-fields" class="item-fields"></div>
+        <section id="live-options" class="live-options" hidden>
+          <label class="check"><input id="live-refresh" type="checkbox" class="sw"> Refresh this item from Home Assistant</label>
+
+          <label class="fld"><span class="lbl">Refresh interval</span><select class="in" id="live-interval"><option value="15">Every 15 minutes</option><option value="30">Every 30 minutes</option><option value="60" selected>Every hour</option><option value="180">Every 3 hours</option><option value="1440">Daily</option></select></label>
+          <small class="hint" id="live-hint"></small><button type="button" class="btn text" id="editor-sources">Source settings</button>
+        </section>
+      </div>
+      <div class="sheet-foot"><span id="item-status" role="status" class="muted grow"></span><button class="btn text" type="button" id="cancel-editor">Cancel</button><button class="btn pri" type="submit">Save</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="playlist-dialog" class="sheet-dialog" aria-labelledby="playlist-title">
+    <form id="playlist-form" class="sheet">
+      <div class="sheet-head"><div class="grow"><p class="eyebrow">CONTENT ROTATION</p><h2 id="playlist-title">New playlist</h2></div><button class="hbtn close-playlist" type="button" aria-label="Close playlist editor"><svg class="i"><use href="#i-x"/></svg></button></div>
+      <div class="sheet-body">
+        <input id="playlist-id" type="hidden">
+        <label class="fld"><span class="lbl">Playlist name</span><input class="in" id="playlist-name" required maxlength="80" placeholder="Evening rotation"></label>
+        <label class="fld"><span class="lbl">Change item every</span><select class="in" id="playlist-interval"><option value="60">1 minute</option><option value="300">5 minutes</option><option value="900">15 minutes</option><option value="3600" selected>1 hour</option><option value="21600">6 hours</option><option value="86400">Daily</option></select></label>
+        <div class="group"><span class="lbl">Items in order</span><div id="playlist-items" class="choice-list"></div></div>
+        <details><summary>Quiet hours</summary><div class="quiet-hours"><label class="fld"><span class="lbl">From</span><input class="in" id="playlist-quiet-start" type="time"></label><label class="fld"><span class="lbl">To</span><input class="in" id="playlist-quiet-end" type="time"></label></div></details>
+      </div>
+      <div class="sheet-foot"><span id="playlist-status" class="muted grow" role="status"></span><button class="btn text close-playlist" type="button">Cancel</button><button class="btn" type="submit" id="browse-library">Save and browse library</button><button class="btn pri" type="submit">Save playlist</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="screen-dialog" class="flow-dialog" aria-labelledby="screen-title">
+    <form id="screen-form">
+      <header class="flow-head"><h2 id="screen-title">Add screen</h2><button type="button" class="hbtn close-screen" aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button></header>
+      <div class="flow-body">
+        <section data-flow="pick">
+          <p class="hint flow-lead" id="pick-lead"></p>
+          <div class="flow-group" id="nearby-group">
+            <div class="flow-group-head"><span>Discovered</span><span class="searching" id="nearby-searching"><span class="spin" aria-hidden="true"></span>Searching…</span></div>
+            <div id="nearby-results" class="flow-list" aria-live="polite"></div>
+          </div>
+          <div class="flow-group">
+            <div class="flow-group-head"><span>Without a frame</span></div>
+            <div class="flow-list"><div class="flow-row"><span class="fr-ic"><svg class="i"><use href="#i-show"/></svg></span><div class="fr-text"><strong>Simulated screen</strong><small>Try everything in the browser, no hardware needed.</small></div><button type="button" class="btn tint" id="add-simulated" aria-label="Add simulated screen">Add</button></div></div>
+          </div>
+        </section>
+        <section data-flow="connect" class="flow-progress" hidden>
+          <span class="spin big" aria-hidden="true"></span><h3 id="connect-title">Connecting…</h3>
+          <p class="hint" id="connect-msg">Reading the frame over Bluetooth. Keep it close to the proxy.</p>
+        </section>
+        <section data-flow="setup" class="flow-setup" hidden>
+          <div class="flow-found" id="setup-found"></div>
+          <div class="setup-names"><label class="fld"><span class="lbl">Name</span><input class="in" id="screen-name" required maxlength="60"></label>
+          <label class="fld" id="screen-area-field" hidden><span class="lbl">Area</span><select class="in" id="screen-area"><option value="">No area</option></select></label></div>
+          <div class="group"><span class="lbl">Case colour</span><div class="toggles" id="screen-colors"></div></div>
+          <div class="flow-firmware" id="setup-firmware" hidden></div>
+          <div class="setup-first"><label class="fld"><span class="lbl">Show first</span><select class="in" id="first-content"></select></label><img id="first-preview" alt="What this screen shows first"></div>
+        </section>
+      </div>
+      <footer class="flow-foot"><span id="screen-status" class="muted grow" role="status"></span><button class="btn text" type="button" id="screen-back" hidden>Back</button><button class="btn pri" id="screen-next" type="submit" hidden>Finish</button></footer>
+    </form>
+  </dialog>
+  <dialog id="manage-dialog" class="sheet-dialog" aria-labelledby="manage-title">
+    <form class="sheet" id="manage-form"><header class="sheet-head"><h2 id="manage-title" class="grow">Manage screen</h2><button type="button" class="hbtn" aria-label="Close" data-dismiss>×</button></header>
+    <div class="sheet-body"></div><footer class="sheet-foot"><span class="grow muted" role="status" id="manage-message"></span><button type="button" class="btn text" data-dismiss>Cancel</button><button class="btn pri">Save</button></footer></form>
+  </dialog>
+  <dialog id="remove-screen-dialog" class="small-dialog" aria-labelledby="remove-title"><div class="small-sheet"><h2 id="remove-title">Remove screen?</h2>
+    <label class="fld">What should the screen show afterwards?<select class="in" id="remove-choice"><option value="keep">Keep the last image</option><option value="clear">Clear the screen</option></select></label>
+    <p class="hint remove-hint"><b>Keep the last image:</b> removed now; the frame keeps showing what it shows. <b>Clear the screen:</b> the frame gets a blank image at its next check-in and is removed then. Until that you can keep it after all.</p>
+    <div class="form-actions"><button class="btn text" onclick="this.closest('dialog').close()">Cancel</button><button class="btn pri" id="confirm-remove">Remove screen</button></div></div></dialog>
+  <dialog id="settings-dialog" class="sheet-dialog" aria-labelledby="settings-heading">
+    <div class="sheet settings-sheet"><header class="sheet-head"><div class="grow"><p class="eyebrow">E-Ink Studio</p><h2 id="settings-heading">Settings</h2></div><button class="hbtn close-settings" aria-label="Close settings"><svg class="i"><use href="#i-x"/></svg></button></header>
+    <nav class="set-nav" aria-label="Settings sections">
+      <a href="#set-appearance">Appearance</a><a href="#set-defaults">New screens</a><a href="#set-ha">Home Assistant</a><a href="#set-sources">Sources</a><a href="#set-library">Library</a><a href="#set-about">About</a>
+    </nav>
+    <div class="sheet-body settings-body">
+      <section class="set-card" id="set-appearance">
+        <header><h3>Appearance</h3><p>How E-Ink Studio looks in this browser.</p></header>
+        <div class="seg theme-seg" role="radiogroup" aria-label="Theme">
+          <button type="button" role="radio" data-theme-choice="system">Follow system</button><button type="button" role="radio" data-theme-choice="light">Light</button><button type="button" role="radio" data-theme-choice="dark">Dark</button>
+        </div>
+      </section>
+      <section class="set-card" id="set-defaults">
+        <header><h3>Defaults for new screens</h3><p>Every screen you add starts with these. Change one screen in its Screen settings.</p></header>
+        <form id="default-form">
+          <h4 class="set-sub">Round button</h4><div id="default-button" class="set-list"></div>
+          <h4 class="set-sub">Behaviour</h4><div id="default-fields" class="set-grid"></div>
+          <div class="set-foot"><span id="defaults-status" class="hint grow" role="status"></span><button class="btn pri" type="submit" disabled>Save defaults</button></div>
+        </form>
+      </section>
+      <section class="set-card" id="set-ha">
+        <header><h3>Home Assistant</h3><p>The connection E-Ink Studio uses for sensors, calendars, lists and the E-Ink Studio integration.</p></header>
+        <div class="set-row"><span id="ha-chip" class="chip">Checking…</span><span id="integration-status" class="grow"></span></div>
+        <p id="restart-banner" class="banner" hidden>Restart Home Assistant to finish updating the E-Ink Studio integration.</p>
+        <div class="set-row"><span class="hint grow">Sensor, calendar and list choices are remembered for speed. Refresh after adding them in Home Assistant.</span><button class="btn" id="reload-entities" type="button">Refresh lists</button></div>
+      </section>
+      <section class="set-card" id="set-sources">
+        <header><h3>Sources</h3><p>Calendars and photo libraries outside Home Assistant.</p></header>
+        <div id="source-settings" class="source-list"></div>
+      </section>
+      <section class="set-card" id="set-library">
+        <header><h3>Library</h3><p id="examples-hint"></p></header>
+        <div class="set-row"><span class="grow"></span><button class="btn tint" id="add-examples" type="button">Add examples</button></div>
+      </section>
+      <section class="set-card" id="set-about">
+        <header><h3>About</h3><p id="about-version"></p></header>
+        <p id="settings-content" class="hint"></p>
+        <div class="set-row"><a class="btn text" href="https://github.com/bramboe/eink-studio/releases" target="_blank" rel="noopener">Changelog</a><a class="btn text" href="https://github.com/bramboe/eink-studio/tree/main/docs" target="_blank" rel="noopener">Documentation</a></div>
+      </section>
+    </div></div>
+  </dialog>
+
+  <dialog id="place-dialog" class="sheet-dialog" aria-labelledby="place-title">
+    <form id="place-form" class="sheet">
+      <div class="sheet-head"><img class="place-thumb" id="place-thumb" alt=""><div class="grow"><p class="eyebrow" id="place-item"></p><h2 id="place-title">Where and when</h2></div><button class="hbtn" type="button" data-place-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button></div>
+      <div class="sheet-body" id="place-body">
+        <div class="place-step">
+          <span class="lbl">When</span>
+          <div class="place-modes" id="place-modes" role="radiogroup" aria-label="When"></div>
+          <div id="place-extra" class="place-extra"></div>
+        </div>
+        <div class="place-step">
+          <div class="place-row"><span class="lbl grow">On these screens</span><button type="button" class="btn text" id="place-all">All screens</button></div>
+          <div class="place-screens" id="place-screens"></div>
+        </div>
+        <p class="place-summary" id="place-summary" role="status"></p>
+      </div>
+      <div class="sheet-body place-done" id="place-done" hidden></div>
+      <div class="sheet-foot"><span id="place-status" class="muted grow" role="status"></span><button class="btn text" type="button" data-place-close id="place-later">Keep in library</button><button class="btn pri" type="submit" id="place-go">Show it</button></div>
+    </form>
+  </dialog>
+  <dialog id="add-sheet" class="add-sheet" aria-labelledby="add-sheet-title">
+    <div class="add-sheet-body"><span class="grab" aria-hidden="true"></span><h2 id="add-sheet-title">Add</h2><div id="add-sheet-list"></div></div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="ui/app.js"></script>
+</body>
+</html>

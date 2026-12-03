@@ -1,0 +1,434 @@
+from __future__ import annotations
+
+import base64
+import io
+import json
+import shutil
+import uuid
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+from fastapi import Body, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse, Response
+from PIL import Image, ImageEnhance
+
+from eink_studio.config import Settings
+from eink_studio.ics import load_url as load_ics_url
+from eink_studio.render import HEIGHT, WIDTH, fit_image, render_flat, render_rgb
+from eink_studio.render.templates import TEMPLATE_SPECS, create_template, font_catalog
+from eink_studio.schedule import (
+    _write as _write_schedule,
+    delete_playlist,
+    list_playlists,
+    list_rules,
+)
+from eink_studio.devices import (
+    display_item,
+    get_device_state,
+    list_devices as get_devices,
+)
+
+from fastapi import APIRouter
+from eink_studio.designs_store import (
+    MAX_UPLOAD,
+    _design_path,
+    _read_design,
+    _parse_values,
+    _parse_source_refresh,
+    _store_design,
+    _save_drawing_canvas,
+)
+
+
+def build_router(settings: Settings):
+    router = APIRouter()
+
+    @router.post("/api/render/preview")
+    def render_preview(file: UploadFile | None = File(None)) -> Response:
+        """Convert an upload to the panel format and return a PNG preview."""
+        if file is None:
+            raise HTTPException(
+                400, "The photo did not arrive. Try again, or save the photo to your device first."
+            )
+        data = file.file.read(MAX_UPLOAD + 1)
+        if len(data) > MAX_UPLOAD:
+            raise HTTPException(413, "Image exceeds 20 MB")
+        try:
+            original = fit_image(Image.open(io.BytesIO(data)))
+            result = render_rgb(original.tobytes())
+        except Exception as err:  # noqa: BLE001 - onbekende of kapotte image
+            raise HTTPException(400, f"Could not read image: {err}") from err
+        return Response(content=result.preview_png(), media_type="image/png")
+
+    @router.get("/api/fonts")
+    def list_fonts() -> dict:
+        """Typefaces installed in the app image, and which family 'sans', 'serif' and 'mono' resolve to."""
+        return font_catalog()
+
+    @router.get("/api/templates")
+    def list_templates() -> list[dict]:
+        """Return the built-in layout catalog and its editable fields."""
+        return list(TEMPLATE_SPECS)
+
+    @router.post("/api/templates/{template_id}/preview")
+    def template_preview(
+        template_id: str,
+        values: str = Form("{}"),
+        file: UploadFile | None = File(None),
+    ) -> Response:
+        """Render a template preview in measured panel colors."""
+        source = None
+        if file:
+            data = file.file.read(MAX_UPLOAD + 1)
+            if len(data) > MAX_UPLOAD:
+                raise HTTPException(413, "Image exceeds 20 MB")
+            try:
+                source = fit_image(Image.open(io.BytesIO(data)))
+            except Exception as err:  # noqa: BLE001 - bad upload
+                raise HTTPException(400, f"Could not read image: {err}") from err
+        try:
+            template = create_template(template_id, _parse_values(values), source)
+            spec = next((item for item in TEMPLATE_SPECS if item["id"] == template_id), None)
+            result = (render_rgb if spec and spec.get("type") == "photo" else render_flat)(template.tobytes())
+        except ValueError as err:
+            raise HTTPException(422, str(err)) from err
+        return Response(content=result.preview_png(), media_type="image/png")
+
+    @router.post("/api/designs/template", status_code=201)
+    def save_template_design(
+        name: str = Form(...),
+        template_id: str = Form(...),
+        values: str = Form("{}"),
+        source_refresh: str = Form("{}"),
+        file: UploadFile | None = File(None),
+        layer: UploadFile | None = File(None),
+    ) -> dict:
+        """Render and persist a named built-in template design.
+
+        For a drawing, `file` is the finished picture and `layer` the pen strokes without the movable shapes."""
+        clean_name = " ".join(name.split()).strip()
+        if not clean_name or len(clean_name) > 80:
+            raise HTTPException(422, "Enter a name of up to 80 characters")
+        source = None
+        if file:
+            data = file.file.read(MAX_UPLOAD + 1)
+            if len(data) > MAX_UPLOAD:
+                raise HTTPException(413, "Image exceeds 20 MB")
+            try:
+                source = fit_image(Image.open(io.BytesIO(data)))
+            except Exception as err:  # noqa: BLE001 - bad upload
+                raise HTTPException(400, f"Could not read image: {err}") from err
+        template_values = _parse_values(values)
+        dynamic_sources = _parse_source_refresh(source_refresh, template_id)
+        if dynamic_sources:
+            if (
+                dynamic_sources.get("weather_entity") or dynamic_sources.get("calendar_entity")
+            ) and not settings.supervisor_token:
+                raise HTTPException(
+                    422, "Home Assistant entities for refresh are available only in HA app mode"
+                )
+            if dynamic_sources.get("ics") and not load_ics_url(settings.data_dir):
+                raise HTTPException(422, "Connect an ICS feed before enabling automatic refresh")
+        try:
+            image = create_template(template_id, template_values, source)
+            spec = next((item for item in TEMPLATE_SPECS if item["id"] == template_id), None)
+            design_type = spec.get("type", "photo") if spec else "photo"
+            result = (render_rgb if design_type == "photo" else render_flat)(image.tobytes())
+        except ValueError as err:
+            raise HTTPException(422, str(err)) from err
+        stored = _store_design(
+            settings,
+            clean_name,
+            result,
+            source_filename=file.filename if file else None,
+            template_id=template_id,
+            template_values=template_values,
+            source_refresh=dynamic_sources,
+            source_image=image,
+            original_image=source if design_type == "photo" else None,
+            design_type=design_type,
+        )
+        if template_id == "drawing" and file:
+            layer_data = layer.file.read(MAX_UPLOAD + 1) if layer else b""
+            _save_drawing_canvas(
+                _design_path(settings, stored["id"]),
+                layer_data if layer_data and len(layer_data) <= MAX_UPLOAD else data,
+            )
+        return stored
+
+    @router.post("/api/designs", status_code=201)
+    def save_design(name: str | None = Form(None), file: UploadFile | None = File(None)) -> dict:
+        """Render and save both the panel preview and the exact BWRY frame bytes."""
+        if file is None:
+            raise HTTPException(
+                400, "The photo did not arrive. Try again, or save the photo to your device first."
+            )
+        clean_name = " ".join((name or file.filename or "Photo").split()).strip()
+        if not clean_name or len(clean_name) > 80:
+            raise HTTPException(422, "Enter a name of up to 80 characters")
+        data = file.file.read(MAX_UPLOAD + 1)
+        if len(data) > MAX_UPLOAD:
+            raise HTTPException(413, "Image exceeds 20 MB")
+        try:
+            original = fit_image(Image.open(io.BytesIO(data)))
+            result = render_rgb(original.tobytes())
+        except Exception as err:  # noqa: BLE001 - onbekende of kapotte image
+            raise HTTPException(400, f"Could not read image: {err}") from err
+
+        return _store_design(
+            settings,
+            clean_name,
+            result,
+            source_filename=file.filename or "upload",
+            template_id="photo",
+            template_values={},
+            source_image=original,
+            original_image=original,
+            design_type="photo",
+        )
+
+    @router.post("/api/designs/import-folder", status_code=201)
+    def import_folder(files: list[UploadFile] = File(...)) -> dict:
+        """Import up to 50 browser-selected local photos as saved designs."""
+        if not files or len(files) > 50:
+            raise HTTPException(422, "Select between 1 and 50 images")
+        total = 0
+        imported: list[dict] = []
+        rejected: list[dict] = []
+        for file in files:
+            data = file.file.read(MAX_UPLOAD + 1)
+            total += len(data)
+            if len(data) > MAX_UPLOAD or total > 100 * 1024 * 1024:
+                raise HTTPException(413, "Folder import is limited to 100 MB total and 20 MB per image")
+            if not data:
+                rejected.append({"name": Path(file.filename or "image").name, "reason": "empty file"})
+                continue
+            try:
+                original = fit_image(Image.open(io.BytesIO(data)))
+                result = render_rgb(original.tobytes())
+            except Exception as err:  # noqa: BLE001 - skip unsupported or damaged files
+                rejected.append({"name": Path(file.filename or "image").name, "reason": str(err)[:160]})
+                continue
+            name = Path(file.filename or "Image").stem[:70] or "Image"
+            imported.append(
+                _store_design(
+                    settings,
+                    name,
+                    result,
+                    source_filename=file.filename or "upload",
+                    template_id="photo",
+                    template_values={},
+                    source_image=original,
+                    original_image=original,
+                    design_type="photo",
+                )
+            )
+        return {"imported": imported, "rejected": rejected}
+
+    @router.get("/api/designs/{design_id}")
+    def get_design(design_id: str) -> dict:
+        return _read_design(_design_path(settings, design_id))
+
+    @router.get("/api/designs/{design_id}/frame")
+    def download_frame(design_id: str) -> Response:
+        path = _design_path(settings, design_id)
+        metadata = _read_design(path)
+        return FileResponse(
+            path / "frame.bin", media_type="application/octet-stream", filename=f"{metadata['name']}.bin"
+        )
+
+    @router.get("/api/designs/{design_id}/preview")
+    def get_preview(design_id: str) -> Response:
+        path = _design_path(settings, design_id)
+        _read_design(path)
+        return FileResponse(path / "preview.png", media_type="image/png")
+
+    @router.get("/api/designs/{design_id}/source")
+    def get_source(design_id: str) -> Response:
+        """The item's full-colour source image (a drawing's own pixels), used to keep editing a drawing."""
+        path = _design_path(settings, design_id)
+        source = path / "drawing.png" if (path / "drawing.png").is_file() else path / "source.png"
+        if not source.is_file():
+            raise HTTPException(404, "This item has no source image")
+        return FileResponse(source, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+    @router.get("/api/designs/{design_id}/original")
+    def get_original(design_id: str) -> Response:
+        path = _design_path(settings, design_id)
+        metadata = _read_design(path)
+        original = path / "original.png"
+        if metadata.get("type") != "photo" or not original.is_file():
+            raise HTTPException(404, "This item has no original photo")
+        return FileResponse(original, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+    @router.get("/api/designs/{design_id}/preview-slice")
+    def preview_slice(design_id: str, index: int, count: int) -> Response:
+        path = _design_path(settings, design_id)
+        metadata = _read_design(path)
+        if count < 2 or count > 4 or index < 0 or index >= count:
+            raise HTTPException(422, "Choose a valid slice of 2 to 4 screens")
+        source_path = path / "source.png"
+        source = Image.open(source_path if source_path.is_file() else path / "preview.png").convert("RGB")
+        left, right = source.width * index // count, source.width * (index + 1) // count
+        sliced = source.crop((left, 0, right, source.height)).resize(
+            (WIDTH, HEIGHT), Image.Resampling.LANCZOS
+        )
+        renderer = render_rgb if metadata.get("type") == "photo" else render_flat
+        return Response(renderer(sliced.tobytes()).preview_png(), media_type="image/png")
+
+    @router.put("/api/designs/{design_id}")
+    def update_design(design_id: str, payload: dict = Body(...)) -> dict:
+        path = _design_path(settings, design_id)
+        metadata = _read_design(path)
+        name = payload.get("name", metadata.get("name"))
+        if not isinstance(name, str) or not name.strip() or len(name.strip()) > 80:
+            raise HTTPException(422, "Enter a name of up to 80 characters")
+        config = payload.get("config", metadata.get("config", metadata.get("template_values", {})))
+        if not isinstance(config, dict):
+            raise HTTPException(422, "Item configuration must be an object")
+        template_id = metadata.get("template")
+        raw_refresh = payload.get("source_refresh", metadata.get("source_refresh") or {"enabled": False})
+        try:
+            source_refresh = (
+                _parse_source_refresh(json.dumps(raw_refresh), template_id) if template_id else None
+            )
+        except (TypeError, ValueError) as err:
+            raise HTTPException(422, "Refresh settings must be valid JSON") from err
+        if (
+            source_refresh
+            and (
+                source_refresh.get("weather_entity")
+                or source_refresh.get("calendar_entity")
+                or source_refresh.get("sensor_entity")
+                or source_refresh.get("todo_entity")
+            )
+            and not settings.supervisor_token
+        ):
+            raise HTTPException(422, "Home Assistant entities for refresh are available only in HA app mode")
+        if source_refresh and source_refresh.get("ics") and not load_ics_url(settings.data_dir):
+            raise HTTPException(422, "Connect an ICS feed before enabling automatic refresh")
+        source_path = path / "source.png"
+        source = Image.open(source_path).convert("RGB") if source_path.is_file() else None
+        item_type = metadata.get("type", "photo")
+        image_data = payload.get("image")
+        if image_data is not None:
+            if template_id != "drawing" or not isinstance(image_data, str) or "," not in image_data:
+                raise HTTPException(422, "Only drawings accept a new image")
+            try:
+                raw = base64.b64decode(image_data.split(",", 1)[1], validate=True)
+                if len(raw) > MAX_UPLOAD:
+                    raise HTTPException(413, "Image exceeds 20 MB")
+                source = fit_image(Image.open(io.BytesIO(raw)))
+                layer_data = payload.get("layer")
+                layer_raw = (
+                    base64.b64decode(layer_data.split(",", 1)[1], validate=True)
+                    if isinstance(layer_data, str) and "," in layer_data
+                    else raw
+                )
+                if len(layer_raw) > MAX_UPLOAD:
+                    raise HTTPException(413, "Image exceeds 20 MB")
+                _save_drawing_canvas(path, layer_raw)
+            except HTTPException:
+                raise
+            except Exception as err:  # noqa: BLE001 - bad image data
+                raise HTTPException(400, f"Could not read the drawing: {err}") from err
+        if item_type == "photo":
+            original_path = path / "original.png"
+            if not original_path.is_file():
+                raise HTTPException(409, "This photo predates original-image storage and cannot be re-edited")
+            adjustment = payload.get("adjust", metadata.get("adjust", {}))
+            if not isinstance(adjustment, dict):
+                raise HTTPException(422, "Photo adjustments must be an object")
+            try:
+                brightness = float(adjustment.get("brightness", 0))
+                contrast = float(adjustment.get("contrast", 0))
+            except (TypeError, ValueError) as err:
+                raise HTTPException(422, "Brightness and contrast must be numbers") from err
+            if not -80 <= brightness <= 80 or not -60 <= contrast <= 90:
+                raise HTTPException(422, "Brightness or contrast is outside the supported range")
+            original = Image.open(original_path).convert("RGB")
+            adjusted = ImageEnhance.Brightness(original).enhance(max(0.1, 1 + brightness / 100))
+            adjusted = ImageEnhance.Contrast(adjusted).enhance(max(0.1, 1 + contrast / 100))
+            source = adjusted
+            result = render_rgb(adjusted.tobytes())
+            metadata["adjust"] = {"brightness": brightness, "contrast": contrast}
+            metadata["source_filename"] = metadata.get("source_filename")
+            adjusted.save(source_path, format="PNG", optimize=True)
+        else:
+            try:
+                rendered = create_template(template_id, config, source)
+                result = (
+                    render_rgb(rendered.tobytes())
+                    if item_type == "photo"
+                    else render_flat(rendered.tobytes())
+                )
+            except ValueError as err:
+                raise HTTPException(422, str(err)) from err
+            rendered.save(source_path, format="PNG", optimize=True)
+            metadata["template_values"] = config
+            metadata["config"] = config
+        metadata["name"] = name.strip()
+        metadata["source_refresh"] = source_refresh
+        metadata["updated_at"] = datetime.now(timezone.utc).isoformat()
+        (path / "frame.bin").write_bytes(result.frame)
+        (path / "preview.png").write_bytes(result.preview_png())
+        (path / "design.json").write_text(
+            json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        for device in get_devices(settings):
+            state = get_device_state(settings, device["id"])
+            current = state.get("current_item") or state.get("current_design") or {}
+            assignment = device.get("assignment") or {}
+            if current.get("id") == design_id and assignment.get("type") != "playlist":
+                display_item(settings, device["id"], metadata, assignment=assignment)
+        return metadata
+
+    @router.post("/api/designs/{design_id}/duplicate", status_code=201)
+    def duplicate_design(design_id: str):
+        source = _design_path(settings, design_id)
+        metadata = _read_design(source)
+        new_id = uuid.uuid4().hex
+        metadata.update(
+            id=new_id,
+            name=(metadata["name"][:73] + " (copy)"),
+            updated_at=datetime.now(timezone.utc).isoformat(),
+        )
+        with tempfile.TemporaryDirectory(dir=settings.data_dir) as temp:
+            clone = Path(temp) / new_id
+            shutil.copytree(source, clone)
+            (clone / "design.json").write_text(json.dumps(metadata), encoding="utf-8")
+            clone.rename(source.parent / new_id)
+        return metadata
+
+    @router.delete("/api/designs/{design_id}", status_code=204)
+    def delete_design(design_id: str) -> Response:
+        path = _design_path(settings, design_id)
+        _read_design(path)
+        rules = list_rules(settings)
+        if any(item.get("design_id") == design_id and not item.get("example") for item in rules):
+            raise HTTPException(409, "Remove the rule that uses this design first")
+        # An example rule never blocks deleting its item: it goes with it.
+        if any(item.get("design_id") == design_id for item in rules):
+            _write_schedule(
+                settings.data_dir / "rules.json",
+                [item for item in rules if item.get("design_id") != design_id],
+            )
+        # Deleting an item also takes it out of playlists; a playlist left empty is removed with it.
+        playlists = list_playlists(settings)
+        if any(design_id in item.get("design_ids", []) for item in playlists):
+            emptied = []
+            for item in playlists:
+                if design_id in item.get("design_ids", []):
+                    item["design_ids"] = [value for value in item["design_ids"] if value != design_id]
+                    if item["design_ids"]:
+                        item["position"] = int(item.get("position", 0)) % len(item["design_ids"])
+                    else:
+                        emptied.append(item["id"])
+            _write_schedule(settings.data_dir / "playlists.json", playlists)
+            for playlist_id in emptied:
+                delete_playlist(settings, playlist_id)
+        shutil.rmtree(path)
+        return Response(status_code=204)
+
+    return router

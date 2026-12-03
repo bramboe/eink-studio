@@ -1,8 +1,8 @@
 name: Publish app images
 
 # Builds the Home Assistant app image for each architecture and pushes it to
-# GHCR as ghcr.io/<owner>/<arch>-picpak-builder:<version>, matching the
-# `image:` key in picpak_builder/config.yaml. Runs on version tags (v*).
+# GHCR as ghcr.io/<owner>/<arch>-eink-studio:<version>, matching the
+# `image:` key in eink_studio/config.yaml. Runs on version tags (v*).
 
 on:
   push:
@@ -29,8 +29,8 @@ jobs:
       - name: Read version and base image
         id: meta
         run: |
-          version=$(sed -n 's/^version: *"\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' picpak_builder/config.yaml)
-          base=$(sed -n "s/^  ${{ matrix.arch }}: *//p" picpak_builder/build.yaml)
+          version=$(sed -n 's/^version: *"\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' eink_studio/config.yaml)
+          base=$(sed -n "s/^  ${{ matrix.arch }}: *//p" eink_studio/build.yaml)
           if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${GITHUB_REF_NAME#v}" != "$version" ]; then
             echo "Tag ${GITHUB_REF_NAME} does not match config.yaml version $version" >&2
             exit 1
@@ -38,7 +38,7 @@ jobs:
           owner=$(echo "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "base=$base" >> "$GITHUB_OUTPUT"
-          echo "image=ghcr.io/$owner/${{ matrix.arch }}-picpak-builder" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/$owner/${{ matrix.arch }}-eink-studio" >> "$GITHUB_OUTPUT"
 
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
@@ -50,7 +50,7 @@ jobs:
 
       - uses: docker/build-push-action@v6
         with:
-          context: picpak_builder
+          context: eink_studio
           platforms: ${{ matrix.platform }}
           build-args: BUILD_FROM=${{ steps.meta.outputs.base }}
           push: true

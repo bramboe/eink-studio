@@ -1,4 +1,4 @@
-# PicPak Builder — Project Status
+# E-Ink Studio — Project Status
 
 1 December 2026
 
@@ -10,11 +10,11 @@ The Add screen wizard can discover and identify C6 test boards through Home Assi
 - BWRY renderer for 400×300 / 30,000 bytes, photo and flat-colour layouts, and four software simulator screens.
 - Mobile-responsive Screens and Rules UI with item editing, photo adjustments, original-photo preview, split-photo preview, screen assignment, independent playlists, quiet hours, and temporary rules.
 - Home Assistant calendar, to-do, and sensor sources with scheduled refresh, plus ICS feeds, local photo folders, Immich import, and a battery-life estimate based on user-supplied measurements.
-- Home Assistant integration with per-screen status sensors, `picpak.show`, `picpak.notify`, optional screen targets, BLE diagnostics, notification echo, and V0.5.0 protocol test actions.
+- Home Assistant integration with per-screen status sensors, `eink_studio.show`, `eink_studio.notify`, optional screen targets, BLE diagnostics, notification echo, and V0.5.0 protocol test actions.
 - Validated on Home Assistant OS (30 Nov 2026): the app installs from GHCR, detects app mode, installs the integration, and exposes simulator sensors and services after one restart.
 - BLE transport validated through Home Assistant and an ESPHome Bluetooth proxy. Notification echo and a 30,000-byte V0.5.0 simulator upload/read-back/display/OTA-simulation/delete round trip succeeded.
 - ESP32-C6 GATT smoke test built and flashed; an iPhone running nRF Connect confirmed discovery, connection, read, and write on FF00/FF01.
-- [CI](https://github.com/bramboe/picpak-builder/actions) reports tests and container builds for each revision.
+- [CI](https://github.com/bramboe/eink-studio/actions) reports tests and container builds for each revision.
 - Public GitHub repository includes the project source and English documentation.
 
 ## Still to validate
