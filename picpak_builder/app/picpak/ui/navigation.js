@@ -5,14 +5,28 @@ import { renderPanel } from "./on-screen.js";
 import { renderGallery, renderTiles } from "./library.js";
 import { renderPlaylists } from "./playlists.js";
 import { renderRules } from "./rules.js";
+import { renderDash, syncViewToggles } from "./home.js";
 
-/* ---------- navigation ---------- */
+/* ---------- navigation ----------
+   Home is the dashboard; Screens and Library share the workspace (Library scrolls to the content);
+   Add content and Rules are their own pages. The sidebar (desktop) and tab bar (phone) both use data-page. */
+const PAGE_EL = { dash: "#page-dash", home: "#page-home", library: "#page-home", add: "#page-add", rules: "#page-rules" };
 function setPage(page) {
-  $$("nav button").forEach(b => { const on = b.dataset.page === page; b.classList.toggle("on", on); if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
-  $("#page-home").hidden = page !== "home"; $("#page-rules").hidden = page !== "rules"; $("#new-rule").hidden = page !== "rules" || !$("#rule-editor").hidden;
-  $(".search").style.visibility = page === "home" ? "" : "hidden";
+  if (!PAGE_EL[page]) page = "dash";
+  state.page = page;
+  $$("[data-page]").forEach(b => { const on = b.dataset.page === page; b.classList.toggle("on", on); if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
+  $$(".page").forEach(el => { el.hidden = true; }); $(PAGE_EL[page]).hidden = false;
+  $("#new-rule").hidden = page !== "rules" || !$("#rule-editor").hidden;
+  document.body.dataset.page = page;
+  if (page === "library") { setView("items"); requestAnimationFrame(() => $(".content-head").scrollIntoView({ block: "start" })); }
+  else if (page === "home") $(".col.right").scrollTop = 0;
+  if (page === "dash") renderDash();
 }
-$$("nav button").forEach(b => b.addEventListener("click", () => {state.ruleScreen=null; renderRules(); setPage(b.dataset.page); }));
+$$("[data-page]").forEach(b => b.addEventListener("click", () => { state.ruleScreen = null; renderRules(); setPage(b.dataset.page); }));
+document.addEventListener("click", e => {
+  const go = e.target.closest("[data-go],[data-page-link]");
+  if (go) setPage(go.dataset.go || go.dataset.pageLink);
+});
 function setView(view) {
   state.view = view;
   $$(".content-head .seg button").forEach(b => { const on = b.dataset.view === view; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); });
@@ -27,7 +41,7 @@ async function loadAll() {
       api("info"), api("devices"), api("designs"), api("playlists"), api("rules"), api("templates"), api("fonts").catch(() => ({ families: [], aliases: {} })),
     ]);
     $("#app-status").hidden = true;
-    renderTiles(); renderAll();
+    renderTiles(); renderAll(); setPage(state.page || "dash");
   } catch (error) { $("#app-status").textContent = `Could not connect · ${error.message}`; }
 }
 async function refresh(...keys) {
@@ -35,6 +49,10 @@ async function refresh(...keys) {
   keys.forEach((k, i) => { state[k] = values[i]; });
   renderAll();
 }
-function renderAll() { renderScreens(); renderPanel(); renderGallery(); renderPlaylists(); renderRules(); $("#pl-count").textContent = state.playlists.length ? `(${state.playlists.length})` : ""; }
+function renderAll() {
+  renderScreens(); renderPanel(); renderGallery(); renderPlaylists(); renderRules(); renderDash(); syncViewToggles();
+  $("#pl-count").textContent = state.playlists.length ? `(${state.playlists.length})` : "";
+  $("#nav-screens").textContent = state.devices.length || ""; $("#nav-library").textContent = state.designs.length || "";
+}
 
 export { setPage, renderAll, refresh, setView, loadAll };

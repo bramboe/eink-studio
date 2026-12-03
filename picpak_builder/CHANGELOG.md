@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.0.64
+
+A new home and an easier way to add content, built from the UI concept.
+
+- New layout: a sidebar on desktop (Home, Screens, Library, Rules, with counts, and an Add content button) and a top bar with a tab bar on phones. The + in the tab bar opens a short sheet: a photo, make something, or add a screen.
+- Home: a greeting, four tiles from your own data (screens up to date, lowest battery, next check-in, rules), your screens as small cards (click one to open it on the Screens page), and "Needs attention" with the action that fixes each row: Keep a screen that is being removed, open a screen with a low battery or out of reach, edit an item that could not refresh, restart Home Assistant after an integration update. "All good" when there is nothing.
+- Add content is its own page: drop a photo, "Ready from Home Assistant" (agenda, weekly menu, reminders, sensor; in the Home Assistant app) and "Or make something".
+- Where and when: after you save a new item or upload a photo you choose when it shows (from now on, for a while, in a playlist, or every day at a time as a rule) and on which screens, with a sentence that says what will happen. The done step says per screen when it changes (at its next check-in, or now for a simulated screen) and has Undo.
+- One switch for originals: an icon button on Home and in the library shows photos as the original instead of as the screen shows them, everywhere, also on the screen cards. In the editor the "Show original" checkbox is now the same icon button.
+- Restyle: black and white with hairline cards, so colour comes from the screens and your content. Dark mode follows.
+- Search moved into the library header.
+
 ## 0.0.63
 
 Completes the product owner's decisions in the screens and button handover (§12).

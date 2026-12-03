@@ -7,6 +7,7 @@ import { selectedOrder } from "./screens.js";
 import { openPlaylist } from "./playlists.js";
 import { openItemEditor } from "./editor.js";
 import { addExamples } from "./settings.js";
+import { openPlace, renderHaCards, HA_CARD_TYPES } from "./add-content.js";
 
 /* ---------- create ---------- */
 const HA_ONLY = new Set(["sensor"]);
@@ -14,8 +15,9 @@ const haMode = () => state.info?.mode === "ha_app";
 const availableTypes = () => TILE_TYPES.filter(t => state.templates.some(s => s.id === t) && (haMode() || !HA_ONLY.has(t)));
 function renderTiles() {
   const box = $("#create-tiles"); box.replaceChildren();
-  const types = availableTypes();
-  types.forEach(t => {
+  const all = availableTypes(), ha = haMode() ? all.filter(t => HA_CARD_TYPES.includes(t)) : [];
+  renderHaCards(ha);
+  all.filter(t => !ha.includes(t)).forEach(t => {
     const info = typeInfo(t), b = document.createElement("button"); b.type = "button"; b.className = "tile";
     b.innerHTML = `<span class="ic">${icon(info.icon)}</span>${esc(info.label)}<small>${esc((!haMode() && info.subLocal) || info.sub || "")}</small>`; b.onclick = () => openItemEditor(null, t); box.append(b);
   });
@@ -30,8 +32,8 @@ async function uploadPhoto(file) {
   try {
     toast("Adding photo…");
     const body = new FormData(); body.append("name", file.name.replace(/\.[^.]+$/, "").slice(0, 80) || "Photo"); body.append("file", await photoFile(file));
-    await api("designs", { method: "POST", body }); state.designs = await api("designs");
-    renderAll(); toast("Photo added to your library.");
+    const saved = await api("designs", { method: "POST", body }); state.designs = await api("designs");
+    renderAll(); toast("Photo added to your library."); openPlace(state.designs.find(d => d.id === saved?.id) || saved);
   } catch (error) { toast(error.message); }
 }
 
@@ -60,7 +62,7 @@ function renderGallery() {
   }
   if (!shown.length) { g.innerHTML = `<div class="card empty-card">Nothing found${q ? ` for “${esc(q)}”` : " for this filter"}.</div>`; return; }
   shown.forEach(it => {
-    const info = typeInfo(typeOf(it)), photo = isPhoto(it), orig = photo && state.showOriginal.has(it.id);
+    const info = typeInfo(typeOf(it)), photo = isPhoto(it), orig = photo && (state.showOriginals ? !state.showOriginal.has(it.id) : state.showOriginal.has(it.id));
     const inLists = state.playlists.filter(pl => pl.design_ids.includes(it.id));
     const fixed = state.devices.filter(d => d.assignment?.type === "item" && d.assignment.item_id === it.id && !d.assignment.rule_id).length;
     const usedRules = state.rules.filter(r => r.design_id === it.id).length;
@@ -82,7 +84,7 @@ function renderGallery() {
     }
     more.onclick=()=>showMenu(more,[
       {label:"Edit",run:()=>openItemEditor(it)},{label:"Add to playlist…",run:memberships},
-      ...(photo?[{label:orig?"Show panel version":"Show original",run:()=>{if(orig)state.showOriginal.delete(it.id);else state.showOriginal.add(it.id);renderGallery();}}]:[]),
+      ...(photo?[{label:orig?"Show panel version":"Show original",run:()=>{if(state.showOriginal.has(it.id))state.showOriginal.delete(it.id);else state.showOriginal.add(it.id);renderGallery();}}]:[]),
       ...(photo && targets.length>=2 && targets.length<=4?[{label:"Split across screens",run:()=>assign({type:"item",item_id:it.id,slice:{count:targets.length}},targets).catch(e=>toast(e.message))}]:[]),
       {label:"Duplicate",run:async()=>{try{await api("designs/"+enc(it.id)+"/duplicate",{method:"POST"});await refresh("designs");}catch(e){toast(e.message);}}},
       {label:"Delete",run:()=>deleteItem(it)}]);

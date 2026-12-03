@@ -10,5 +10,7 @@ import "./drawing.js";
 import "./rules.js";
 import "./screen-settings.js";
 import "./add-screen.js";
+import "./home.js";
+import "./add-content.js";
 import { start } from "./settings.js";
 start();

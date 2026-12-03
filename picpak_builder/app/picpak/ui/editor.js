@@ -4,6 +4,7 @@ import { openMenu, closeMenu, trackMenu } from "./menu.js";
 import { refresh, renderAll } from "./navigation.js";
 import { haMode, HA_ONLY } from "./library.js";
 import { setupDrawing, setDrawFull, exportDrawing } from "./drawing.js";
+import { openPlace } from "./add-content.js";
 
 /* ---------- item editor ----------
    UX principle: never start with an empty canvas. A new item opens with real data where we
@@ -238,7 +239,7 @@ async function openItemEditor(item = null, type = "photo") {
   setField($("#item-name"), item?.name || autoName());
   const photo = spec.id === "photo";
   $("#photo-field").hidden = !spec.needs_image || !!item || spec.id === "drawing"; setField($("#item-photo"), "");
-  $("#photo-adjust").hidden = !item || !photo; $("#original-toggle").hidden = !item || !photo; $("#show-original").checked = false;
+  $("#photo-adjust").hidden = !item || !photo; setOriginal(false); $("#show-original").hidden = !item || !photo;
   $("#live-refresh").checked = !!sr.enabled; setField($("#live-interval"), String(sr.interval_minutes || 60));
   syncEditorFields();
   setupDrawing(spec.id === "drawing" ? (item || "new") : null);
@@ -300,12 +301,20 @@ $("#item-fields").addEventListener("change", e => {
   const key = e.target.value === "Home Assistant todo" ? "todo_entity_id" : e.target.value === "Home Assistant calendar" ? "calendar_entity_id" : null;
   if (key) $(`#item-fields [data-entity-key="${key}"]`)?.click(); else previewTemplate();
 });
-$("#show-original").addEventListener("change", () => { if (state.edit) $("#item-preview").src = `api/designs/${enc(state.edit.id)}/${$("#show-original").checked ? "original" : "preview"}?t=${Date.now()}`; });
+/* The eye-style icon button switches between the panel version and the original photo. */
+function setOriginal(on) {
+  const b = $("#show-original"), label = on ? "Show as on the screen" : "Show original";
+  b.setAttribute("aria-pressed", String(on)); b.title = label; b.setAttribute("aria-label", label);
+}
+$("#show-original").addEventListener("click", () => {
+  const on = $("#show-original").getAttribute("aria-pressed") !== "true"; setOriginal(on);
+  if (state.edit) $("#item-preview").src = `api/designs/${enc(state.edit.id)}/${on ? "original" : "preview"}?t=${Date.now()}`;
+});
 let adjustTimer = null;
 ["#photo-brightness", "#photo-contrast"].forEach(s => $(s).addEventListener("input", () => {
   if (!state.edit) return; clearTimeout(adjustTimer);
   adjustTimer = setTimeout(() => api(`designs/${state.edit.id}`, json("PUT", { adjust: { brightness: Number($("#photo-brightness").value), contrast: Number($("#photo-contrast").value) } }))
-    .then(() => { $("#show-original").checked = false; $("#item-preview").src = `api/designs/${enc(state.edit.id)}/preview?t=${Date.now()}`; }).catch(error => toast(error.message)), 200);
+    .then(() => { setOriginal(false); $("#item-preview").src = `api/designs/${enc(state.edit.id)}/preview?t=${Date.now()}`; }).catch(error => toast(error.message)), 200);
 }));
 function liveRefreshConfig() {
   const entity = activeEntity();
@@ -336,8 +345,10 @@ $("#item-form").addEventListener("submit", async e => {
       const f = await chosenPhoto(); if (f) body.append("file", f);
       saved = await api("designs/template", { method: "POST", body });
     }
+    const isNew = !state.edit;
     closeEditor(); await refresh("designs", "devices");
-    toast(state.edit ? "Item saved." : "Item added to your library.");
+    toast(isNew ? "Item added to your library." : "Item saved.");
+    if (isNew) openPlace(state.designs.find(d => d.id === saved?.id) || saved);
   } catch (error) { $("#item-status").textContent = error.message; }
 });
 
