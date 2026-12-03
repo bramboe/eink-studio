@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.6
+
+- Settings › Appearance now lets you choose the sidebar view: Full or Icons only. It stays in sync with the menu button in the sidebar.
+
 ## 0.1.5
 
 - The space between Add content and the section icons in the collapsed sidebar now matches the expanded sidebar.
