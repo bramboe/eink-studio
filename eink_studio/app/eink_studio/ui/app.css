@@ -839,3 +839,8 @@ body[data-page=library] #page-home .col.right{padding-left:0}
 /* Screens is only your screens and what they show; content comes from the Change content picker. */
 body[data-page=home] #page-home .content-head,body[data-page=home] #view-items,body[data-page=home] #view-playlists{display:none}
 #page-home.drop-over{outline:2px dashed var(--primary);outline-offset:-8px;border-radius:14px}
+/* Picker: "something new" cards, same size as the content cards. */
+.choice-new{border-style:dashed;background:none}
+.choice-new .new-art{display:grid;place-items:center;aspect-ratio:4/3;background:var(--fill);color:var(--mute)}
+.choice-new .new-art svg{width:28px;height:28px}
+.choice-new:hover .new-art{color:var(--fg)}

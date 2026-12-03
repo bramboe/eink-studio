@@ -36,7 +36,9 @@ function screenToggles(container, checkedIds, name, type = "checkbox") {
     label.innerHTML = `<input type="${type}" name="${name}" value="${esc(d.id)}"${checkedIds.includes(d.id) ? " checked" : ""}><i></i>${esc(d.name)}`; container.append(label);
   });
 }
+let afterSave = null;
 function openPlaylist(pl = null, preset = {}) {
+  afterSave = preset.onSaved || null;
   setField($("#playlist-id"), pl?.id || ""); setField($("#playlist-name"), pl?.name || `Playlist ${state.playlists.length + 1}`); setField($("#playlist-interval"), String(pl?.interval_seconds || 3600));
   if (![...$("#playlist-interval").options].some(o => o.selected)) setField($("#playlist-interval"), "3600");
   setField($("#playlist-quiet-start"), pl?.quiet_start || ""); setField($("#playlist-quiet-end"), pl?.quiet_end || ""); $("#playlist-title").textContent = pl ? "Edit playlist" : "New playlist";
@@ -58,7 +60,7 @@ $$(".close-playlist").forEach(el => el.addEventListener("click", () => $("#playl
 $("#playlist-form").addEventListener("submit", async e => {
   e.preventDefault(); const id = $("#playlist-id").value, existing = id ? playlistById(id) : null;
   const body = { name: $("#playlist-name").value.trim(), interval_seconds: Number($("#playlist-interval").value), design_ids: $$("#playlist-items input:checked").map(i => i.value), target_device_ids: existing?.target_device_ids || [], quiet_start: $("#playlist-quiet-start").value || null, quiet_end: $("#playlist-quiet-end").value || null, enabled: existing ? existing.enabled : true };
-  try { const saved=await api(`playlists${id ? `/${id}` : ""}`, json(id ? "PUT" : "POST", body)); await refresh("playlists", "devices"); $("#playlist-dialog").close(); if(e.submitter?.id==="browse-library"){state.libraryPlaylist=saved.id;setView("items");renderAll();}else setView("playlists"); toast("Playlist saved."); }
+  try { const saved=await api(`playlists${id ? `/${id}` : ""}`, json(id ? "PUT" : "POST", body)); await refresh("playlists", "devices"); $("#playlist-dialog").close(); if(afterSave){const run=afterSave;afterSave=null;await run(saved);}else if(e.submitter?.id==="browse-library"){state.libraryPlaylist=saved.id;setView("items");renderAll();}else setView("playlists"); toast("Playlist saved."); }
   catch (error) { $("#playlist-status").textContent = error.message; }
 });
 

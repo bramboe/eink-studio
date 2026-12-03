@@ -4,6 +4,7 @@ import { renderAll, refresh, setPage } from "./navigation.js";
 import { renderRules } from "./rules.js";
 import { renderScreens, screenView, startDemo, stopDemo } from "./screens.js";
 import { openManage, pressScreen } from "./screen-settings.js";
+import { openPlaylist } from "./playlists.js";
 
 /* "On this screen": what the selected screen shows, and the ways to change it.
    Actions are grouped by kind so they do not all look alike:
@@ -91,6 +92,18 @@ function picker(devices, mode = "content") {
     for (const b of tabs.children) { const on = b.dataset.kind === type; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); }
     const rows = type === "playlist" ? state.playlists.filter(r => r.design_ids.length)
       : state.designs.filter(r => mode !== "split" || isPhoto(r));
+    // Something new instead: make it, upload it, or start a playlist; afterwards you are back on Screens.
+    const create = (iconId, label, sub, run) => {
+      const card = el("button", "choice-card choice-new"); card.type = "button";
+      card.innerHTML = `<span class="new-art">${icon(iconId)}</span><span class="name">${esc(label)}</span><span class="meta">${esc(sub)}</span>`;
+      card.onclick = () => { dlg.close(); run(); };
+      grid.append(card);
+    };
+    if (type === "playlist") create("plus", "New playlist", "Pick items, then it plays here", () => openPlaylist(null, { onSaved: pl => assign({ type: "playlist", playlist_id: pl.id }, devices).catch(e => toast(e.message)) }));
+    else {
+      if (mode !== "split") create("plus", "New item", "Text, drawing, agenda…", () => { state.returnTo = "home"; setPage("add"); });
+      create("upload", "Upload photo", "From this device", () => { state.returnTo = "home"; $("#quick-upload").click(); });
+    }
     for (const row of rows) {
       const thumbId = type === "playlist" ? row.design_ids[0] : row.id;
       const card = el("button", "choice-card"); card.type = "button"; card.setAttribute("role", "option"); card.setAttribute("aria-selected", "false");
@@ -104,7 +117,7 @@ function picker(devices, mode = "content") {
       card.ondblclick = () => use.click();
       grid.append(card);
     }
-    if (!rows.length) grid.append(el("p", "hint", type === "playlist" ? "No playlists yet. Make one in Content › Playlists." : "No matching content."));
+    if (!rows.length && type === "playlist") grid.append(el("p", "hint", "No playlists yet."));
   }
   if (mode === "content") {
     for (const [type, label] of [["item", "Items"], ["playlist", "Playlists"]]) {

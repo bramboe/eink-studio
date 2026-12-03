@@ -13,6 +13,7 @@ import { renderDash, syncViewToggles } from "./home.js";
 const PAGE_EL = { dash: "#page-dash", home: "#page-home", library: "#page-home", add: "#page-add", rules: "#page-rules" };
 function setPage(page) {
   if (!PAGE_EL[page]) page = "dash";
+  if (page !== "add") state.returnTo = null;
   state.page = page;
   $$("[data-page]").forEach(b => { const on = b.dataset.page === page; b.classList.toggle("on", on); if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
   $$(".page").forEach(el => { el.hidden = true; }); $(PAGE_EL[page]).hidden = false;

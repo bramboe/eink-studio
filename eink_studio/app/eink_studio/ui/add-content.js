@@ -138,6 +138,7 @@ function showDone(done, list) {
   $("#place-go").textContent = "Done"; $("#place-go").disabled = false;
 }
 $$("[data-place-close]").forEach(b => b.addEventListener("click", () => dlg.close()));
+dlg.addEventListener("close", () => { const back = state.returnTo; state.returnTo = null; if (back) setPage(back); });
 
 /* ---------- Add content page ---------- */
 const HA_CARDS = { agenda: "Your calendar, today and next", reminders: "A to-do or shopping list", weekly_menu: "What you eat this week", sensor: "Any value, like the outside temperature" };
