@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1
+
+- The button that switches between originals and the screen version now sits at the far right of the library header and of "Your screens" on Home, with a thin outline, so it is easier to find.
+
 ## 0.1.0
 
 PicPak Builder is now **E-Ink Studio**, with new technical names.

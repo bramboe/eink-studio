@@ -805,3 +805,6 @@ nav.side-nav{display:flex;flex-direction:column;gap:2px;align-self:auto;overflow
   .stat-v{font-size:22px}
   .att-row{padding:12px 14px;gap:12px}
 }
+.content-head .view-toggle{margin-left:auto}
+.view-toggle{box-shadow:inset 0 0 0 1px var(--line)}
+.view-toggle[aria-pressed="true"]{box-shadow:none}
