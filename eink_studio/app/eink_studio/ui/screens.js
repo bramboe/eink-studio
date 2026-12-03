@@ -85,7 +85,7 @@ function renderScreens() {
       stopDemo(false);
       const multi = e.metaKey || e.ctrlKey || e.shiftKey || el.dataset.touch === "true";
       if (multi) { if (selected) state.sel.delete(device.id); else state.sel.add(device.id); }
-      else if (selected && state.sel.size === 1) state.sel.clear();
+      else if (selected && state.sel.size === 1) return; // Screens always keeps one screen selected
       else { state.sel.clear(); state.sel.add(device.id); }
       if (!state.sel.size) state.preview = null;
       renderAll();
