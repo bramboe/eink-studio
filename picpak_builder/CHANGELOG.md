@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.66
+
+Prepares the move to E-Ink Studio, the app's new name.
+
+- On every start the app copies its data (library, screens, playlists, rules, settings) to `.eink_studio_move` in the Home Assistant config folder. E-Ink Studio is a new Home Assistant app and takes this copy over on its first start.
+
 ## 0.0.65
 
 Fixes for phones and for the restart notice.
