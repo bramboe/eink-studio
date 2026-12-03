@@ -97,7 +97,7 @@ def test_desktop_screen(page, app_url):
     page.locator("#manage-dialog [data-dismiss]").first.click()
     panel.get_by_role("button", name="Change content").click()
     picker = page.get_by_role("dialog").filter(has=page.get_by_role("heading", name="Change content"))
-    picker.locator(".choice-card").first.click()
+    picker.locator(".choice-card:not(.choice-new)").first.click()
     picker.get_by_role("button", name="Use", exact=True).click()
     page.locator("#toast").get_by_role("button", name="Undo").click()
     expect(page.locator("#toast")).to_have_text("Change undone.")
