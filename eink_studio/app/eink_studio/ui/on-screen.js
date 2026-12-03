@@ -163,7 +163,7 @@ export function renderPanel() {
     demo.title = "Plays the playlist quickly on the card here. Nothing is sent to the screen.";
   }
   if (single) iconButton(tools, "Screen settings", "gear", () => openManage(d));
-  iconButton(tools, "Close", "x", () => { state.sel.clear(); state.preview = null; stopDemo(false); renderAll(); });
+  if (!(single && state.page === "home")) iconButton(tools, "Close", "x", () => { state.sel.clear(); state.preview = null; stopDemo(false); renderAll(); });
   panel.append(head);
 
   // Facts: what is on it.

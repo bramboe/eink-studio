@@ -50,7 +50,6 @@ def test_phone_editor(page, app_url):
     panel_box = panel.bounding_box()
     assert screen_box["y"] + screen_box["height"] <= panel_box["y"]
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-    panel.get_by_role("button", name="Close", exact=True).click()
     page.locator(".tabbar .tab-add").click()
     page.locator("#add-sheet").get_by_role("button", name="Make something").click()
     tiles = page.locator("#create-tiles")

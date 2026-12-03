@@ -19,7 +19,7 @@ function setPage(page) {
   $("#new-rule").hidden = page !== "rules" || !$("#rule-editor").hidden;
   document.body.dataset.page = page;
   if (page === "library") { setView("items"); requestAnimationFrame(() => $(".content-head").scrollIntoView({ block: "start" })); }
-  else if (page === "home") $(".col.right").scrollTop = 0;
+  else if (page === "home") { $(".col.right").scrollTop = 0; defaultSelection(); renderScreens(); renderPanel(); }
   if (page === "dash") renderDash();
   if (page === "home" || page === "library") renderGallery();
 }
@@ -61,7 +61,12 @@ async function refresh(...keys) {
   keys.forEach((k, i) => { state[k] = values[i]; });
   renderAll();
 }
+/* Screens always has a screen selected: the first one, unless you picked another. */
+function defaultSelection() {
+  if (state.page === "home" && state.devices.length && !state.sel.size) state.sel = new Set([state.devices[0].id]);
+}
 function renderAll() {
+  defaultSelection();
   renderScreens(); renderPanel(); renderGallery(); renderPlaylists(); renderRules(); renderDash(); syncViewToggles();
   $("#pl-count").textContent = state.playlists.length ? `(${state.playlists.length})` : "";
   $("#nav-screens").textContent = state.devices.length || ""; $("#nav-library").textContent = state.designs.length || "";

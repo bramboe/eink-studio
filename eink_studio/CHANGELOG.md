@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.9
+
+- Screens always has a screen selected: the first one, unless you pick another. No more empty panel.
+- Library has a New item button next to Upload, to make text, a drawing, an agenda and more.
+
 ## 0.1.8
 
 - Screens and Library are now separate. Screens shows your screens and what is on them; Change content opens the picker. Library is where you manage items and playlists.
