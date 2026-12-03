@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.5
+
+- The space between Add content and the section icons in the collapsed sidebar now matches the expanded sidebar.
+
 ## 0.1.4
 
 - The collapse button now works like the Home Assistant sidebar: a menu icon in front of the logo. When collapsed, only the menu icon and the section icons are shown.
