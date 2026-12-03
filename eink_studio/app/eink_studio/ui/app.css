@@ -810,22 +810,21 @@ nav.side-nav{display:flex;flex-direction:column;gap:2px;align-self:auto;overflow
 .view-toggle[aria-pressed="true"]{box-shadow:none}
 
 /* Collapsible sidebar (desktop): icons only, labels kept for screen readers and as tooltips. */
-.side-top{display:flex;align-items:center;gap:6px}
+.side-top{display:flex;align-items:center;gap:4px;margin-left:-6px}
 .side-top .brand{flex:1;min-width:0}
 .side{transition:flex-basis .18s ease,padding .18s ease}
 @media (min-width:881px){
 body.side-collapsed .side{flex-basis:68px;padding-inline:10px;align-items:center}
-body.side-collapsed .side-top{flex-direction:column;gap:10px;margin-bottom:14px}
-body.side-collapsed .side-top .brand{padding:0}
+body.side-collapsed .side-top{margin:0 0 14px}
+body.side-collapsed .side-top .brand{display:none}
 body.side-collapsed .side-text{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 body.side-collapsed .add-btn{width:44px;padding:0;margin-bottom:10px}
 body.side-collapsed nav.side-nav{align-self:stretch}
 body.side-collapsed .side-nav button,body.side-collapsed .side-link{justify-content:center;padding:0}
 body.side-collapsed .side-foot{align-self:stretch}
 body.side-collapsed .app-status,body.side-collapsed .side-source{display:none}
-body.side-collapsed .side-collapse svg{transform:scaleX(-1)}
 body.side-collapsed .side-nav button{position:relative}
 body.side-collapsed .side-nav .n{position:absolute;top:2px;left:calc(50% + 4px);min-width:17px;height:17px;padding:0 4px;border-radius:999px;background:var(--primary);color:var(--on-primary);font-size:10.5px;font-weight:600;line-height:17px;text-align:center;box-shadow:0 0 0 2px var(--side)}
 body.side-collapsed .side-nav .n:empty{display:none}
 }
-@media (max-width:880px){.side-collapse{display:none}.side-top{flex-direction:row}}
+@media (max-width:880px){.side-collapse{display:none}.side-top{margin-left:0}}

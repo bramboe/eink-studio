@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.4
+
+- The collapse button now works like the Home Assistant sidebar: a menu icon in front of the logo. When collapsed, only the menu icon and the section icons are shown.
+
 ## 0.1.3
 
 - When the sidebar is collapsed, the counts for Screens, Library and Rules show as small round badges on the icons.
