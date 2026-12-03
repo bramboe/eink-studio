@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.8
+
+- Screens and Library are now separate. Screens shows your screens and what is on them; Change content opens the picker. Library is where you manage items and playlists.
+- In Library, the ⋯ menu on an item has Show on…, to put it on one screen or all of them.
+- Library has an Upload button, and you can drop a photo anywhere on the Library page.
+
 ## 0.1.7
 
 - Library is now its own page: your library at full width, without the screens column. Showing something on a screen still happens from Screens.

@@ -26,6 +26,12 @@ const drop = $("#drop");
 ["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
 ["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
 drop.addEventListener("drop", e => { const f = e.dataTransfer?.files?.[0]; if (f) uploadPhoto(f); });
+/* Upload buttons on Home and Library, and dropping a photo anywhere on the Library page. */
+$$("[data-upload]").forEach(b => b.addEventListener("click", () => $("#quick-upload").click()));
+const libDrop = $("#page-home"), hasFiles = e => state.page === "library" && e.dataTransfer?.types.includes("Files");
+["dragenter", "dragover"].forEach(ev => libDrop.addEventListener(ev, e => { if (hasFiles(e)) { e.preventDefault(); libDrop.classList.add("drop-over"); } }));
+["dragleave", "drop"].forEach(ev => libDrop.addEventListener(ev, e => { if (ev === "dragleave" && libDrop.contains(e.relatedTarget)) return; libDrop.classList.remove("drop-over"); }));
+libDrop.addEventListener("drop", e => { if (!hasFiles(e)) return; e.preventDefault(); const f = e.dataTransfer.files[0]; if (f?.type.startsWith("image/")) uploadPhoto(f); });
 $("#quick-upload").addEventListener("change", e => { const f = e.target.files[0]; if (f) uploadPhoto(f); setField(e.target, ""); });
 async function uploadPhoto(file) {
   if (!file.type.startsWith("image/")) return toast("Choose an image file.");
@@ -77,13 +83,20 @@ function renderGallery() {
     $(".primary-action",c).disabled=!!editing?.design_ids.includes(it.id);
     $(".primary-action",c).onclick=()=>editing?savePlaylistMembership(it,new Map([[editing.id,true]])):targets.length?assign({type:"item",item_id:it.id},targets).catch(e=>toast(e.message)):openItemEditor(it);
     const more=$(".more",c);
+    function showOn(item){
+      const show=devices=>assign({type:"item",item_id:item.id},devices).catch(e=>toast(e.message));
+      showMenu(more,[...state.devices.map(d=>({label:d.name,run:()=>show([d])})),
+        ...(state.devices.length>1?["-",{label:"All screens",run:()=>show(state.devices)}]:[])],{title:"Show on"});
+    }
     function memberships(){
       const changes=new Map();
       showMenu(more,[...state.playlists.map(pl=>({label:pl.name,check:pl.design_ids.includes(it.id),run:on=>changes.set(pl.id,on)})),
         {label:"New playlist with this item",run:()=>openPlaylist(null,{items:[it.id]})}],{title:"Add to playlist",onClose:()=>{if(changes.size)savePlaylistMembership(it,changes);}});
     }
     more.onclick=()=>showMenu(more,[
-      {label:"Edit",run:()=>openItemEditor(it)},{label:"Add to playlist…",run:memberships},
+      {label:"Edit",run:()=>openItemEditor(it)},
+      ...(state.devices.length?[{label:"Show on…",run:()=>showOn(it)}]:[]),
+      {label:"Add to playlist…",run:memberships},
       ...(photo?[{label:orig?"Show panel version":"Show original",run:()=>{if(state.showOriginal.has(it.id))state.showOriginal.delete(it.id);else state.showOriginal.add(it.id);renderGallery();}}]:[]),
       ...(photo && targets.length>=2 && targets.length<=4?[{label:"Split across screens",run:()=>assign({type:"item",item_id:it.id,slice:{count:targets.length}},targets).catch(e=>toast(e.message))}]:[]),
       {label:"Duplicate",run:async()=>{try{await api("designs/"+enc(it.id)+"/duplicate",{method:"POST"});await refresh("designs");}catch(e){toast(e.message);}}},
