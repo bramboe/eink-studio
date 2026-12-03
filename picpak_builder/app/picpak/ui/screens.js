@@ -1,4 +1,4 @@
-import { state, enc, icon, esc, $, HOUSINGS, touchFirst, plural } from "./state.js";
+import { state, enc, icon, esc, $, HOUSINGS, touchFirst, plural, isPhoto } from "./state.js";
 import { playlistById, toast, designById, api, json } from "./api.js";
 import {renderPanel, screenStatus} from "./on-screen.js";
 import { renderAll, refresh } from "./navigation.js";
@@ -53,6 +53,8 @@ function screenView(device) {
     return { src: `api/designs/${enc(item.id)}/preview`, key: `p${item.id}`, tags: '<span class="tag prev">Preview</span>' };
   }
   if (!device.current_item && !device.updated_at) return { src: "", key: "" };
+  const shown = device.current_item && designById(device.current_item.id);
+  if (state.showOriginals && shown && isPhoto(shown)) return { src: `api/designs/${enc(shown.id)}/original?v=${enc(shown.updated_at || "")}`, key: `o${shown.id}${shown.updated_at || ""}` };
   return { src: `api/devices/${enc(device.id)}/preview?updated=${enc(device.updated_at || "")}`, key: `d${device.updated_at || ""}` };
 }
 function renderScreens() {

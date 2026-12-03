@@ -36,23 +36,70 @@
     <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
     <symbol id="i-expand" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
     <symbol id="i-shrink" viewBox="0 0 24 24"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></symbol>
+    <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 9h2M11 9h2M15 9h2M9 12h2M13 12h2M7 15h2M11 15h2M15 15h2"/></symbol>
   </svg>
 
-  <header class="gut">
-    <div class="bar">
-      <div class="brand"><span class="logo" aria-hidden="true"><i></i></span><span>PicPak Builder</span></div>
-      <nav aria-label="Sections">
-        <button class="on" aria-current="page" data-page="home">Screens</button>
-        <button data-page="rules">Rules <span class="chip" id="rule-count"></span></button>
-      </nav>
-      <label class="search"><svg class="i"><use href="#i-search"/></svg><input id="search" type="search" placeholder="Search content" aria-label="Search content"></label>
+  <aside class="side" aria-label="PicPak Builder">
+    <div class="brand"><span class="logo" aria-hidden="true"><i></i></span><span>PicPak Builder</span></div>
+    <button class="btn pri add-btn" type="button" data-go="add"><svg class="i"><use href="#i-plus"/></svg>Add content</button>
+    <nav class="side-nav" aria-label="Sections">
+      <button class="on" aria-current="page" data-page="dash"><svg class="i"><use href="#i-home"/></svg><span class="grow">Home</span></button>
+      <button data-page="home"><svg class="i"><use href="#i-show"/></svg><span class="grow">Screens</span><span class="n" id="nav-screens"></span></button>
+      <button data-page="library"><svg class="i"><use href="#i-grid"/></svg><span class="grow">Library</span><span class="n" id="nav-library"></span></button>
+      <button data-page="rules"><svg class="i"><use href="#i-bolt"/></svg><span class="grow">Rules</span><span class="n" id="rule-count"></span></button>
+    </nav>
+    <div class="side-foot">
       <span class="app-status" id="app-status">Connecting…</span>
-      <button class="hbtn" id="settings-toggle" type="button" title="Settings" aria-label="Settings"><svg class="i"><use href="#i-gear"/></svg></button>
+      <p class="side-source" id="side-source"></p>
+      <button class="side-link" id="settings-toggle" type="button" title="Settings" aria-label="Settings"><svg class="i"><use href="#i-gear"/></svg><span>Settings</span></button>
     </div>
-  </header>
+  </aside>
 
   <main class="gut">
-    <div class="home" id="page-home">
+    <div id="page-dash" class="page">
+      <div class="dash">
+        <div class="dash-hero">
+          <div class="grow"><h1 id="greeting">Hello</h1><p class="lead" id="dash-sub"></p></div>
+          <button class="btn pri" type="button" data-go="add"><svg class="i"><use href="#i-plus"/></svg>Add content</button>
+        </div>
+        <div class="stats" id="dash-stats"></div>
+        <section class="dash-sec" aria-labelledby="h-dash-screens">
+          <div class="section-head"><h2 id="h-dash-screens">Your screens</h2><span class="grow"></span><button class="hbtn view-toggle" type="button" data-view-toggle aria-pressed="false" title="Show originals" aria-label="Show originals"><svg class="i"><use href="#i-panel"/></svg></button><button class="btn text" type="button" data-page-link="home">All screens</button></div>
+          <div class="mini-screens" id="dash-screens"></div>
+        </section>
+        <section class="dash-sec" aria-labelledby="h-attention">
+          <div class="section-head"><h2 id="h-attention">Needs attention</h2></div>
+          <div class="card attention" id="dash-attention"></div>
+        </section>
+      </div>
+    </div>
+
+    <div id="page-add" class="page" hidden>
+      <div class="add-page">
+        <div class="page-head"><h1>Add content</h1><p>Start from something you already have. Everything opens filled in, and you choose the screens at the end.</p></div>
+        <div class="create">
+          <label class="card upload" id="drop">
+            <input type="file" accept="image/*" hidden id="quick-upload">
+            <span class="ic" aria-hidden="true"><svg class="i"><use href="#i-upload"/></svg></span>
+            <span><b>Drop a photo here</b><span>It is converted to the colours of your screen.</span></span>
+            <span class="btn pri" aria-hidden="true">Choose photo</span>
+          </label>
+        </div>
+        <section class="add-sec" id="add-ha" hidden>
+          <div class="section-head"><h2>Ready from Home Assistant</h2><span class="muted">These keep themselves up to date</span></div>
+          <div class="ha-cards" id="ha-cards"></div>
+        </section>
+        <section class="add-sec">
+          <div class="section-head"><h2 id="h-make">Or make something</h2></div>
+          <div class="tiles" id="create-tiles" role="group" aria-labelledby="h-make"></div>
+        </section>
+      </div>
+    </div>
+
+    <div class="home page" id="page-home" hidden>
       <section class="col left" aria-labelledby="h-screens">
         <div class="section-head"><h2 id="h-screens">Screens</h2><span class="chip" id="dev-count"></span></div>
         <p class="lead" id="screens-lead">Click a screen to select it; hold ⌘ or Ctrl to select more. Selected screens show the preview straight away.</p>
@@ -61,19 +108,12 @@
 
       <section class="col right" aria-labelledby="h-content">
         <section class="card screen-panel" id="on-screen" aria-label="On this screen"></section>
-        <div class="create">
-          <label class="card upload" id="drop">
-            <input type="file" accept="image/*" hidden id="quick-upload">
-            <span class="ic" aria-hidden="true"><svg class="i"><use href="#i-upload"/></svg></span>
-            <span><b>Upload a photo</b><span>Drop a photo here. It is converted to black, white, yellow and red.</span></span>
-            <span class="btn pri" aria-hidden="true">Choose photo</span>
-          </label>
-          <div class="tiles" id="create-tiles" role="group" aria-label="Create new content"></div>
-        </div>
 
 
         <div class="section-head content-head">
-          <h2 id="h-content">Content</h2><span class="grow"></span>
+          <h2 id="h-content">Library</h2><span class="grow"></span>
+          <label class="search"><svg class="i"><use href="#i-search"/></svg><input id="search" type="search" placeholder="Search" aria-label="Search the library"></label>
+          <button class="hbtn view-toggle" type="button" data-view-toggle aria-pressed="false" title="Show originals" aria-label="Show originals"><svg class="i"><use href="#i-panel"/></svg></button>
           <div class="seg" role="tablist" aria-label="View">
             <button class="on" data-view="items" role="tab" aria-selected="true">Library</button>
             <button data-view="playlists" role="tab" aria-selected="false">Playlists <span id="pl-count"></span></button>
@@ -87,7 +127,7 @@
       </section>
     </div>
 
-    <div id="page-rules" hidden>
+    <div id="page-rules" class="page" hidden>
       <div class="rules-wrap">
         <div class="page-head">
           <h1>Rules</h1>
@@ -120,6 +160,13 @@
       </div>
     </div>
   </main>
+  <nav class="tabbar" aria-label="Sections">
+    <button data-page="dash" class="on"><svg class="i"><use href="#i-home"/></svg>Home</button>
+    <button data-page="home"><svg class="i"><use href="#i-show"/></svg>Screens</button>
+    <button class="tab-add" type="button" data-sheet="add" aria-label="Add"><svg class="i"><use href="#i-plus"/></svg></button>
+    <button data-page="library"><svg class="i"><use href="#i-grid"/></svg>Library</button>
+    <button data-page="rules"><svg class="i"><use href="#i-bolt"/></svg>Rules</button>
+  </nav>
   <button class="btn pri fab" id="new-rule" type="button" hidden><svg class="i"><use href="#i-plus"/></svg>New rule</button>
 
   <dialog id="editor" class="sheet-dialog" aria-labelledby="editor-title">
@@ -165,7 +212,7 @@
             <button type="button" class="btn text" id="draw-clear">Clear</button>
             <button type="button" class="btn pri" id="draw-save">Save</button>
           </div>
-          <div class="preview-tools"><label id="original-toggle" class="check" hidden><input type="checkbox" id="show-original"> Show original</label></div>
+          <div class="preview-tools"><button type="button" id="show-original" class="btn icon view-btn" aria-pressed="false" title="Show original" aria-label="Show original" hidden><svg class="i"><use href="#i-panel"/></svg></button></div>
           <div id="photo-adjust" class="adjust" hidden>
             <label><span>Brightness</span><input type="range" id="photo-brightness" min="-80" max="80" value="0"></label>
             <label><span>Contrast</span><input type="range" id="photo-contrast" min="-60" max="90" value="0"></label>
@@ -279,6 +326,29 @@
         <div class="set-row"><a class="btn text" href="https://github.com/bramboe/picpak-builder/releases" target="_blank" rel="noopener">Changelog</a><a class="btn text" href="https://github.com/bramboe/picpak-builder/tree/main/docs" target="_blank" rel="noopener">Documentation</a></div>
       </section>
     </div></div>
+  </dialog>
+
+  <dialog id="place-dialog" class="sheet-dialog" aria-labelledby="place-title">
+    <form id="place-form" class="sheet">
+      <div class="sheet-head"><img class="place-thumb" id="place-thumb" alt=""><div class="grow"><p class="eyebrow" id="place-item"></p><h2 id="place-title">Where and when</h2></div><button class="hbtn" type="button" data-place-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button></div>
+      <div class="sheet-body" id="place-body">
+        <div class="place-step">
+          <span class="lbl">When</span>
+          <div class="place-modes" id="place-modes" role="radiogroup" aria-label="When"></div>
+          <div id="place-extra" class="place-extra"></div>
+        </div>
+        <div class="place-step">
+          <div class="place-row"><span class="lbl grow">On these screens</span><button type="button" class="btn text" id="place-all">All screens</button></div>
+          <div class="place-screens" id="place-screens"></div>
+        </div>
+        <p class="place-summary" id="place-summary" role="status"></p>
+      </div>
+      <div class="sheet-body place-done" id="place-done" hidden></div>
+      <div class="sheet-foot"><span id="place-status" class="muted grow" role="status"></span><button class="btn text" type="button" data-place-close id="place-later">Keep in library</button><button class="btn pri" type="submit" id="place-go">Show it</button></div>
+    </form>
+  </dialog>
+  <dialog id="add-sheet" class="add-sheet" aria-labelledby="add-sheet-title">
+    <div class="add-sheet-body"><span class="grab" aria-hidden="true"></span><h2 id="add-sheet-title">Add</h2><div id="add-sheet-list"></div></div>
   </dialog>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
