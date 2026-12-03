@@ -1,6 +1,6 @@
 import { $, $$, touchFirst, pointer, plural, state, esc } from "./state.js";
 import { api, toast } from "./api.js";
-import { refresh, loadAll } from "./navigation.js";
+import { refresh, loadAll, setSideCollapsed } from "./navigation.js";
 import { renderScreens } from "./screens.js";
 import {renderPanel} from "./on-screen.js";
 import {loadEntities} from "./editor.js";
@@ -21,6 +21,7 @@ function applyTheme() {
 }
 applyTheme(); system.addEventListener("change", applyTheme);
 $$("[data-theme-choice]").forEach(b => b.onclick = () => { localStorage.setItem("eink-studio-theme", b.dataset.themeChoice); applyTheme(); });
+$$("[data-side-choice]").forEach(b => b.onclick = () => setSideCollapsed(b.dataset.sideChoice === "icons"));
 
 function select(parent, label, choices, value) {
   const l = document.createElement("label"); l.className = "fld";

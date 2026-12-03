@@ -23,10 +23,11 @@ function setPage(page) {
   if (page === "dash") renderDash();
 }
 /* Sidebar: collapse to icons only (desktop); remembered in this browser. */
-function setSideCollapsed(on) {
+export function setSideCollapsed(on) {
   document.body.classList.toggle("side-collapsed", on);
   const b = $("#side-collapse"), label = on ? "Expand sidebar" : "Collapse sidebar";
   b.setAttribute("aria-expanded", String(!on)); b.setAttribute("aria-label", label); b.title = label;
+  $$("[data-side-choice]").forEach(c => { const sel = (c.dataset.sideChoice === "icons") === on; c.classList.toggle("on", sel); c.setAttribute("aria-checked", String(sel)); });
   $$(".side-nav button").forEach(n => { n.title = on ? n.querySelector(".side-text").textContent : ""; });
   try { localStorage.setItem("eink-studio-side", on ? "collapsed" : ""); } catch (_) { /* private mode */ }
 }
