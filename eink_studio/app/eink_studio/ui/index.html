@@ -53,8 +53,10 @@
       <button class="on" aria-current="page" data-page="dash"><svg class="i"><use href="#i-home"/></svg><span class="grow side-text">Home</span></button>
       <button data-page="home"><svg class="i"><use href="#i-show"/></svg><span class="grow side-text">Screens</span><span class="n" id="nav-screens"></span></button>
       <button data-page="library"><svg class="i"><use href="#i-grid"/></svg><span class="grow side-text">Library</span><span class="n" id="nav-library"></span></button>
+      <button data-page="playlists"><svg class="i"><use href="#i-play"/></svg><span class="grow side-text">Playlists</span><span class="n" id="nav-playlists"></span></button>
       <button data-page="rules"><svg class="i"><use href="#i-bolt"/></svg><span class="grow side-text">Rules</span><span class="n" id="rule-count"></span></button>
     </nav>
+    <div class="side-sources" id="side-sources" aria-label="Sources"></div>
     <div class="side-foot">
       <span class="app-status" id="app-status">Connecting…</span>
       <p class="side-source" id="side-source"></p>
@@ -69,13 +71,14 @@
           <div class="grow"><h1 id="greeting">Hello</h1><p class="lead" id="dash-sub"></p></div>
           <button class="btn pri" type="button" data-go="add"><svg class="i"><use href="#i-plus"/></svg>Add content</button>
         </div>
+        <section class="card welcome" id="dash-welcome" aria-labelledby="h-welcome" hidden></section>
         <div class="stats" id="dash-stats"></div>
         <section class="dash-sec" aria-labelledby="h-dash-screens">
           <div class="section-head"><h2 id="h-dash-screens">Your screens</h2><span class="grow"></span><button class="btn text" type="button" data-page-link="home">All screens</button><button class="hbtn view-toggle" type="button" data-view-toggle aria-pressed="false" title="Show originals" aria-label="Show originals"><svg class="i"><use href="#i-panel"/></svg></button></div>
           <div class="mini-screens" id="dash-screens"></div>
         </section>
         <section class="dash-sec" aria-labelledby="h-attention">
-          <div class="section-head"><h2 id="h-attention">Needs attention</h2></div>
+          <div class="section-head"><h2 id="h-attention">Needs attention</h2><span class="hint">From your screens and rules</span></div>
           <div class="card attention" id="dash-attention"></div>
         </section>
       </div>

@@ -48,6 +48,18 @@ function renderStats() {
   ].join("");
 }
 
+/* "Agenda · next at 14:30": what the screen shows and when it next checks in. Status wins when something is off. */
+function miniLine(d) {
+  const s = screenStatus(d);
+  if (d.removing || d.available === false || d.pending?.length || d.override || d.assignment?.rule_id) return s;
+  const what = d.current_item?.name || "Nothing yet";
+  return d.next_checkin && Date.parse(d.next_checkin) > Date.now() ? `${what} · next ${untilText(d.next_checkin)}` : what;
+}
+function miniMeta(d) {
+  const kind = d.ble_address ? "PicPak 4.2″ · 4 colours" : "Simulated · 4.2″";
+  const batt = d.battery_percent != null ? `<span class="${d.battery_percent <= 20 ? "low" : d.battery_percent <= 40 ? "mid" : ""}">Battery ${d.battery_percent}%</span> · ` : "";
+  return batt + esc(kind);
+}
 function renderMiniScreens() {
   const box = $("#dash-screens"); box.replaceChildren();
   state.devices.forEach(d => {
@@ -55,7 +67,7 @@ function renderMiniScreens() {
     const b = document.createElement("button"); b.type = "button"; b.className = "mini";
     b.setAttribute("aria-label", `${d.name}${d.current_item ? `, showing ${d.current_item.name}` : ""}. Open on the Screens page`);
     b.innerHTML = `<span class="mini-frame${d.case_color === "white" ? " light" : ""}" style="--h:${hs.h}"><span class="mini-panel">${src ? `<img alt="" loading="lazy" src="${src}">` : '<span class="empty">Nothing yet</span>'}</span></span>
-      <span class="mini-name">${esc(d.name)}</span><span class="mini-sub">${esc(screenStatus(d))}</span>`;
+      <span class="mini-name">${esc(d.name)}</span><span class="mini-sub">${esc(miniLine(d))}</span><span class="mini-meta">${miniMeta(d)}</span>`;
     b.onclick = () => { state.sel = new Set([d.id]); state.preview = null; setPage("home"); renderAll(); };
     box.append(b);
   });
@@ -63,6 +75,16 @@ function renderMiniScreens() {
   add.innerHTML = `<span class="mini-frame">${icon("plus")}</span><span class="mini-name">Add a screen</span><span class="mini-sub">Nearby, new kit or simulated</span>`;
   add.onclick = () => openScreenDialog(); box.append(add);
 }
+
+/* "Later" hides a row for a day, remembered in this browser. */
+const LATER = "eink-studio-later";
+const laterMap = () => { try { return JSON.parse(localStorage.getItem(LATER) || "{}"); } catch (_) { return {}; } };
+const isLater = key => (laterMap()[key] || 0) > Date.now();
+function later(key) { const m = laterMap(); m[key] = Date.now() + 864e5; try { localStorage.setItem(LATER, JSON.stringify(m)); } catch (_) { /* private mode */ } }
+/* Battery cost model shared with Screen settings: a fixed daily cost plus a cost per check-in. */
+const checkinCost = (m, connection) => 20 + (1440 / m) * (connection === "ble_wifi" ? 2.5 : 1);
+const putJson = (path, body) => api(path, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+const exampleRule = () => state.rules.find(r => r.example && r.enabled === false);
 
 function attentionItems() {
   const rows = [];
@@ -73,12 +95,23 @@ function attentionItems() {
       await refresh("devices", "playlists", "rules"); toast("The screen stays, with its content back.");
     } });
     else if (d.available === false) rows.push({ tone: "warn", text: `${d.name} is out of reach`, sub: "Move it closer to a Bluetooth proxy, or check its battery.", label: "Open", run: () => openScreen(d) });
-    else if (d.battery_percent != null && d.battery_percent <= 20) rows.push({ tone: "bad", text: `${d.name} battery at ${d.battery_percent}%`, sub: "Charge it soon. Longer check-ins save battery.", label: "Open", run: () => openScreen(d) });
+    else if (d.battery_percent != null && d.battery_percent <= 40) {
+      const m = Number(d.settings?.checkin_minutes) || 30, conn = d.settings?.connection;
+      const tone = d.battery_percent <= 20 ? "bad" : "warn", text = `${d.name} battery at ${d.battery_percent}%`;
+      if (m < 60) {
+        const gain = (checkinCost(m, conn) / checkinCost(60, conn)).toFixed(1).replace(/\.0$/, "");
+        rows.push({ key: `battery-${d.id}`, tone, text, sub: `It checks in every ${m} minutes. Every hour gives about ${gain}× the battery life.`, label: "Check in hourly",
+          done: `${d.name} now checks in every hour.`, run: async () => { await putJson(`devices/${enc(d.id)}/settings`, { ...d.settings, checkin_minutes: 60 }); await refresh("devices"); } });
+      } else rows.push({ key: `battery-${d.id}`, tone, text, sub: "Charge it soon. It already checks in every hour or less often.", label: "Open", run: () => openScreen(d) });
+    }
   });
+  const ex = exampleRule();
+  if (ex && !welcomeShown()) rows.push({ key: `example-${ex.id}`, tone: "info", text: "Try the example rule", sub: `“${ex.name}” is ready but off. Turn it on and it takes over a screen by itself, then hands it back.`,
+    label: "Turn on", done: `“${ex.name}” is on.`, run: async () => { await putJson(`rules/${enc(ex.id)}`, { ...ex, enabled: true }); await refresh("rules"); } });
   state.designs.filter(it => it.source_refresh_error).forEach(it => rows.push({ tone: "warn", text: `${it.name} could not refresh`, sub: it.source_refresh_error, label: "Edit", run: () => openItemEditor(it) }));
   const integration = state.info?.integration || {};
   if (haMode() && ["installed", "updated"].includes(integration.status)) rows.push({ tone: "info", text: "Restart Home Assistant", sub: "This finishes updating the E-Ink Studio integration.", label: "Settings", run: () => $("#settings-toggle").click() });
-  return rows;
+  return rows.filter(r => !r.key || !isLater(r.key));
 }
 function openScreen(d) { state.sel = new Set([d.id]); state.preview = null; setPage("home"); renderAll(); }
 function renderAttention() {
@@ -87,9 +120,48 @@ function renderAttention() {
   rows.forEach(r => {
     const row = document.createElement("div"); row.className = "att-row";
     row.innerHTML = `<span class="att-dot ${r.tone}" aria-hidden="true"></span><span class="grow"><b>${esc(r.text)}</b><small>${esc(r.sub)}</small></span>`;
-    const b = document.createElement("button"); b.type = "button"; b.className = "btn"; b.textContent = r.label;
-    b.onclick = async () => { b.disabled = true; try { await r.run(); } catch (e) { toast(e.message); } finally { b.disabled = false; } };
-    row.append(b); box.append(row);
+    const acts = document.createElement("span"); acts.className = "att-acts";
+    const b = document.createElement("button"); b.type = "button"; b.className = "btn pri"; b.textContent = r.label;
+    b.onclick = async () => { b.disabled = true; try { await r.run(); if (r.done) toast(r.done); } catch (e) { toast(e.message); } finally { b.disabled = false; } };
+    acts.append(b);
+    if (r.key) { const l = document.createElement("button"); l.type = "button"; l.className = "btn text"; l.textContent = "Later"; l.onclick = () => { later(r.key); renderAttention(); }; acts.append(l); }
+    row.append(acts); box.append(row);
+  });
+}
+
+/* First run: three steps that tick themselves off from real data. Skip or hide it; it also goes once all
+   three are done. */
+const WELCOME = "eink-studio-welcome";
+const welcomeState = () => { try { return JSON.parse(localStorage.getItem(WELCOME) || "{}"); } catch (_) { return {}; } };
+function saveWelcome(patch) { try { localStorage.setItem(WELCOME, JSON.stringify({ ...welcomeState(), ...patch })); } catch (_) { /* private mode */ } }
+function welcomeSteps() {
+  const w = welcomeState(), ex = exampleRule();
+  return [
+    { done: state.devices.length > 0, title: "Add your first screen", sub: "A frame nearby, a new kit, or a simulated one.", label: "Add screen", run: () => openScreenDialog() },
+    { done: state.devices.some(d => d.current_item), title: "Choose what it shows", sub: `Photos, your calendar, a sensor.${state.designs.length ? ` ${plural(state.designs.length, "item is", "items are")} ready.` : ""}`, label: "Browse", run: () => setPage("library") },
+    { done: state.rules.some(r => r.enabled) || !!w.skipReact, title: "Let it react", sub: ex ? `Turn on “${ex.name}”, or make your own rule. Optional.` : "Show something when your home changes, like the front door opening. Optional.",
+      label: ex ? "Turn on" : "New rule", run: async () => { if (ex) { await putJson(`rules/${enc(ex.id)}`, { ...ex, enabled: true }); await refresh("rules"); toast(`“${ex.name}” is on.`); } else setPage("rules"); },
+      skip: () => saveWelcome({ skipReact: true }) },
+  ];
+}
+function welcomeShown() { return !welcomeState().hidden && welcomeSteps().some(s => !s.done); }
+function renderWelcome() {
+  const box = $("#dash-welcome"), steps = welcomeSteps(), show = welcomeShown();
+  box.hidden = !show; if (!show) return;
+  const next = steps.findIndex(s => !s.done);
+  box.innerHTML = `<div class="wl-head"><div class="grow"><h2 id="h-welcome">${state.devices.length ? "Almost there" : "Welcome. Let's put something on a screen."}</h2><p class="hint">Three steps. Everything starts filled in from your home, so you only change what you want.</p></div><button type="button" class="hbtn" aria-label="Hide these steps">${icon("x")}</button></div><ol class="wl-steps"></ol>${state.devices.length ? "" : '<button type="button" class="link-btn wl-sim">No frame yet? Start with a simulated screen →</button>'}`;
+  $(".wl-head .hbtn", box).onclick = () => { saveWelcome({ hidden: true }); renderDash(); };
+  $(".wl-sim", box)?.addEventListener("click", () => openScreenDialog());
+  steps.forEach((s, i) => {
+    const li = document.createElement("li"); li.className = "wl-step" + (s.done ? " done" : i === next ? " next" : "");
+    li.innerHTML = `<span class="wl-n" aria-hidden="true">${s.done ? icon("check") : i + 1}</span><span class="grow"><b>${esc(s.title)}</b><small>${esc(s.done ? "Done" : s.sub)}</small></span>`;
+    if (!s.done) {
+      const b = document.createElement("button"); b.type = "button"; b.className = "btn " + (i === next ? "pri" : "outline"); b.textContent = s.label;
+      b.onclick = async () => { b.disabled = true; try { await s.run(); } catch (e) { toast(e.message); } finally { b.disabled = false; } };
+      li.append(b);
+      if (s.skip) { const k = document.createElement("button"); k.type = "button"; k.className = "btn text"; k.textContent = "Skip"; k.onclick = () => { s.skip(); renderDash(); }; li.append(k); }
+    }
+    $(".wl-steps", box).append(li);
   });
 }
 
@@ -102,7 +174,7 @@ export function renderDash() {
   $("#greeting").textContent = greeting();
   const n = state.devices.length, showing = state.devices.filter(d => d.current_item).length;
   $("#dash-sub").textContent = n ? `${plural(n, "screen", "screens")}, ${showing} showing something. ${plural(state.designs.length, "item", "items")} in your library.` : "Let's put something on a screen.";
-  renderStats(); renderMiniScreens(); renderAttention();
+  renderWelcome(); renderStats(); renderMiniScreens(); renderAttention();
   syncViewToggles();
 }
 

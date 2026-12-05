@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.12
+
+- Home has a welcome checklist (add a screen, choose what it shows, let it react) that ticks itself off from your real setup. Skip a step or hide it.
+- Needs attention rows carry the action that fixes them, plus Later (hidden for a day). A low battery (40% or less) offers Check in hourly with the expected gain; an example rule that is off offers Turn on.
+- The sidebar lists your sources (Home Assistant, Immich, ICS feed) with a status dot; a click opens them in Settings.
+- Playlists has its own place in the sidebar.
+- Screen cards on Home show what they show and when they next check in, plus battery and the kind of screen.
+
 ## 0.1.11
 
 - Show originals now also works for text, agenda, menus and other illustrated items: you see the clean version before dithering, shown smooth instead of as panel pixels. A live refresh keeps it current.
