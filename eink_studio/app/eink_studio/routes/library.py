@@ -29,7 +29,10 @@ def build_router(settings: Settings):
         for folder in root.iterdir():
             if folder.is_dir():
                 try:
-                    designs.append(_read_design(folder))
+                    design = _read_design(folder)
+                    original = "original.png" if design.get("type") == "photo" else "source.png"
+                    design["has_original"] = (folder / original).is_file()
+                    designs.append(design)
                 except HTTPException:
                     _LOGGER.warning("Skipping unreadable design: %s", folder.name)
         return sorted(designs, key=lambda item: item.get("updated_at", ""), reverse=True)

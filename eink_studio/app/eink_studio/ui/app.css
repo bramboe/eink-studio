@@ -844,3 +844,38 @@ body[data-page=home] #page-home .content-head,body[data-page=home] #view-items,b
 .choice-new .new-art{display:grid;place-items:center;aspect-ratio:4/3;background:var(--fill);color:var(--mute)}
 .choice-new .new-art svg{width:28px;height:28px}
 .choice-new:hover .new-art{color:var(--fg)}
+/* Originals (the photo, or the clean render before dithering) are shown smooth, not as panel pixels. */
+img[src*="/original"]{image-rendering:auto}
+
+/* Colour: the panel's own inks (red, yellow, blue, green) as quiet accents. Each content type has one,
+   shown as a tinted icon tile; status uses the same set. */
+:root{--t-red:#c2301f;--t-red-bg:#fbe9e6;--t-yellow:#8a6400;--t-yellow-bg:#fdf5d9;--t-blue:#1f56c9;--t-blue-bg:#e9effb;
+  --t-green:#2d6e3b;--t-green-bg:#e6f4ea;--t-ink:#17171a;--t-ink-bg:#f1f0ec}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--t-red:#ff9a8f;--t-red-bg:rgba(216,52,42,.2);--t-yellow:#f2c230;--t-yellow-bg:rgba(242,194,48,.16);
+  --t-blue:#8ab0f5;--t-blue-bg:rgba(61,111,214,.24);--t-green:#8dd6a1;--t-green-bg:rgba(63,143,78,.24);--t-ink:#f2f2ee;--t-ink-bg:rgba(242,242,238,.1)}}
+:root[data-theme="dark"]{--t-red:#ff9a8f;--t-red-bg:rgba(216,52,42,.2);--t-yellow:#f2c230;--t-yellow-bg:rgba(242,194,48,.16);
+  --t-blue:#8ab0f5;--t-blue-bg:rgba(61,111,214,.24);--t-green:#8dd6a1;--t-green-bg:rgba(63,143,78,.24);--t-ink:#f2f2ee;--t-ink-bg:rgba(242,242,238,.1)}
+[data-tone=red]{--tone:var(--t-red);--tone-bg:var(--t-red-bg)}
+[data-tone=yellow]{--tone:var(--t-yellow);--tone-bg:var(--t-yellow-bg)}
+[data-tone=blue]{--tone:var(--t-blue);--tone-bg:var(--t-blue-bg)}
+[data-tone=green]{--tone:var(--t-green);--tone-bg:var(--t-green-bg)}
+[data-tone=ink]{--tone:var(--t-ink);--tone-bg:var(--t-ink-bg)}
+.ic[data-tone]{background:var(--tone-bg);color:var(--tone)}
+.fic[data-tone]{display:inline-flex;color:var(--tone)}
+.type-chip[data-tone]::before{content:"";width:7px;height:7px;border-radius:2px;background:var(--tone)}
+/* Four-colour logo, like the panel's inks. */
+.brand .logo{background:conic-gradient(#f4f3ee 0 25%,#f2c230 0 50%,#d8342a 0 75%,#17171a 0);box-shadow:inset 0 0 0 1px rgba(0,0,0,.18)}
+.brand .logo i{display:none}
+/* Home: stat dots and attention marks in colour. */
+.dots i.on.blue{background:var(--t-blue)}
+.dots i.on.yellow{background:#e0ad1a}
+.dots i.on.ok{background:#3f8f4e}
+.dots i.on.bad{background:#d8342a}
+.att-dot{width:30px;height:30px;border-radius:9px;background:var(--t-blue-bg);display:grid;place-items:center}
+.att-dot::after{content:"";width:10px;height:10px;border-radius:3px;background:var(--t-blue)}
+.att-dot.warn{background:var(--t-yellow-bg)}.att-dot.warn::after{background:#e0ad1a}
+.att-dot.bad{background:var(--t-red-bg)}.att-dot.bad::after{background:#d8342a}
+/* Rules: the three steps in three inks. */
+.rule-steps li:nth-child(1) .n{background:var(--t-blue-bg);color:var(--t-blue)}
+.rule-steps li:nth-child(2) .n{background:var(--t-yellow-bg);color:var(--t-yellow)}
+.rule-steps li:nth-child(3) .n{background:var(--t-green-bg);color:var(--t-green)}

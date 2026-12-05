@@ -146,7 +146,7 @@ export function renderHaCards(types) {
   const box = $("#ha-cards"); box.replaceChildren();
   types.forEach(t => {
     const info = typeInfo(t), b = document.createElement("button"); b.type = "button"; b.className = "card ha-card";
-    b.innerHTML = `<span class="ic">${icon(info.icon)}</span><span><b>${esc(info.label)}</b><small>${esc(HA_CARDS[t] || info.sub || "")}</small></span>`;
+    b.innerHTML = `<span class="ic" data-tone="${info.tone}">${icon(info.icon)}</span><span><b>${esc(info.label)}</b><small>${esc(HA_CARDS[t] || info.sub || "")}</small></span>`;
     b.onclick = () => openItemEditor(null, t); box.append(b);
   });
   $("#add-ha").hidden = !types.length;
@@ -155,16 +155,16 @@ export const HA_CARD_TYPES = Object.keys(HA_CARDS);
 
 /* Phone: the + in the tab bar opens a short sheet with the same choices. */
 const sheet = $("#add-sheet");
-function sheetRow(iconId, title, sub, run) {
+function sheetRow(iconId, title, sub, run, tone = "ink") {
   const b = document.createElement("button"); b.type = "button"; b.className = "sheet-row";
-  b.innerHTML = `<span class="ic">${icon(iconId)}</span><span class="grow"><b>${esc(title)}</b><small>${esc(sub)}</small></span>${icon("right")}`;
+  b.innerHTML = `<span class="ic" data-tone="${tone}">${icon(iconId)}</span><span class="grow"><b>${esc(title)}</b><small>${esc(sub)}</small></span>${icon("right")}`;
   b.onclick = () => { sheet.close(); run(); }; return b;
 }
 $$("[data-sheet=add]").forEach(b => b.addEventListener("click", () => {
   const list = $("#add-sheet-list"); list.replaceChildren(
-    sheetRow("image", "From your photos", "Pick a photo", () => $("#quick-upload").click()),
-    sheetRow("grid", "Make something", "Text, drawing, agenda and more", () => setPage("add")),
-    sheetRow("show", "Add a screen", "Nearby, new kit or simulated", () => openScreenDialog()),
+    sheetRow("image", "From your photos", "Pick a photo", () => $("#quick-upload").click(), "green"),
+    sheetRow("grid", "Make something", "Text, drawing, agenda and more", () => setPage("add"), "yellow"),
+    sheetRow("show", "Add a screen", "Nearby, new kit or simulated", () => openScreenDialog(), "blue"),
   );
   sheet.showModal();
 }));
