@@ -6,11 +6,12 @@ import { renderGallery, renderTiles } from "./library.js";
 import { renderPlaylists } from "./playlists.js";
 import { renderRules } from "./rules.js";
 import { renderDash, syncViewToggles } from "./home.js";
+import { renderSideSources } from "./sources-nav.js";
 
 /* ---------- navigation ----------
    Home is the dashboard; Screens and Library share the workspace (Library scrolls to the content);
    Add content and Rules are their own pages. The sidebar (desktop) and tab bar (phone) both use data-page. */
-const PAGE_EL = { dash: "#page-dash", home: "#page-home", library: "#page-home", add: "#page-add", rules: "#page-rules" };
+const PAGE_EL = { dash: "#page-dash", home: "#page-home", library: "#page-home", playlists: "#page-home", add: "#page-add", rules: "#page-rules" };
 function setPage(page) {
   if (!PAGE_EL[page]) page = "dash";
   if (page !== "add") state.returnTo = null;
@@ -19,10 +20,12 @@ function setPage(page) {
   $$(".page").forEach(el => { el.hidden = true; }); $(PAGE_EL[page]).hidden = false;
   $("#new-rule").hidden = page !== "rules" || !$("#rule-editor").hidden;
   document.body.dataset.page = page;
+  if (page === "library" || page === "playlists") $("#h-content").textContent = page === "playlists" ? "Playlists" : "Library";
+  if (page === "playlists") setView("playlists");
   if (page === "library") { setView("items"); requestAnimationFrame(() => $(".content-head").scrollIntoView({ block: "start" })); }
   else if (page === "home") { $(".col.right").scrollTop = 0; defaultSelection(); renderScreens(); renderPanel(); }
   if (page === "dash") renderDash();
-  if (page === "home" || page === "library") renderGallery();
+  if (page === "home" || page === "library" || page === "playlists") renderGallery();
 }
 /* Sidebar: collapse to icons only (desktop); remembered in this browser. */
 export function setSideCollapsed(on) {
@@ -45,7 +48,7 @@ function setView(view) {
   $$(".content-head .seg button").forEach(b => { const on = b.dataset.view === view; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); });
   $("#view-items").hidden = view !== "items"; $("#view-playlists").hidden = view !== "playlists";
 }
-$$(".content-head .seg button").forEach(b => b.addEventListener("click", () => setView(b.dataset.view)));
+$$(".content-head .seg button").forEach(b => b.addEventListener("click", () => setPage(b.dataset.view === "playlists" ? "playlists" : "library")));
 $("#search").addEventListener("input", () => { renderGallery(); renderPlaylists(); });
 
 async function loadAll() {
@@ -71,6 +74,7 @@ function renderAll() {
   renderScreens(); renderPanel(); renderGallery(); renderPlaylists(); renderRules(); renderDash(); syncViewToggles();
   $("#pl-count").textContent = state.playlists.length ? `(${state.playlists.length})` : "";
   $("#nav-screens").textContent = state.devices.length || ""; $("#nav-library").textContent = state.designs.length || "";
+  $("#nav-playlists").textContent = state.playlists.length || ""; renderSideSources();
 }
 
 export { setPage, renderAll, refresh, setView, loadAll };
