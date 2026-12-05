@@ -19,7 +19,7 @@ function renderTiles() {
   renderHaCards(ha);
   all.filter(t => !ha.includes(t)).forEach(t => {
     const info = typeInfo(t), b = document.createElement("button"); b.type = "button"; b.className = "tile";
-    b.innerHTML = `<span class="ic">${icon(info.icon)}</span>${esc(info.label)}<small>${esc((!haMode() && info.subLocal) || info.sub || "")}</small>`; b.onclick = () => openItemEditor(null, t); box.append(b);
+    b.innerHTML = `<span class="ic" data-tone="${info.tone}">${icon(info.icon)}</span>${esc(info.label)}<small>${esc((!haMode() && info.subLocal) || info.sub || "")}</small>`; b.onclick = () => openItemEditor(null, t); box.append(b);
   });
 }
 const drop = $("#drop");
@@ -48,10 +48,10 @@ function renderFilters() {
   const box = $("#filters"), counts = {};
   state.designs.forEach(d => { const t = typeOf(d); counts[t] = (counts[t] || 0) + 1; });
   const order = Object.keys(TYPES).filter(t => counts[t]).concat(Object.keys(counts).filter(t => !TYPES[t]));
-  const opts = [{ id: "all", label: "All", n: state.designs.length }, ...order.map(t => ({ id: t, label: typeInfo(t).plural, n: counts[t], ic: typeInfo(t).icon }))];
+  const opts = [{ id: "all", label: "All", n: state.designs.length }, ...order.map(t => ({ id: t, label: typeInfo(t).plural, n: counts[t], ic: typeInfo(t).icon, tone: typeInfo(t).tone }))];
   if (!opts.some(o => o.id === state.filter)) state.filter = "all";
   box.hidden = state.designs.length === 0;
-  box.innerHTML = opts.map(o => `<button type="button" class="fchip${o.id === state.filter ? " on" : ""}" data-f="${esc(o.id)}" aria-pressed="${o.id === state.filter}">${o.id === state.filter ? icon("check") : o.ic ? icon(o.ic) : ""}${esc(o.label)} <span class="n">${o.n}</span></button>`).join("");
+  box.innerHTML = opts.map(o => `<button type="button" class="fchip${o.id === state.filter ? " on" : ""}" data-f="${esc(o.id)}" aria-pressed="${o.id === state.filter}">${o.id === state.filter ? icon("check") : o.ic ? `<span class="fic" data-tone="${o.tone}">${icon(o.ic)}</span>` : ""}${esc(o.label)} <span class="n">${o.n}</span></button>`).join("");
   $$(".fchip", box).forEach(b => b.onclick = () => { state.filter = b.dataset.f; renderGallery(); });
 }
 function renderGallery() {
@@ -68,7 +68,7 @@ function renderGallery() {
   }
   if (!shown.length) { g.innerHTML = `<div class="card empty-card">Nothing found${q ? ` for “${esc(q)}”` : " for this filter"}.</div>`; return; }
   shown.forEach(it => {
-    const info = typeInfo(typeOf(it)), photo = isPhoto(it), orig = photo && (state.showOriginals ? !state.showOriginal.has(it.id) : state.showOriginal.has(it.id));
+    const info = typeInfo(typeOf(it)), photo = isPhoto(it), orig = it.has_original && (state.showOriginals ? !state.showOriginal.has(it.id) : state.showOriginal.has(it.id));
     const inLists = state.playlists.filter(pl => pl.design_ids.includes(it.id));
     const fixed = state.devices.filter(d => d.assignment?.type === "item" && d.assignment.item_id === it.id && !d.assignment.rule_id).length;
     const usedRules = state.rules.filter(r => r.design_id === it.id).length;
@@ -77,7 +77,7 @@ function renderGallery() {
     const targets=state.page==="library"?[]:state.devices.filter(d=>state.sel.has(d.id));
     const label=editing?(editing.design_ids.includes(it.id)?"In "+editing.name:"Add to "+editing.name):targets.length===1?"Show on "+targets[0].name:targets.length?"Show on "+targets.length+" screens":"Edit";
     c.innerHTML = `<button class="thumb" type="button" aria-label="Edit ${esc(it.name)}"><img loading="lazy" alt="" class="${orig?"orig":""}" src="api/designs/${enc(it.id)}/${orig?"original":"preview"}?v=${enc(it.updated_at||"")}"></button>
-      <div class="i-head"><h3>${esc(it.name)}</h3></div><div class="i-chips"><span class="chip">${esc(info.label)}</span>${live?'<span class="chip ok">Live</span>':""}${inLists.map(p=>`<span class="chip accent">${esc(p.name)}</span>`).join("")}</div>
+      <div class="i-head"><h3>${esc(it.name)}</h3></div><div class="i-chips"><span class="chip type-chip" data-tone="${info.tone}">${esc(info.label)}</span>${live?'<span class="chip ok">Live</span>':""}${inLists.map(p=>`<span class="chip accent">${esc(p.name)}</span>`).join("")}</div>
       <div class="i-foot"><button class="btn tint primary-action">${esc(label)}</button><button class="btn more" aria-label="More actions for ${esc(it.name)}" aria-haspopup="menu">⋯</button></div>`;
     $(".thumb",c).onclick=()=>openItemEditor(it);
     $(".primary-action",c).disabled=!!editing?.design_ids.includes(it.id);
@@ -97,7 +97,7 @@ function renderGallery() {
       {label:"Edit",run:()=>openItemEditor(it)},
       ...(state.devices.length?[{label:"Show on…",run:()=>showOn(it)}]:[]),
       {label:"Add to playlist…",run:memberships},
-      ...(photo?[{label:orig?"Show panel version":"Show original",run:()=>{if(state.showOriginal.has(it.id))state.showOriginal.delete(it.id);else state.showOriginal.add(it.id);renderGallery();}}]:[]),
+      ...(it.has_original?[{label:orig?"Show panel version":"Show original",run:()=>{if(state.showOriginal.has(it.id))state.showOriginal.delete(it.id);else state.showOriginal.add(it.id);renderGallery();}}]:[]),
       ...(photo && targets.length>=2 && targets.length<=4?[{label:"Split across screens",run:()=>assign({type:"item",item_id:it.id,slice:{count:targets.length}},targets).catch(e=>toast(e.message))}]:[]),
       {label:"Duplicate",run:async()=>{try{await api("designs/"+enc(it.id)+"/duplicate",{method:"POST"});await refresh("designs");}catch(e){toast(e.message);}}},
       {label:"Delete",run:()=>deleteItem(it)}]);

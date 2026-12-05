@@ -257,9 +257,9 @@ def build_router(settings: Settings):
     def get_original(design_id: str) -> Response:
         path = _design_path(settings, design_id)
         metadata = _read_design(path)
-        original = path / "original.png"
-        if metadata.get("type") != "photo" or not original.is_file():
-            raise HTTPException(404, "This item has no original photo")
+        original = path / ("original.png" if metadata.get("type") == "photo" else "source.png")
+        if not original.is_file():
+            raise HTTPException(404, "This item has no original image")
         return FileResponse(original, media_type="image/png", headers={"Cache-Control": "no-store"})
 
     @router.get("/api/designs/{design_id}/preview-slice")

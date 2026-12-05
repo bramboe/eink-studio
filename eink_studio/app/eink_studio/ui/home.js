@@ -1,4 +1,4 @@
-import { $, $$, state, esc, enc, plural, icon, HOUSINGS, isPhoto } from "./state.js";
+import { $, $$, state, esc, enc, plural, icon, HOUSINGS } from "./state.js";
 import { api, toast, designById } from "./api.js";
 import { setPage, refresh, renderAll } from "./navigation.js";
 import { screenStatus } from "./on-screen.js";
@@ -24,7 +24,7 @@ const upToDate = d => d.available !== false && !d.removing && !d.pending?.length
 /* The panel image, or the original photo when "Show originals" is on and the screen shows a photo. */
 function screenSrc(d) {
   const item = d.current_item && designById(d.current_item.id);
-  if (state.showOriginals && item && isPhoto(item)) return `api/designs/${enc(item.id)}/original?v=${enc(item.updated_at || "")}`;
+  if (state.showOriginals && item?.has_original) return `api/designs/${enc(item.id)}/original?v=${enc(item.updated_at || "")}`;
   if (!d.current_item && !d.updated_at) return "";
   return `api/devices/${enc(d.id)}/preview?updated=${enc(d.updated_at || "")}`;
 }
@@ -42,9 +42,9 @@ function renderStats() {
   const on = state.rules.filter(r => r.enabled).length;
   $("#dash-stats").innerHTML = [
     stat("Screens", ds.length ? `${ok} of ${ds.length}` : "None yet", ds.length ? "up to date" : "Add one to start", dots(Math.max(ds.length, 1), ok, "ok")),
-    stat("Lowest battery", low ? `${low.battery_percent}%` : "—", low ? low.name : "No battery reported", dots(10, low ? Math.round(low.battery_percent / 10) : 0, low && low.battery_percent <= 20 ? "bad" : "")),
-    stat("Next check-in", next ? clock(next.next_checkin) : "—", next ? `${next.name}, ${untilText(next.next_checkin)}` : "Waiting for a screen", dots(6, next ? Math.max(1, 6 - Math.min(5, Math.floor(minutesUntil(next.next_checkin) / 10))) : 0)),
-    stat("Rules", state.rules.length ? `${on} on` : "None", state.rules.length ? `of ${plural(state.rules.length, "rule", "rules")}` : "React to your home", dots(Math.max(state.rules.length, 1), on)),
+    stat("Lowest battery", low ? `${low.battery_percent}%` : "—", low ? low.name : "No battery reported", dots(10, low ? Math.round(low.battery_percent / 10) : 0, low && low.battery_percent <= 20 ? "bad" : low && low.battery_percent <= 40 ? "yellow" : "ok")),
+    stat("Next check-in", next ? clock(next.next_checkin) : "—", next ? `${next.name}, ${untilText(next.next_checkin)}` : "Waiting for a screen", dots(6, next ? Math.max(1, 6 - Math.min(5, Math.floor(minutesUntil(next.next_checkin) / 10))) : 0, "blue")),
+    stat("Rules", state.rules.length ? `${on} on` : "None", state.rules.length ? `of ${plural(state.rules.length, "rule", "rules")}` : "React to your home", dots(Math.max(state.rules.length, 1), on, "yellow")),
   ].join("");
 }
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.11
+
+- Show originals now also works for text, agenda, menus and other illustrated items: you see the clean version before dithering, shown smooth instead of as panel pixels. A live refresh keeps it current.
+- Colour across the app, from the panel's own inks: each content type has its own coloured icon (Add content, Library filters and item labels), a four-colour logo, coloured stat dots and attention marks on Home, and coloured steps on Rules. Works in light and dark.
+
 ## 0.1.10
 
 - Change content never dead-ends: the picker starts with New item and Upload photo, and the Playlists tab with New playlist. After you make or upload something, the show-on step has the screen already selected, and you come back to Screens. A new playlist made from the picker plays on that screen straight away.

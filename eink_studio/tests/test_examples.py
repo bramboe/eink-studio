@@ -56,6 +56,17 @@ class StandaloneExampleTests(unittest.TestCase):
             later = [pl for pl in client.get("/api/playlists").json() if pl["name"] == "Examples"][-1]
             self.assertEqual(later["target_device_ids"], [])  # added later: plays nowhere until you choose
 
+    def test_illustrated_items_have_a_clean_original(self):
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            TestClient(create_app(_settings(folder, None))) as client,
+        ):
+            items = client.get("/api/designs").json()
+            self.assertTrue(items and all(item["has_original"] for item in items))
+            response = client.get(f"/api/designs/{items[0]['id']}/original")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.headers["content-type"], "image/png")
+
     def test_rules_start_with_an_example_that_is_switched_off(self):
         with (
             tempfile.TemporaryDirectory() as folder,

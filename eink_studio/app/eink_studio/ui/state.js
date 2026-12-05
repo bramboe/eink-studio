@@ -23,21 +23,21 @@ const HOUSINGS = {
   red: { h: "#b3352c", lab: "#fff", name: "Red" },
 };
 const TYPES = {
-  photo: { label: "Photo", plural: "Photos", icon: "image" },
-  photo_clock: { label: "Photo and clock", plural: "Photo and clock", icon: "image" },
-  text: { label: "Text", plural: "Text", icon: "type", sub: "Typography" },
-  agenda: { label: "Agenda", plural: "Agendas", icon: "cal", sub: "Live from HA", subLocal: "Your events" },
-  weather_calendar: { label: "Weather and calendar", plural: "Weather and calendar", icon: "cal" },
-  drawing: { label: "Drawing", plural: "Drawings", icon: "edit", sub: "Draw by hand" },
-  weekly_menu: { label: "Weekly menu", plural: "Weekly menus", icon: "food", sub: "What we eat" },
-  reminders: { label: "Reminders", plural: "Reminders", icon: "checks", sub: "Lists" },
-  sensor: { label: "Sensor", plural: "Sensors", icon: "gauge", sub: "Value from HA" },
-  energy: { label: "Energy", plural: "Energy", icon: "gauge" },
-  notification: { label: "Notification", plural: "Notifications", icon: "bell" },
+  photo: { label: "Photo", plural: "Photos", icon: "image", tone: "green" },
+  photo_clock: { label: "Photo and clock", plural: "Photo and clock", icon: "image", tone: "green" },
+  text: { label: "Text", plural: "Text", icon: "type", sub: "Typography", tone: "ink" },
+  agenda: { label: "Agenda", plural: "Agendas", icon: "cal", sub: "Live from HA", subLocal: "Your events", tone: "blue" },
+  weather_calendar: { label: "Weather and calendar", plural: "Weather and calendar", icon: "cal", tone: "blue" },
+  drawing: { label: "Drawing", plural: "Drawings", icon: "edit", sub: "Draw by hand", tone: "yellow" },
+  weekly_menu: { label: "Weekly menu", plural: "Weekly menus", icon: "food", sub: "What we eat", tone: "yellow" },
+  reminders: { label: "Reminders", plural: "Reminders", icon: "checks", sub: "Lists", tone: "red" },
+  sensor: { label: "Sensor", plural: "Sensors", icon: "gauge", sub: "Value from HA", tone: "green" },
+  energy: { label: "Energy", plural: "Energy", icon: "gauge", tone: "green" },
+  notification: { label: "Notification", plural: "Notifications", icon: "bell", tone: "red" },
 };
 const TILE_TYPES = ["text", "drawing", "agenda", "weekly_menu", "reminders", "sensor"];
 const typeOf = item => item.template || item.type || "photo";
-const typeInfo = id => TYPES[id] || { label: id.replace(/_/g, " "), plural: id.replace(/_/g, " "), icon: "image" };
+const typeInfo = id => TYPES[id] || { label: id.replace(/_/g, " "), plural: id.replace(/_/g, " "), icon: "image", tone: "ink" };
 const isPhoto = item => typeOf(item) === "photo" || item.type === "photo";
 
 export { $, state, plural, icon, esc, $$, setField, enc, HOUSINGS, touchFirst, TILE_TYPES, typeInfo, typeOf, TYPES, isPhoto, pointer };

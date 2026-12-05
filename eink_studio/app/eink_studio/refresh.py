@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 import json
 import logging
 from datetime import datetime, timezone
@@ -52,10 +53,11 @@ async def _refresh_dynamic_designs(settings: Settings, now: datetime | None = No
         values = dict(metadata.get("config") or metadata.get("template_values") or {})
         try:
             values = await ha_client._live_values(settings, template_id, values, refresh, current)
+            image = create_template(template_id, values)
             result = (
-                render_rgb(create_template(template_id, values).tobytes())
+                render_rgb(image.tobytes())
                 if metadata.get("type") == "photo"
-                else render_flat(create_template(template_id, values).tobytes())
+                else render_flat(image.tobytes())
             )
             metadata["template_values"] = values
             metadata["config"] = values
@@ -64,6 +66,10 @@ async def _refresh_dynamic_designs(settings: Settings, now: datetime | None = No
             metadata["source_refresh_error"] = None
             _atomic_bytes(folder / "frame.bin", result.frame)
             _atomic_bytes(folder / "preview.png", result.preview_png())
+            if metadata.get("type") != "photo":
+                clean = io.BytesIO()
+                image.save(clean, format="PNG", optimize=True)
+                _atomic_bytes(folder / "source.png", clean.getvalue())
             _atomic_bytes(metadata_path, json.dumps(metadata, ensure_ascii=False, indent=2).encode())
             for device in get_devices(settings):
                 state = get_device_state(settings, device["id"])
