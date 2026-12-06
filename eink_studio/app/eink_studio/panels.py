@@ -184,25 +184,51 @@ def framed(image: Image.Image, shape: str, design: dict) -> Image.Image:
 
 
 # ---------- passe-partout: a mat around the photo, drawn into the picture ----------
-MAT_COLOURS = {"white": (255, 255, 255), "black": (0, 0, 0)}
-MAT_SIZE = (0.4, 0.95)  # how much of the screen the photo's window may fill
+# Pure ink colours, so a mat is one clean colour on the panel (blue and green only on six-colour screens).
+MAT_COLOURS = {
+    "white": (255, 255, 255),
+    "black": (0, 0, 0),
+    "yellow": (255, 255, 0),
+    "red": (255, 0, 0),
+    "blue": (0, 0, 255),
+    "green": (0, 255, 0),
+}
+# The window's shape: the photo's own, or a fixed ratio (width:height).
+MAT_RATIOS = {"photo": None, "1:1": 1, "4:5": 4 / 5, "5:4": 5 / 4, "3:4": 3 / 4, "4:3": 4 / 3}
+MAT_RATIOS |= {"2:3": 2 / 3, "3:2": 3 / 2, "9:16": 9 / 16, "16:9": 16 / 9}
+MAT_SIZE = (0.3, 0.95)  # how much of the screen the photo's window may fill
 MAT_DEFAULT_SIZE = 0.8
 
 
 def clean_mat(raw, current: dict | None = None) -> dict | None:
-    """{colour, size: {shape: 0.4–0.95}}, merged into the current mat; None turns the mat off."""
+    """{colour, line, size: {shape: 0.3–0.95}, ratio: {shape: ratio}}, merged into the current mat; None turns
+    the mat off."""
     if raw is None:
         return None
-    if not isinstance(raw, dict) or set(raw) - {"colour", "size"}:
-        raise ValueError("A passe-partout has a colour and a size")
-    mat = {"colour": (current or {}).get("colour", "white"), "size": dict((current or {}).get("size") or {})}
+    if not isinstance(raw, dict) or set(raw) - {"colour", "line", "size", "ratio"}:
+        raise ValueError("A passe-partout has a colour, an edge line, a size and a shape")
+    current = current or {}
+    mat = {
+        "colour": current.get("colour", "white"),
+        "line": current.get("line", True),
+        "size": dict(current.get("size") or {}),
+        "ratio": dict(current.get("ratio") or {}),
+    }
     if "colour" in raw:
         if raw["colour"] not in MAT_COLOURS:
-            raise ValueError("Choose a white or black passe-partout")
+            raise ValueError("Choose a passe-partout colour the screens can show")
         mat["colour"] = raw["colour"]
-    sizes = raw.get("size") or {}
-    if not isinstance(sizes, dict) or set(sizes) - set(SHAPES):
-        raise ValueError("Choose a landscape or portrait size")
+    if "line" in raw:
+        if not isinstance(raw["line"], bool):
+            raise ValueError("The edge line is on or off")
+        mat["line"] = raw["line"]
+    sizes, ratios = raw.get("size") or {}, raw.get("ratio") or {}
+    if (
+        not isinstance(sizes, dict)
+        or not isinstance(ratios, dict)
+        or (set(sizes) | set(ratios)) - set(SHAPES)
+    ):
+        raise ValueError("Choose a landscape or portrait setting")
     for shape, value in sizes.items():
         try:
             value = float(value)
@@ -211,25 +237,38 @@ def clean_mat(raw, current: dict | None = None) -> dict | None:
         if not MAT_SIZE[0] <= value <= MAT_SIZE[1]:
             raise ValueError("The passe-partout size is outside the supported range")
         mat["size"][shape] = round(value, 3)
+    for shape, value in ratios.items():
+        if value not in MAT_RATIOS:
+            raise ValueError("Choose a photo shape from the list")
+        mat["ratio"][shape] = value
     return mat
 
 
-def mat_window(size: tuple[int, int], photo_aspect: float, scale: float) -> tuple[int, int, int, int]:
-    """Where the photo shows through the mat: the photo's own shape, as large as `scale` of the largest that
+def mat_aspect(mat: dict, shape: str, photo_aspect: float) -> float:
+    """The window's width / height for this screen shape."""
+    return MAT_RATIOS.get((mat.get("ratio") or {}).get(shape, "photo")) or photo_aspect
+
+
+def mat_window(size: tuple[int, int], aspect: float, scale: float) -> tuple[int, int, int, int]:
+    """Where the photo shows through the mat: a window of `aspect`, as large as `scale` of the largest that
     fits the screen, centred left to right and a little above the middle (a wider bottom, as framers do)."""
     width, height = size
-    fit_w, fit_h = (
-        (width, width / photo_aspect) if photo_aspect > width / height else (height * photo_aspect, height)
-    )
+    fit_w, fit_h = (width, width / aspect) if aspect > width / height else (height * aspect, height)
     win_w, win_h = max(1, round(fit_w * scale)), max(1, round(fit_h * scale))
     left = (width - win_w) // 2
     top = round((height - win_h) * 0.45)
     return (left, top, left + win_w, top + win_h)
 
 
-def photo_picture(image: Image.Image, shape: str, design: dict, size: tuple[int, int]) -> Image.Image:
-    """A photo for a screen of `size` and `shape`: framed the way the user chose, adjusted, and, with a
-    passe-partout, set in a mat (the mat itself is never adjusted, so it stays clean white or black)."""
+def photo_picture(
+    image: Image.Image,
+    shape: str,
+    design: dict,
+    size: tuple[int, int],
+    inks: tuple[str, ...] | list[str] = (),
+) -> Image.Image:
+    """A photo for a screen of `size` and `shape` with these `inks`: framed the way the user chose, adjusted,
+    and, with a passe-partout, set in a mat (the mat itself is never adjusted, so it stays one clean colour)."""
     image = image.convert("RGB")
     framing = (design.get("crop") or {}).get(shape)
     mat = design.get("mat")
@@ -239,18 +278,22 @@ def photo_picture(image: Image.Image, shape: str, design: dict, size: tuple[int,
             design.get("adjust"),
         )
     scale = float((mat.get("size") or {}).get(shape, MAT_DEFAULT_SIZE))
-    left, top, right, bottom = mat_window(size, image.width / image.height, scale)
+    left, top, right, bottom = mat_window(size, mat_aspect(mat, shape, image.width / image.height), scale)
     window = (right - left, bottom - top)
     photo = image.crop(crop_box(image.size, window[0] / window[1], framing)).resize(
         window, Image.Resampling.LANCZOS
     )
-    canvas = Image.new("RGB", size, MAT_COLOURS.get(mat.get("colour"), MAT_COLOURS["white"]))
+    colour = mat.get("colour", "white") if mat.get("colour") in MAT_COLOURS else "white"
+    if inks and colour not in inks:
+        colour = "black"  # blue or green on a four-colour screen, as drawings do
+    canvas = Image.new("RGB", size, MAT_COLOURS[colour])
     canvas.paste(_adjusted(photo, design.get("adjust")), (left, top))
-    if mat.get("colour", "white") == "white":
-        # The cut edge of the mat: a fine dark line, so a light photo still has its edge.
+    if mat.get("line", True):
+        # The cut edge of the mat: a fine line, dark on a light mat and white on a dark one.
         line = max(1, size[0] // 400)
+        ink = (0, 0, 0) if colour in ("white", "yellow") else (255, 255, 255)
         ImageDraw.Draw(canvas).rectangle(
-            (left - line, top - line, right + line - 1, bottom + line - 1), outline=(40, 40, 40), width=line
+            (left - line, top - line, right + line - 1, bottom + line - 1), outline=ink, width=line
         )
     return canvas
 
@@ -282,7 +325,7 @@ def design_image(folder: Path, design: dict, panel: dict, portrait: bool = False
     original = folder / "original.png"
     shape = "portrait" if portrait else "landscape"
     if photo and template in (None, "photo") and original.is_file():
-        return photo_picture(Image.open(original), shape, design, size), True
+        return photo_picture(Image.open(original), shape, design, size, panel.get("colours", ())), True
     scale = max(1, panel["width"] // WIDTH)
     if template == "drawing":
         # The finished drawing at full size (older drawings: their 400×300 picture), fitted to this screen.

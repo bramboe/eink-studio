@@ -322,14 +322,21 @@ def test_photo_framing(page, app_url):
         arg=item["id"],
     )
     # A passe-partout: on, the mat shows on the preview, smaller for portrait screens.
-    page.locator("#mat-on").check()
+    page.locator(".mat-row #mat-on").check()
     expect(page.locator(".panel .mat-window")).to_be_visible()
     page.locator("#mat-size").fill("60")
     page.wait_for_function(
         """async id => (await (await fetch('/api/designs')).json()).find(d => d.id === id).mat?.size?.portrait === 0.6""",
         arg=item["id"],
     )
-    page.locator("#mat-on").uncheck()
+    page.locator("#mat-ratio").select_option("1:1")
+    page.locator("#mat-colour [data-colour=black]").click()
+    page.wait_for_function(
+        """async id => { const m = (await (await fetch('/api/designs')).json()).find(d => d.id === id).mat;
+          return m?.ratio?.portrait === '1:1' && m.colour === 'black' && m.size?.portrait === 0.6; }""",
+        arg=item["id"],
+    )
+    page.locator(".mat-row #mat-on").uncheck()
     expect(page.locator(".panel .mat-window")).to_be_hidden()
     page.locator("#photo-centre").click()
     page.wait_for_function(

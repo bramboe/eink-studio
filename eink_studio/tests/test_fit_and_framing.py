@@ -63,10 +63,28 @@ class CropTests(unittest.TestCase):
 class MatTests(unittest.TestCase):
     def test_clean_mat(self):
         self.assertIsNone(clean_mat(None))
-        self.assertEqual(clean_mat({}), {"colour": "white", "size": {}})
-        merged = clean_mat({"size": {"portrait": 0.6}}, {"colour": "black", "size": {"landscape": 0.9}})
-        self.assertEqual(merged, {"colour": "black", "size": {"landscape": 0.9, "portrait": 0.6}})
-        for bad in ({"colour": "red"}, {"size": {"portrait": 0.2}}, {"size": {"square": 0.5}}, {"width": 1}):
+        self.assertEqual(clean_mat({}), {"colour": "white", "line": True, "size": {}, "ratio": {}})
+        merged = clean_mat(
+            {"size": {"portrait": 0.6}, "ratio": {"portrait": "4:5"}, "line": False},
+            {"colour": "black", "size": {"landscape": 0.9}},
+        )
+        self.assertEqual(
+            merged,
+            {
+                "colour": "black",
+                "line": False,
+                "size": {"landscape": 0.9, "portrait": 0.6},
+                "ratio": {"portrait": "4:5"},
+            },
+        )
+        for bad in (
+            {"colour": "pink"},
+            {"size": {"portrait": 0.2}},
+            {"size": {"square": 0.5}},
+            {"width": 1},
+            {"ratio": {"portrait": "7:3"}},
+            {"line": "yes"},
+        ):
             with self.assertRaises(ValueError):
                 clean_mat(bad)
 
@@ -198,7 +216,21 @@ class FramingTests(unittest.TestCase):
         smaller = self.preview(shape="portrait", panel="spectra6_133")
         self.assertLess(sum(smaller.getpixel((150, 800))), 120)
         item = next(d for d in self.client.get("/api/designs").json() if d["id"] == self.item["id"])
-        self.assertEqual(item["mat"], {"colour": "black", "size": {"portrait": 0.5}})
+        self.assertEqual(
+            item["mat"], {"colour": "black", "line": True, "size": {"portrait": 0.5}, "ratio": {}}
+        )
+        # A square red window on a PicPak, and blue (not on four-colour screens) turns black there.
+        self.client.put(
+            f"/api/designs/{self.item['id']}",
+            json={"mat": {"colour": "red", "ratio": {"landscape": "1:1"}, "size": {"landscape": 0.9}}},
+        )
+        square = self.preview()
+        row = [x for x in range(400) if not _is(square.getpixel((x, 140)), (164, 63, 55))]
+        self.assertTrue(_is(square.getpixel((5, 5)), (164, 63, 55)))
+        self.assertAlmostEqual(row[-1] - row[0], 0.9 * 300, delta=6)
+        self.client.put(f"/api/designs/{self.item['id']}", json={"mat": {"colour": "blue"}})
+        self.assertLess(sum(self.preview().getpixel((5, 5))), 120)
+        self.assertEqual(self.preview(panel="spectra6_133").getpixel((5, 5))[2] > 120, True)
         # Off again: the photo fills the screen.
         self.client.put(f"/api/designs/{self.item['id']}", json={"mat": None})
         self.assertTrue(
