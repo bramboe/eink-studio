@@ -91,8 +91,24 @@ def _palette_image(colours) -> Image.Image:
     return image
 
 
-def render_for(panel: dict, image: Image.Image, photo: bool) -> PanelRender:
-    """Turn an RGB picture into this panel's frame bytes and preview. Photos are dithered; text stays crisp."""
+ORIENTATIONS = ("landscape", "portrait")
+
+
+def render_for(panel: dict, image: Image.Image, photo: bool, portrait: bool = False) -> PanelRender:
+    """Turn an RGB picture into this panel's frame bytes and preview. Photos are dithered; text stays crisp.
+
+    A portrait screen hangs turned a quarter clockwise: the picture is upright (3:4), the frame is that picture
+    turned back to the panel's own landscape rows, and the preview stays upright."""
+    if not portrait:
+        return _render_native(panel, image, photo)
+    native = _render_native(panel, image.convert("RGB").rotate(90, expand=True), photo)
+    upright = Image.open(io.BytesIO(native.preview)).rotate(-90, expand=True)
+    buffer = io.BytesIO()
+    upright.save(buffer, format="PNG", optimize=True)
+    return PanelRender(native.frame, buffer.getvalue())
+
+
+def _render_native(panel: dict, image: Image.Image, photo: bool) -> PanelRender:
     if panel["id"] == "picpak_42":
         small = image if image.size == (WIDTH, HEIGHT) else fit_image(image)
         result = (render_rgb if photo else render_flat)(small.convert("RGB").tobytes())
@@ -136,9 +152,10 @@ def _adjusted(image: Image.Image, adjust: dict | None) -> Image.Image:
     return image
 
 
-def design_image(folder: Path, design: dict, panel: dict) -> tuple[Image.Image, bool]:
-    """The item as an RGB picture at the panel's size, and whether it is a photo (dithered)."""
-    size = (panel["width"], panel["height"])
+def design_image(folder: Path, design: dict, panel: dict, portrait: bool = False) -> tuple[Image.Image, bool]:
+    """The item as an upright RGB picture at the panel's size (turned to 3:4 for a portrait screen), and
+    whether it is a photo (dithered)."""
+    size = (panel["height"], panel["width"]) if portrait else (panel["width"], panel["height"])
     template = design.get("template")
     photo = design.get("type", "photo") == "photo"
     original = folder / "original.png"
@@ -154,6 +171,7 @@ def design_image(folder: Path, design: dict, panel: dict) -> tuple[Image.Image, 
                 design.get("config") or design.get("template_values") or {},
                 source,
                 resolution=scale,
+                portrait=portrait,
             )
             return (image if image.size == size else fit_image(image, size=size)), photo
         except ValueError:
@@ -162,12 +180,14 @@ def design_image(folder: Path, design: dict, panel: dict) -> tuple[Image.Image, 
     return _upscaled(folder, size), photo
 
 
-def design_render(folder: Path, design: dict, panel: dict) -> PanelRender:
-    """The item rendered for this panel, kept beside the item until the item changes."""
-    if panel["id"] == DEFAULT_PANEL:
+def design_render(folder: Path, design: dict, panel: dict, orientation: str = "landscape") -> PanelRender:
+    """The item rendered for this panel and orientation, kept beside the item until the item changes."""
+    portrait = orientation == "portrait"
+    if panel["id"] == DEFAULT_PANEL and not portrait:
         return PanelRender((folder / "frame.bin").read_bytes(), (folder / "preview.png").read_bytes())
-    stamp_path = folder / f"panel-{panel['id']}.json"
-    frame_path, preview_path = folder / f"panel-{panel['id']}.bin", folder / f"panel-{panel['id']}.png"
+    key = f"panel-{panel['id']}" + ("-portrait" if portrait else "")
+    stamp_path = folder / f"{key}.json"
+    frame_path, preview_path = folder / f"{key}.bin", folder / f"{key}.png"
     stamp = _read_json(stamp_path, None)
     if (
         isinstance(stamp, dict)
@@ -176,17 +196,20 @@ def design_render(folder: Path, design: dict, panel: dict) -> PanelRender:
         and preview_path.is_file()
     ):
         return PanelRender(frame_path.read_bytes(), preview_path.read_bytes())
-    image, photo = design_image(folder, design, panel)
-    result = render_for(panel, image, photo)
+    image, photo = design_image(folder, design, panel, portrait)
+    result = render_for(panel, image, photo, portrait)
     frame_path.write_bytes(result.frame)
     preview_path.write_bytes(result.preview)
     write_json(stamp_path, {"updated_at": design.get("updated_at")})
     return result
 
 
-def design_slice(folder: Path, design: dict, panel: dict, index: int, count: int) -> PanelRender:
+def design_slice(
+    folder: Path, design: dict, panel: dict, index: int, count: int, orientation: str = "landscape"
+) -> PanelRender:
     """One vertical slice of the item, stretched to the whole panel (a picture split over screens)."""
-    image, photo = design_image(folder, design, panel)
+    portrait = orientation == "portrait"
+    image, photo = design_image(folder, design, panel, portrait)
     left, right = image.width * index // count, image.width * (index + 1) // count
     sliced = image.crop((left, 0, right, image.height)).resize(image.size, Image.Resampling.LANCZOS)
-    return render_for(panel, sliced, photo)
+    return render_for(panel, sliced, photo, portrait)

@@ -348,10 +348,9 @@ def build_router(settings: Settings):
                 raise HTTPException(422, "Brightness and contrast must be numbers") from err
             if not -80 <= brightness <= 80 or not -60 <= contrast <= 90:
                 raise HTTPException(422, "Brightness or contrast is outside the supported range")
-            original = Image.open(original_path).convert("RGB")
+            original = fit_image(Image.open(original_path))
             adjusted = ImageEnhance.Brightness(original).enhance(max(0.1, 1 + brightness / 100))
             adjusted = ImageEnhance.Contrast(adjusted).enhance(max(0.1, 1 + contrast / 100))
-            adjusted = fit_image(adjusted)
             source = adjusted
             result = render_rgb(adjusted.tobytes())
             metadata["adjust"] = {"brightness": brightness, "contrast": contrast}
