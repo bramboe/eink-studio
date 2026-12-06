@@ -89,7 +89,12 @@ async def _schedule_tick(settings: Settings) -> None:
                 )
                 if design:
                     display_item(
-                        settings, device["id"], design, assignment=prior, slice_info=prior.get("slice")
+                        settings,
+                        device["id"],
+                        design,
+                        assignment=prior,
+                        slice_info=prior.get("slice"),
+                        via={"rule_ended": True},
                     )
                 else:
                     set_assignment(settings, device["id"], None)
@@ -105,7 +110,7 @@ async def _schedule_tick(settings: Settings) -> None:
                         index = int(record.get("index", 0)) % len(ids)
                         design = _read_json(settings.data_dir / "designs" / ids[index] / "design.json", None)
                         if design:
-                            display_item(settings, device["id"], design)
+                            display_item(settings, device["id"], design, via={"rule_ended": True})
             runtime["overrides"].pop(device["id"], None)
             changed = True
 

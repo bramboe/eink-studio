@@ -10,10 +10,10 @@ import { haMode } from "./library.js";
 import { loadEntities } from "./editor.js";
 
 /* One screen on its own page: Overview (what it shows, what comes next, details), Content (its playlist
-   or item), Display (how and when it updates) and Button (what a press does). Opened from Home and
+   or item), Display (how and when it updates), Button (what a press does) and Activity (what happened). Opened from Home and
    from the Screens panel; "Screens" in the breadcrumb goes back with this screen still selected. */
 
-const TABS = [["overview", "Overview"], ["content", "Content"], ["display", "Display"], ["button", "Button"]];
+const TABS = [["overview", "Overview"], ["content", "Content"], ["display", "Display"], ["button", "Button"], ["activity", "Activity"]];
 const tabsFor = d => TABS.filter(([id]) => id !== "button" || panelOf(d).button);
 const inksOf = d => panelOf(d).colours.map(c => [c[0].toUpperCase() + c.slice(1), INK_HEX[c]]);
 const base = d => d.override?.assignment || d.assignment;
@@ -40,7 +40,7 @@ export function renderScreenPage() {
   box.append(el("div", "sdp-head-wrap"), el("div", "sdp-tabs"), el("div", "sdp-body"));
   renderHead(d);
   const body = $(".sdp-body", box);
-  ({ overview, content, display, button: buttonTab })[state.screenTab](d, body);
+  ({ overview, content, display, button: buttonTab, activity: activityTab })[state.screenTab](d, body);
 }
 
 function renderHead(d) {
@@ -64,7 +64,8 @@ function renderHead(d) {
   const count = pl ? pl.design_ids.length : base(d)?.item_id ? 1 : 0;
   for (const [id, label] of tabsFor(d)) {
     const b = el("button", "sdp-tab"); b.type = "button"; b.setAttribute("role", "tab"); b.setAttribute("aria-selected", String(id === state.screenTab));
-    b.innerHTML = esc(label) + (id === "content" && count ? ` <span class="n">${count}</span>` : "");
+    const n = id === "content" ? count : id === "activity" ? d.activity_today || 0 : 0;
+    b.innerHTML = esc(label) + (n ? ` <span class="n"${id === "activity" ? ' title="Today"' : ""}>${n}</span>` : "");
     b.onclick = () => {
       const dirty = $("#screen-detail form[data-dirty='true']");
       if (dirty && !confirm("Discard unsaved changes?")) return;
@@ -278,3 +279,81 @@ function buttonTab(d, body) {
     return cfg;
   });
 }
+
+/* ---------- Activity ---------- */
+const SETTING_LABELS = {
+  orientation: v => v === "portrait" ? "Turned to portrait" : "Turned to landscape",
+  checkin_minutes: v => "Checks in " + minutesLabel(v).toLowerCase(),
+  connection: v => "Connects over " + (CONNECTIONS[v] || v),
+  led: v => v === "off" ? "Status light off" : "Status light on press",
+  wake_on_motion: v => v ? "Wakes on motion" : "No longer wakes on motion",
+  rotate_180: v => v ? "Mounted upside down" : "Mounted the right way up",
+  quiet: v => v?.from ? `Quiet hours ${v.from}–${v.to}` : "No quiet hours",
+  night: v => v?.from ? `Night mode ${v.from}–${v.to}` : "Night mode off",
+  button: () => "Button actions changed",
+};
+const dayLabel = date => {
+  const start = d => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((start(new Date()) - start(date)) / 864e5);
+  return days === 0 ? "Today" : days === 1 ? "Yesterday" : date.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });
+};
+function describe(entry) {
+  const via = entry.via || {};
+  switch (entry.kind) {
+    case "added": return { ic: "plus", title: "Added" };
+    case "shown": {
+      const why = via.playlist_id ? "Playlist " + (playlistById(via.playlist_id)?.name || "(removed)")
+        : via.rule_id ? "Rule " + (state.rules.find(r => r.id === via.rule_id)?.name || "(removed)")
+        : via.press ? `After a ${via.press} press`
+        : via.turned ? `Drawn again for ${via.turned}`
+        : via.rule_ended ? "Back after a rule ended" : "Chosen by hand";
+      const part = entry.slice ? ` · part ${entry.slice.index + 1} of ${entry.slice.count}` : "";
+      return { ic: "show", title: "Showed " + (entry.item?.name || "an item"), sub: why + part, item: entry.item };
+    }
+    case "cleared": return { ic: "x", title: "Cleared" };
+    case "checkin": return entry.count > 1
+      ? { ic: "refresh", title: `Checked in ${entry.count} times`, sub: `${time(entry.first_at)}–${time(entry.at)}` }
+      : { ic: "refresh", title: "Checked in" };
+    case "press": return { ic: "bolt", title: gestureLabels[entry.press] || "Button press", sub: actionLabels[entry.action] || entry.action };
+    case "settings": {
+      const lines = Object.entries(entry.changes || {}).map(([k, v]) => SETTING_LABELS[k] ? SETTING_LABELS[k](v) : null).filter(Boolean);
+      return { ic: "gear", title: lines.length === 1 ? lines[0] : "Settings changed", sub: lines.length > 1 ? lines.join(" · ") : "" };
+    }
+    case "renamed": return { ic: "edit", title: "Renamed to " + (entry.name || "") };
+    default: return { ic: "check", title: entry.kind };
+  }
+}
+function activityTab(d, body) {
+  const card = el("section", "card sdp-activity"); card.setAttribute("aria-label", "Activity");
+  card.innerHTML = `<div class="act-head"><h2>Activity</h2><p class="hint">What happened on this screen, newest first. The last 300 events are kept.</p></div><div class="act-list"><p class="hint">Loading…</p></div>`;
+  body.append(card);
+  const list = $(".act-list", card);
+  const draw = entries => {
+    list.replaceChildren();
+    if (!entries.length) {
+      list.append(el("p", "hint", "Nothing has happened on this screen yet."));
+      const now = el("button", "btn tint", "Show something now"); now.type = "button"; now.onclick = () => picker([d], "temporary");
+      list.append(now); return;
+    }
+    let day = null, group = null;
+    for (const entry of entries) {
+      const when = new Date(entry.at), label = dayLabel(when);
+      if (label !== day) { day = label; list.append(el("h3", "act-day", label)); group = el("ol", "act-day-list"); list.append(group); }
+      const info = describe(entry), row = el("li", "act-row");
+      const thumb = info.item && designById(info.item.id) ? `<img class="act-thumb" alt="" loading="lazy" src="api/designs/${enc(info.item.id)}/preview">` : "";
+      row.innerHTML = `<time class="act-time" datetime="${esc(entry.at)}">${esc(time(entry.at))}</time><span class="act-ic">${icon(info.ic)}</span>
+        <div class="act-text"><strong>${esc(info.title)}</strong>${info.sub ? `<small>${esc(info.sub)}</small>` : ""}</div>${thumb}`;
+      group.append(row);
+    }
+  };
+  // The page is drawn again on every refresh: show what we had straight away, then what is new.
+  const known = activityCache.get(d.id);
+  if (known) draw(JSON.parse(known));
+  api("devices/" + enc(d.id) + "/activity").then(entries => {
+    const text = JSON.stringify(entries);
+    if (text === activityCache.get(d.id) && known) return;
+    activityCache.set(d.id, text);
+    if (list.isConnected) draw(entries);
+  }).catch(e => { if (!known) list.replaceChildren(el("p", "hint", "Could not load the activity: " + e.message)); });
+}
+const activityCache = new Map();

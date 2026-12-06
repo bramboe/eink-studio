@@ -11,6 +11,7 @@ import io
 
 from fastapi.responses import FileResponse, Response
 
+from eink_studio import activity
 from eink_studio.config import Settings
 from eink_studio.schedule import (
     _write as _write_schedule,
@@ -447,7 +448,17 @@ def build_router(settings: Settings):
         area = payload.get("area_id")
         if area is not None and (not isinstance(area, str) or len(area) > 100):
             raise HTTPException(422, "Invalid area")
-        return update_device(settings, device_id, payload)
+        before = get_device(settings, device_id)
+        screen = update_device(settings, device_id, payload)
+        if "name" in payload and payload["name"] != before["name"]:
+            activity.record(settings, device_id, "renamed", name=payload["name"])
+        return screen
+
+    @router.get("/api/devices/{device_id}/activity")
+    async def screen_activity(device_id: str) -> list:
+        """What happened on this screen, newest first."""
+        get_device(settings, device_id)
+        return list(reversed(activity.read(settings, device_id)))
 
     @router.put("/api/devices/order")
     async def order_screens(payload: list = Body(...)) -> list:
@@ -526,7 +537,13 @@ def build_router(settings: Settings):
             except HTTPException:
                 design = None
             if design is not None:
-                display_item(settings, device_id, design, slice_info=state.get("slice"))
+                display_item(
+                    settings,
+                    device_id,
+                    design,
+                    slice_info=state.get("slice"),
+                    via={"turned": screen["settings"]["orientation"]},
+                )
         return screen
 
     @router.post("/api/devices/{device_id}/refresh")
@@ -545,6 +562,8 @@ def build_router(settings: Settings):
             await validate_mapping({**device["settings"]["button"], press: choice})
         checkin(settings, device_id)
         action = choice["action"]
+        if "try_action" not in payload:
+            activity.record(settings, device_id, "press", press=press, action=action)
         now = datetime.now(timezone.utc)
         event = {"screen_id": device_id, "press": press, "action": action, "pressed_at": now.isoformat()}
         playlist_id = (device.get("assignment") or {}).get("playlist_id")
@@ -561,7 +580,12 @@ def build_router(settings: Settings):
                 index = 0
                 if shown in items and action != "switch_playlist":
                     index = (items.index(shown) + (-1 if action == "previous_item" else 1)) % len(items)
-                display_item(settings, device_id, _read_design(_design_path(settings, items[index])))
+                display_item(
+                    settings,
+                    device_id,
+                    _read_design(_design_path(settings, items[index])),
+                    via={"press": press},
+                )
         elif action == "show_item":
             await assign_screens(
                 {"device_ids": [device_id], "assignment": {"type": "item", "item_id": choice["item_id"]}}

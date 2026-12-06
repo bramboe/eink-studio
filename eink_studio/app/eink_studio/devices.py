@@ -11,6 +11,7 @@ from pathlib import Path
 from fastapi import HTTPException
 from PIL import Image
 
+from . import activity
 from .config import Settings
 from .storage import _read_json as _read, write_json as _write, transaction
 from .panels import DEFAULT_PANEL, ORIENTATIONS, PANELS, design_render, design_slice, panel_for
@@ -136,6 +137,14 @@ def update_settings(settings: Settings, device_id: str, values: dict) -> dict:
             raise HTTPException(422, "Choose a start and end time")
     if values == current:
         return device
+    activity.record(
+        settings,
+        device_id,
+        "settings",
+        changes={
+            key: value for key, value in values.items() if key != "version" and current.get(key) != value
+        },
+    )
     values = {**values, "version": current["version"] + 1}
     now = datetime.now(timezone.utc)
     due = device.get("next_checkin") or (now + timedelta(minutes=current["checkin_minutes"])).isoformat()
@@ -160,6 +169,7 @@ def checkin(settings: Settings, device_id: str) -> dict:
         remove_device(settings, device_id)
         shutil.rmtree(_state_dir(settings, device_id), ignore_errors=True)
         return {**device, "removed": True}
+    activity.record(settings, device_id, "checkin")
     return update_device(
         settings,
         device_id,
@@ -215,6 +225,7 @@ def _state_dir(settings: Settings, device_id: str) -> Path:
 
 def list_devices(settings: Settings) -> list[dict]:
     result = []
+    midnight = datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
     for device in sorted(_load_inventory(settings), key=lambda item: int(item.get("order", 0))):
         due = device.get("next_checkin")
         night = (device.get("applied_settings") or device["settings"])["night"]
@@ -253,6 +264,7 @@ def list_devices(settings: Settings) -> list[dict]:
                 "last_seen": device.get("last_seen") or state.get("updated_at"),
                 "expected_checkin_seconds": device["settings"]["checkin_minutes"] * 60,
                 "pending": device.get("pending", []),
+                "activity_today": activity.count_since(settings, device["id"], midnight),
             }
         )
     return result
@@ -336,6 +348,7 @@ def create_simulated_device(
     )
     inventory.append(item)
     _write(_device_file(settings), inventory)
+    activity.record(settings, item["id"], "added")
     return item
 
 
@@ -346,8 +359,11 @@ def display_item(
     *,
     assignment: dict | None = None,
     slice_info: dict | None = None,
+    via: dict | None = None,
 ) -> dict:
-    """Render a fixed item (or one of its vertical slices) onto one screen, for that screen's panel."""
+    """Render a fixed item (or one of its vertical slices) onto one screen, for that screen's panel.
+
+    `via` says why, for the screen's activity; without it, it follows from the assignment."""
     device = get_device(settings, device_id)
     panel = panel_for(device)
     orientation = device["settings"].get("orientation", "landscape")
@@ -397,6 +413,19 @@ def display_item(
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
     _write(folder / "state.json", state)
+    if via is None:
+        via = {
+            key: (assignment or {})[key] for key in ("rule_id", "playlist_id") if (assignment or {}).get(key)
+        }
+        via = {"rule_id": via["rule_id"]} if "rule_id" in via else via
+    activity.record(
+        settings,
+        device_id,
+        "shown",
+        item={"id": item["id"], "name": item["name"]},
+        via=via,
+        **({"slice": slice_info} if slice_info else {}),
+    )
     if device_id == "simulator":
         legacy = settings.data_dir / "simulator"
         legacy.mkdir(parents=True, exist_ok=True)
@@ -418,6 +447,7 @@ def clear_display(settings: Settings, device_id: str) -> None:
         for name in ("frame.bin", "preview.png"):
             (folder / name).unlink(missing_ok=True)
         _write(folder / "state.json", {"current_item": None, "state": "idle"})
+    activity.record(settings, device_id, "cleared")
 
 
 def image_path(settings: Settings, device_id: str, filename: str) -> Path:
