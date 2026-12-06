@@ -11,6 +11,7 @@ from . import __version__
 from .config import Settings, load_settings
 from .ha_installer import bundled_version, ensure_integration
 from .move import import_moved_data
+from .panels import public_panels
 from .render import FRAME_BYTES, HEIGHT, WIDTH
 from .devices import (
     list_devices as get_devices,
@@ -73,6 +74,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "version": __version__,
             "mode": "ha_app" if settings.is_ha_app else "standalone",
             "panel": {"width": WIDTH, "height": HEIGHT, "frame_bytes": FRAME_BYTES},
+            "panels": public_panels(),
             "integration": {
                 "bundled_version": bundled_version(),
                 "installed_version": str(integration.installed_version)

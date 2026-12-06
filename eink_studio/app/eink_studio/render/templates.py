@@ -321,6 +321,57 @@ def font_catalog() -> dict:
     }
 
 
+# Templates are laid out on 400×300. A bigger panel draws the same layout `scale` times larger, so text and
+# lines stay sharp: coordinates, line widths and font sizes are multiplied, measurements divided back.
+_RES: ContextVar[int] = ContextVar("eink_studio_template_scale", default=1)
+
+
+class _ScaledDraw:
+    def __init__(self, draw: ImageDraw.ImageDraw, k: int):
+        self._draw, self._k = draw, k
+
+    def _xy(self, xy):
+        return tuple(v * self._k for v in xy)
+
+    def text(self, xy, text, *, fill=None, font=None, stroke_width=0, stroke_fill=None):
+        self._draw.text(
+            self._xy(xy),
+            text,
+            fill=fill,
+            font=font,
+            stroke_width=stroke_width * self._k,
+            stroke_fill=stroke_fill,
+        )
+
+    def textlength(self, text, font=None):
+        return self._draw.textlength(text, font=font) / self._k
+
+    def textbbox(self, xy, text, font=None, **kwargs):
+        return tuple(v / self._k for v in self._draw.textbbox(self._xy(xy), text, font=font, **kwargs))
+
+    def rectangle(self, box, fill=None, outline=None, width=1):
+        self._draw.rectangle(self._xy(box), fill=fill, outline=outline, width=width * self._k)
+
+    def line(self, xy, fill=None, width=1):
+        self._draw.line(self._xy(xy), fill=fill, width=width * self._k)
+
+    def ellipse(self, box, fill=None, outline=None, width=1):
+        self._draw.ellipse(self._xy(box), fill=fill, outline=outline, width=width * self._k)
+
+
+def _size() -> tuple[int, int]:
+    return WIDTH * _RES.get(), HEIGHT * _RES.get()
+
+
+def _new(colour) -> Image.Image:
+    return Image.new("RGB", _size(), colour)
+
+
+def _draw(image: Image.Image):
+    k = _RES.get()
+    return ImageDraw.Draw(image) if k == 1 else _ScaledDraw(ImageDraw.Draw(image), k)
+
+
 @lru_cache(maxsize=512)
 def _load_font(size: int, family: str | None, bold: bool):
     entry = font_families().get(family) if family else None
@@ -341,7 +392,7 @@ def _load_font(size: int, family: str | None, bold: bool):
 def _font(size: int, face: str | None = None, bold: bool | None = None):
     style = _STYLE.get() or {"face": "sans", "bold": False, "scale": 1.0}
     family = resolve_face(face) if face else style["face"]
-    return _load_font(max(6, int(size)), family, style["bold"] if bold is None else bold)
+    return _load_font(max(6, int(size)) * _RES.get(), family, style["bold"] if bold is None else bold)
 
 
 def _scaled(size: int) -> int:
@@ -496,9 +547,13 @@ def _fit(
 
 
 def create_template(
-    template_id: str, values: dict[str, Any] | None = None, source: Image.Image | None = None
+    template_id: str,
+    values: dict[str, Any] | None = None,
+    source: Image.Image | None = None,
+    *,
+    resolution: int = 1,
 ) -> Image.Image:
-    """Return a 400×300 RGB canvas for the requested content type, in the item's own typeface and colours."""
+    """Return a 400×300 RGB canvas (times `resolution`) for the content type, in the item's own typeface and colours."""
     values = values or {}
     scale = {"S": 0.86, "M": 1.0, "L": 1.16}.get(str(values.get("scale", "M")).upper(), 1.0)
     token = _STYLE.set(
@@ -508,9 +563,11 @@ def create_template(
             "scale": scale,
         }
     )
+    res = _RES.set(max(1, int(resolution)))
     try:
         return _create(template_id, values, source)
     finally:
+        _RES.reset(res)
         _STYLE.reset(token)
 
 
@@ -525,25 +582,25 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
     if spec["needs_image"] and source is None:
         raise ValueError("This template requires an image")
     if template_id in {"photo", "drawing"}:
-        return ImageOps.fit(source.convert("RGB"), (WIDTH, HEIGHT), Image.Resampling.LANCZOS)
+        return ImageOps.fit(source.convert("RGB"), _size(), Image.Resampling.LANCZOS)
     if template_id == "photo_clock":
-        image = ImageOps.fit(source.convert("RGB"), (WIDTH, HEIGHT), Image.Resampling.LANCZOS)
-        draw = ImageDraw.Draw(image)
+        image = ImageOps.fit(source.convert("RGB"), _size(), Image.Resampling.LANCZOS)
+        draw = _draw(image)
         draw.rectangle((0, 236, WIDTH, HEIGHT), fill=_BLACK)
         _text(draw, (22, 250), values.get("time", "12:34"), size=34, fill=_WHITE)
         return image
 
     background = _colour(values.get("background_colour"), _WHITE)
-    canvas = Image.new("RGB", (WIDTH, HEIGHT), background)
-    draw = ImageDraw.Draw(canvas)
+    canvas = _new(background)
+    draw = _draw(canvas)
     ink = _ink(values, "text_colour", background)
 
     if template_id == "text":
         size = {"S": 30, "M": 42, "L": 58, "XL": 80}.get(str(values.get("size", "M")).upper(), 42)
         fg, bg = _pair(values.get("colour_scheme", "black-white"))
-        canvas = Image.new("RGB", (WIDTH, HEIGHT), bg)
+        canvas = _new(bg)
         _fit(
-            ImageDraw.Draw(canvas),
+            _draw(canvas),
             _safe(values.get("text", ""), 400),
             (18, 18, WIDTH - 18, HEIGHT - 18),
             size=size,
@@ -662,8 +719,8 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
         )
         if alert:
             background = _colour(values.get("alert_colour"), _RED)
-            canvas = Image.new("RGB", (WIDTH, HEIGHT), background)
-            draw = ImageDraw.Draw(canvas)
+            canvas = _new(background)
+            draw = _draw(canvas)
             ink = _ink(values, "alert_text_colour", background)
         fg = ink
         if template_id == "energy":

@@ -258,7 +258,10 @@ def build_router(settings: Settings):
         area = payload.get("area_id")
         if area is not None and (not isinstance(area, str) or len(area) > 100):
             raise HTTPException(422, "Invalid area")
-        screen = create_simulated_device(settings, payload.get("name"), payload.get("case_color", "black"))
+        panel = payload.get("panel", "picpak_42") if kind == "simulator" else "picpak_42"
+        screen = create_simulated_device(
+            settings, payload.get("name"), payload.get("case_color", "black"), panel
+        )
         if area:
             screen = update_device(settings, screen["id"], {"area_id": area})
         if address:

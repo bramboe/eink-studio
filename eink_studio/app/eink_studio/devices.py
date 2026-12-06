@@ -13,7 +13,7 @@ from PIL import Image
 
 from .config import Settings
 from .storage import _read_json as _read, write_json as _write, transaction
-from .render import fit_image, render_flat, render_rgb
+from .panels import DEFAULT_PANEL, PANELS, design_render, design_slice, panel_for
 
 _SEED = (
     ("simulator", "Living room", "black", 0),
@@ -111,7 +111,7 @@ def update_settings(settings: Settings, device_id: str, values: dict) -> dict:
         set(values) != set(current)
         or type(values["checkin_minutes"]) is not int
         or values["checkin_minutes"] not in (5, 15, 30, 60, 180)
-        or values["connection"] not in ("ble", "ble_wifi")
+        or values["connection"] not in panel_for(device)["connections"]
         or values["led"] not in ("on_press", "off")
         or any(type(values[key]) is not bool for key in ("wake_on_motion", "rotate_180"))
     ):
@@ -195,6 +195,7 @@ def _load_inventory(settings: Settings) -> list[dict]:
         item.setdefault("applied_settings_version", item["settings"]["version"])
         item.setdefault("firmware", {"mode": "simulator", "version": None})
         item.setdefault("area_id", None)
+        item.setdefault("panel", DEFAULT_PANEL)
     return devices
 
 
@@ -288,10 +289,16 @@ def set_assignments(settings: Settings, device_ids: list[str], assignment: dict 
 
 
 @transaction("devices.json")
-def create_simulated_device(settings: Settings, name: str, case_color: str) -> dict:
+def create_simulated_device(
+    settings: Settings, name: str, case_color: str, panel: str = DEFAULT_PANEL
+) -> dict:
     inventory = _load_inventory(settings)
     if not isinstance(name, str) or not name.strip() or len(name.strip()) > 60:
         raise HTTPException(422, "Enter a screen name of up to 60 characters")
+    if panel not in PANELS:
+        raise HTTPException(422, "Choose a kind of screen")
+    if not PANELS[panel]["case_colours"]:
+        case_color = "black"
     if case_color not in {"black", "white", "blue", "red"}:
         raise HTTPException(422, "Choose one of the four PicPak case colours")
     item = {
@@ -301,9 +308,15 @@ def create_simulated_device(settings: Settings, name: str, case_color: str) -> d
         "order": max((int(device.get("order", 0)) for device in inventory), default=-1) + 1,
         "kind": "simulator",
         "assignment": None,
+        "panel": panel,
     }
+    screen_settings = {**initial_settings(settings), **default_preferences(settings)}
+    if screen_settings["connection"] not in PANELS[panel]["connections"]:
+        screen_settings["connection"] = PANELS[panel]["connections"][0]
+    if not PANELS[panel]["button"]:
+        screen_settings["button"] = {gesture: {"action": "none"} for gesture in screen_settings["button"]}
     item.update(
-        settings={**initial_settings(settings), **default_preferences(settings)},
+        settings=screen_settings,
         firmware={"mode": "simulator", "version": None},
         applied_settings_version=1,
         area_id=None,
@@ -321,15 +334,14 @@ def display_item(
     assignment: dict | None = None,
     slice_info: dict | None = None,
 ) -> dict:
-    """Render a fixed item (or one of its vertical slices) onto one simulator."""
-    get_device(settings, device_id)
+    """Render a fixed item (or one of its vertical slices) onto one screen, for that screen's panel."""
+    panel = panel_for(get_device(settings, device_id))
     design_root = settings.data_dir / "designs" / design["id"]
-    frame_path = design_root / "frame.bin"
-    preview_path = design_root / "preview.png"
-    if not frame_path.is_file() or not preview_path.is_file():
+    if not (design_root / "frame.bin").is_file() or not (design_root / "preview.png").is_file():
         raise HTTPException(404, "Rendered item files are missing")
 
-    frame, preview = frame_path.read_bytes(), preview_path.read_bytes()
+    rendered = design_render(design_root, design, panel)
+    frame, preview = rendered.frame, rendered.preview
     if slice_info:
         try:
             index, count = int(slice_info["index"]), int(slice_info["count"])
@@ -337,18 +349,24 @@ def display_item(
             raise HTTPException(422, "Invalid split assignment") from err
         if count < 2 or count > 4 or index < 0 or index >= count:
             raise HTTPException(422, "Split count must be 2–4 and the slice index must be valid")
-        source_path = design_root / "source.png"
-        if source_path.is_file():
-            source = Image.open(source_path).convert("RGB")
+        if panel["id"] == DEFAULT_PANEL:
+            # The PicPak keeps slicing its own 400×300 picture, as before.
+            from .render import fit_image, render_flat, render_rgb
+
+            source_path = design_root / "source.png"
+            source = Image.open(
+                source_path if source_path.is_file() else design_root / "preview.png"
+            ).convert("RGB")
+            left, right = source.width * index // count, source.width * (index + 1) // count
+            sliced = source.crop((left, 0, right, source.height)).resize(
+                source.size, Image.Resampling.LANCZOS
+            )
+            flat = design.get("type") not in {"photo"}
+            result = (render_flat if flat else render_rgb)(fit_image(sliced).tobytes())
+            frame, preview = result.frame, result.preview_png()
         else:
-            source = Image.open(preview_path).convert("RGB")
-        left, right = source.width * index // count, source.width * (index + 1) // count
-        sliced = source.crop((left, 0, right, source.height)).resize(
-            (source.width, source.height), Image.Resampling.LANCZOS
-        )
-        flat = design.get("type") not in {"photo"}
-        result = (render_flat if flat else render_rgb)(fit_image(sliced).tobytes())
-        frame, preview = result.frame, result.preview_png()
+            sliced = design_slice(design_root, design, panel, index, count)
+            frame, preview = sliced.frame, sliced.preview
 
     folder = _state_dir(settings, device_id)
     folder.mkdir(parents=True, exist_ok=True)

@@ -1,0 +1,192 @@
+"""Screen profiles: what each kind of panel can show, and how a picture becomes its frame bytes.
+
+Every screen has one profile. Items are made once (at the PicPak's 400×300, the library's own size) and
+rendered again for a screen whose profile is bigger, from the best source the item has: a photo's original,
+or the template drawn sharp at the panel's resolution. That render is kept beside the item until the item
+changes.
+
+- picpak_42: the PicPak frame. 400×300, four colours (BWRY), Bluetooth or Wi-Fi, one round button.
+- spectra6_133: a Seeed XIAO ePaper kit with a 13.3″ E Ink Spectra 6 panel. 1600×1200, six colours, Wi-Fi,
+  no button. Frame bytes are two pixels per byte with the colour codes Spectra 6 controllers use; this has
+  not been checked on a real panel yet, and the preview colours are approximate.
+"""
+
+from __future__ import annotations
+
+import io
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageEnhance
+
+from .render import HEIGHT, WIDTH, fit_image, render_flat, render_rgb
+from .render.templates import create_template
+from .storage import _read_json, write_json
+
+DEFAULT_PANEL = "picpak_42"
+# Photos keep an original this large, so the biggest panel gets a sharp picture.
+SOURCE_SIZE = (1600, 1200)
+
+PANELS: dict[str, dict] = {
+    "picpak_42": {
+        "id": "picpak_42",
+        "name": "PicPak 4.2″",
+        "model": "PicPak",
+        "size": "4.2″",
+        "width": 400,
+        "height": 300,
+        "colours": ["black", "white", "yellow", "red"],
+        "colour_label": "4 colours",
+        "connections": ["ble", "ble_wifi"],
+        "button": True,
+        "case_colours": True,
+    },
+    "spectra6_133": {
+        "id": "spectra6_133",
+        "name": "XIAO 13.3″ Spectra 6",
+        "model": "XIAO ePaper 13.3″",
+        "size": "13.3″",
+        "width": 1600,
+        "height": 1200,
+        "colours": ["black", "white", "yellow", "red", "blue", "green"],
+        "colour_label": "6 colours",
+        "connections": ["wifi"],
+        "button": False,
+        "case_colours": False,
+    },
+}
+
+# Spectra 6: logical colours (for choosing), approximate panel colours (preview only) and controller codes.
+_SPECTRA_LOGICAL = ((0, 0, 0), (255, 255, 255), (255, 255, 0), (255, 0, 0), (0, 0, 255), (0, 255, 0))
+_SPECTRA_PREVIEW = (
+    (28, 30, 34),
+    (226, 226, 220),
+    (232, 208, 50),
+    (182, 36, 32),
+    (40, 82, 170),
+    (40, 110, 60),
+)
+_SPECTRA_CODES = np.array([0x0, 0x1, 0x2, 0x3, 0x5, 0x6], dtype=np.uint8)
+
+
+def panel_for(device: dict) -> dict:
+    return PANELS.get(device.get("panel") or DEFAULT_PANEL, PANELS[DEFAULT_PANEL])
+
+
+def public_panels() -> list[dict]:
+    return list(PANELS.values())
+
+
+@dataclass
+class PanelRender:
+    frame: bytes
+    preview: bytes  # PNG
+
+
+def _palette_image(colours) -> Image.Image:
+    flat = [channel for colour in colours for channel in colour]
+    image = Image.new("P", (1, 1))
+    image.putpalette(flat + list(colours[0]) * (256 - len(colours)))
+    return image
+
+
+def render_for(panel: dict, image: Image.Image, photo: bool) -> PanelRender:
+    """Turn an RGB picture into this panel's frame bytes and preview. Photos are dithered; text stays crisp."""
+    if panel["id"] == "picpak_42":
+        small = image if image.size == (WIDTH, HEIGHT) else fit_image(image)
+        result = (render_rgb if photo else render_flat)(small.convert("RGB").tobytes())
+        return PanelRender(result.frame, result.preview_png())
+    size = (panel["width"], panel["height"])
+    rgb = image.convert("RGB")
+    if rgb.size != size:
+        rgb = fit_image(rgb, size=size)
+    dither = Image.Dither.FLOYDSTEINBERG if photo else Image.Dither.NONE
+    indexed = rgb.quantize(palette=_palette_image(_SPECTRA_LOGICAL), dither=dither)
+    indices = np.asarray(indexed, dtype=np.uint8)
+    indices = np.where(indices < len(_SPECTRA_LOGICAL), indices, 0)
+    codes = _SPECTRA_CODES[indices]
+    frame = ((codes[:, 0::2] << 4) | codes[:, 1::2]).astype(np.uint8).tobytes()
+    preview = Image.fromarray(indices, mode="L").convert("P")
+    preview.putpalette([c for colour in _SPECTRA_PREVIEW for c in colour])
+    buffer = io.BytesIO()
+    preview.save(buffer, format="PNG", optimize=True)
+    return PanelRender(frame, buffer.getvalue())
+
+
+def frame_bytes(panel: dict) -> int:
+    return panel["width"] * panel["height"] // (4 if panel["id"] == "picpak_42" else 2)
+
+
+# ---------- an item, at a panel's resolution ----------
+def _upscaled(folder: Path, size: tuple[int, int]) -> Image.Image:
+    path = folder / "source.png"
+    if not path.is_file():
+        path = folder / "preview.png"
+    return fit_image(Image.open(path), size=size)
+
+
+def _adjusted(image: Image.Image, adjust: dict | None) -> Image.Image:
+    adjust = adjust or {}
+    brightness, contrast = float(adjust.get("brightness", 0)), float(adjust.get("contrast", 0))
+    if brightness:
+        image = ImageEnhance.Brightness(image).enhance(max(0.1, 1 + brightness / 100))
+    if contrast:
+        image = ImageEnhance.Contrast(image).enhance(max(0.1, 1 + contrast / 100))
+    return image
+
+
+def design_image(folder: Path, design: dict, panel: dict) -> tuple[Image.Image, bool]:
+    """The item as an RGB picture at the panel's size, and whether it is a photo (dithered)."""
+    size = (panel["width"], panel["height"])
+    template = design.get("template")
+    photo = design.get("type", "photo") == "photo"
+    original = folder / "original.png"
+    if photo and template in (None, "photo") and original.is_file():
+        image = fit_image(Image.open(original), size=size)
+        return _adjusted(image, design.get("adjust")), True
+    if template and template != "drawing":
+        scale = max(1, panel["width"] // WIDTH)
+        source = Image.open(original).convert("RGB") if original.is_file() else None
+        try:
+            image = create_template(
+                template,
+                design.get("config") or design.get("template_values") or {},
+                source,
+                resolution=scale,
+            )
+            return (image if image.size == size else fit_image(image, size=size)), photo
+        except ValueError:
+            pass
+    # Drawings and older items: their 400×300 picture, enlarged.
+    return _upscaled(folder, size), photo
+
+
+def design_render(folder: Path, design: dict, panel: dict) -> PanelRender:
+    """The item rendered for this panel, kept beside the item until the item changes."""
+    if panel["id"] == DEFAULT_PANEL:
+        return PanelRender((folder / "frame.bin").read_bytes(), (folder / "preview.png").read_bytes())
+    stamp_path = folder / f"panel-{panel['id']}.json"
+    frame_path, preview_path = folder / f"panel-{panel['id']}.bin", folder / f"panel-{panel['id']}.png"
+    stamp = _read_json(stamp_path, None)
+    if (
+        isinstance(stamp, dict)
+        and stamp.get("updated_at") == design.get("updated_at")
+        and frame_path.is_file()
+        and preview_path.is_file()
+    ):
+        return PanelRender(frame_path.read_bytes(), preview_path.read_bytes())
+    image, photo = design_image(folder, design, panel)
+    result = render_for(panel, image, photo)
+    frame_path.write_bytes(result.frame)
+    preview_path.write_bytes(result.preview)
+    write_json(stamp_path, {"updated_at": design.get("updated_at")})
+    return result
+
+
+def design_slice(folder: Path, design: dict, panel: dict, index: int, count: int) -> PanelRender:
+    """One vertical slice of the item, stretched to the whole panel (a picture split over screens)."""
+    image, photo = design_image(folder, design, panel)
+    left, right = image.width * index // count, image.width * (index + 1) // count
+    sliced = image.crop((left, 0, right, image.height)).resize(image.size, Image.Resampling.LANCZOS)
+    return render_for(panel, sliced, photo)

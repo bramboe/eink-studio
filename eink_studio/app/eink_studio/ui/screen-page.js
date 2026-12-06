@@ -1,4 +1,4 @@
-import { $, state, enc, esc, icon, HOUSINGS } from "./state.js";
+import { $, state, enc, esc, icon, HOUSINGS, panelOf, CONNECTIONS, INK_HEX } from "./state.js";
 import { api, json, toast, designById, playlistById, intervalLabel } from "./api.js";
 import { renderAll, refresh, setPage } from "./navigation.js";
 import { renderRules } from "./rules.js";
@@ -14,13 +14,14 @@ import { loadEntities } from "./editor.js";
    from the Screens panel; "Screens" in the breadcrumb goes back with this screen still selected. */
 
 const TABS = [["overview", "Overview"], ["content", "Content"], ["display", "Display"], ["button", "Button"]];
-const INKS = [["Black", "#17171a"], ["White", "#f4f3ee"], ["Red", "#d8342a"], ["Yellow", "#f2c230"]];
+const tabsFor = d => TABS.filter(([id]) => id !== "button" || panelOf(d).button);
+const inksOf = d => panelOf(d).colours.map(c => [c[0].toUpperCase() + c.slice(1), INK_HEX[c]]);
 const base = d => d.override?.assignment || d.assignment;
 const time = v => v ? new Date(v).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false }) : "";
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
 const current = () => state.devices.find(d => d.id === state.screenId);
 const minutesLabel = n => n >= 60 ? (n === 60 ? "Every hour" : `Every ${n / 60} hours`) : `Every ${n} minutes`;
-const modelOf = d => d.ble_address ? "PicPak 4.2″ (C6 test board)" : "Simulated PicPak 4.2″";
+const modelOf = d => d.ble_address ? "PicPak 4.2″ (C6 test board)" : "Simulated " + panelOf(d).name;
 const statusChip = s => /Rule|Temporary/.test(s) ? "chip bad" : /Out of reach|Battery|Waiting|Removing/.test(s) ? "chip warn" : /^▶|Linked/.test(s) ? "chip ok" : "chip";
 
 export function openScreenPage(d, tab = "overview") {
@@ -32,6 +33,7 @@ export function renderScreenPage() {
   const box = $("#screen-detail"); if (!box || state.page !== "screen") return;
   const d = current();
   if (!d) { setPage("home"); return; }
+  if (!tabsFor(d).some(([id]) => id === state.screenTab)) state.screenTab = "overview";
   const keep = box.dataset.for === d.id + "/" + state.screenTab && box.querySelector("form[data-dirty='true']");
   if (keep) { renderHead(d); return; }
   box.dataset.for = d.id + "/" + state.screenTab; box.replaceChildren();
@@ -45,8 +47,8 @@ function renderHead(d) {
   const box = $("#screen-detail"), wrap = $(".sdp-head-wrap", box), status = screenStatus(d);
   const pl = playlistById(base(d)?.playlist_id);
   wrap.innerHTML = `<nav class="sdp-crumb" aria-label="Breadcrumb"><button type="button" class="link-btn" data-crumb>Screens</button><span aria-hidden="true">/</span><span>${esc(d.name)}</span></nav>
-    <div class="sdp-head"><div class="grow sdp-title"><div class="sdp-name"><h1>${esc(d.name)}</h1><span class="${statusChip(status)}">${esc(status)}</span><span class="chip">4 colours</span></div>
-    <p class="sdp-meta">${esc([modelOf(d), d.settings.connection === "ble_wifi" ? "Bluetooth and Wi-Fi" : "Bluetooth", d.last_seen ? "checked in at " + time(d.last_seen) : "no check-in yet", d.next_checkin && Date.parse(d.next_checkin) > Date.now() ? "next at " + time(d.next_checkin) : ""].filter(Boolean).join(" · "))}</p>
+    <div class="sdp-head"><div class="grow sdp-title"><div class="sdp-name"><h1>${esc(d.name)}</h1><span class="${statusChip(status)}">${esc(status)}</span><span class="chip">${esc(panelOf(d).colour_label)}</span></div>
+    <p class="sdp-meta">${esc([modelOf(d), CONNECTIONS[d.settings.connection] || "Bluetooth", d.last_seen ? "checked in at " + time(d.last_seen) : "no check-in yet", d.next_checkin && Date.parse(d.next_checkin) > Date.now() ? "next at " + time(d.next_checkin) : ""].filter(Boolean).join(" · "))}</p>
     <p class="sdp-ident" hidden></p></div>
     <div class="sdp-actions"><button type="button" class="btn more" aria-label="More for ${esc(d.name)}" aria-haspopup="menu">⋯</button><button type="button" class="btn outline" data-identify>Identify</button><button type="button" class="btn pri" data-now>${d.override ? "Back to " + (pl ? "playlist" : "item") : "Show something now"}</button></div></div>`;
   $("[data-crumb]", wrap).onclick = () => setPage("home");
@@ -60,7 +62,7 @@ function renderHead(d) {
   $("[data-now]", wrap).onclick = () => d.override ? command(d, { action: "return" }).catch(e => toast(e.message)) : picker([d], "temporary");
   const tabs = $(".sdp-tabs", box); tabs.replaceChildren(); tabs.setAttribute("role", "tablist");
   const count = pl ? pl.design_ids.length : base(d)?.item_id ? 1 : 0;
-  for (const [id, label] of TABS) {
+  for (const [id, label] of tabsFor(d)) {
     const b = el("button", "sdp-tab"); b.type = "button"; b.setAttribute("role", "tab"); b.setAttribute("aria-selected", String(id === state.screenTab));
     b.innerHTML = esc(label) + (id === "content" && count ? ` <span class="n">${count}</span>` : "");
     b.onclick = () => {
@@ -142,9 +144,10 @@ function overview(d, body) {
   // Details and check-in, beside it.
   const det = el("section", "card sdp-card"); det.innerHTML = '<h2>Details</h2><dl class="sdp-rows"></dl>';
   const dl = $("dl", det), row = (k, v) => { if (v) dl.append(el("dt", "", k), el("dd", "", v)); };
-  const hs = HOUSINGS[d.case_color] || HOUSINGS.black, panel = state.info?.panel || { width: 400, height: 300 };
-  row("Model", modelOf(d)); row("Panel", "4.2″ · 4 colours"); row("Resolution", `${panel.width} × ${panel.height}`);
-  row("Case", hs.name); row("Connection", d.settings.connection === "ble_wifi" ? "Bluetooth and Wi-Fi" : "Bluetooth");
+  const hs = HOUSINGS[d.case_color] || HOUSINGS.black, panel = panelOf(d);
+  row("Model", modelOf(d)); row("Panel", `${panel.size} · ${panel.colour_label}`); row("Resolution", `${panel.width} × ${panel.height}`);
+  if (panel.case_colours) row("Case", hs.name);
+  row("Connection", CONNECTIONS[d.settings.connection] || "Bluetooth");
   row("Firmware", d.firmware?.version || (d.ble_address ? "" : "Simulator"));
   row("Battery", d.battery_percent != null ? d.battery_percent + "%" + (d.charging ? " · charging" : "") : "Not reported");
   row("Area", d.area_id || "No area");
@@ -169,7 +172,7 @@ function renderOverviewImage(d) {
   const frame = $("#screen-detail .sdp-frame"), hs = HOUSINGS[d.case_color] || HOUSINGS.black;
   frame.style.setProperty("--h", hs.h); frame.classList.toggle("light", d.case_color === "white");
   const shown = d.current_item && designById(d.current_item.id), orig = state.showOriginals && shown?.has_original;
-  $("#screen-detail .sdp-cap").textContent = orig ? "Original" : "As on the panel · 4 colours, dithered";
+  $("#screen-detail .sdp-cap").textContent = orig ? "Original" : `As on the panel · ${panelOf(d).colour_label}, dithered`;
   const b = $("#screen-detail .sdp-orig"), label = state.showOriginals ? "Show as on the screen" : "Show originals";
   b.setAttribute("aria-pressed", String(!!state.showOriginals)); b.title = label; b.setAttribute("aria-label", label);
 }
@@ -222,11 +225,12 @@ const timeIn = (name, value) => `<input class="in" type="time" name="${name}" va
 
 function display(d, body) {
   const s = d.settings;
-  settingsForm(d, body, "Display", "How and when this screen updates. Images are made for this panel: 400 × 300, four colours.", (box, form) => {
-    box.innerHTML = `<div class="sdp-split"><div><span class="lbl-plain">Colours</span><div class="sdp-inks">${INKS.map(([n, h]) => `<span><i style="background:${h}"></i>${n}</span>`).join("")}</div></div>
+  const panel = panelOf(d);
+  settingsForm(d, body, "Display", `How and when this screen updates. Images are made for this panel: ${panel.width} × ${panel.height}, ${panel.colour_label.replace(/^\d+/, n => ["", "one", "two", "three", "four", "five", "six"][n] || n)}.`, (box, form) => {
+    box.innerHTML = `<div class="sdp-split"><div><span class="lbl-plain">Colours</span><div class="sdp-inks">${inksOf(d).map(([n, h]) => `<span><i style="background:${h}"></i>${n}</span>`).join("")}</div></div>
       <div><span class="lbl-plain">Orientation</span><label class="check"><input type="checkbox" class="sw" name="rotate_180" ${s.rotate_180 ? "checked" : ""}> Mounted upside down</label></div></div>
       <h3>Updates</h3><div class="form-grid">${fld("Check in every", sel("minutes", [5, 15, 30, 60, 180].map(n => [String(n), n >= 60 ? (n === 60 ? "1 hour" : n / 60 + " hours") : n + " minutes"]), String(s.checkin_minutes)))}
-      ${fld("Connect over", sel("connection", [["ble", "Bluetooth"], ["ble_wifi", "Bluetooth and Wi-Fi"]], s.connection))}</div><small class="hint" data-impact></small>
+      ${fld("Connect over", sel("connection", panel.connections.map(c => [c, CONNECTIONS[c]]), s.connection))}</div><small class="hint" data-impact></small>
       <h3>Quiet hours</h3><p class="hint">No changes reach the screen between these times. Leave empty to use the playlist's.</p><div class="form-grid">${fld("From", timeIn("quietFrom", s.quiet?.from))}${fld("To", timeIn("quietTo", s.quiet?.to))}</div>
       <h3>Night mode</h3><p class="hint">The screen sleeps and skips check-ins.</p><div class="form-grid">${fld("From", timeIn("nightFrom", s.night?.from))}${fld("To", timeIn("nightTo", s.night?.to))}</div>
       <h3>Status light</h3><div class="form-grid">${fld("Light", sel("led", [["on_press", "On press"], ["off", "Off"]], s.led))}</div>

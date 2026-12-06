@@ -38,6 +38,7 @@ from eink_studio.designs_store import (
     _parse_source_refresh,
     _store_design,
     _save_drawing_canvas,
+    photo_pair,
 )
 
 
@@ -116,7 +117,7 @@ def build_router(settings: Settings):
             if len(data) > MAX_UPLOAD:
                 raise HTTPException(413, "Image exceeds 20 MB")
             try:
-                source = fit_image(Image.open(io.BytesIO(data)))
+                source = photo_pair(data)[1]
             except Exception as err:  # noqa: BLE001 - bad upload
                 raise HTTPException(400, f"Could not read image: {err}") from err
         template_values = _parse_values(values)
@@ -171,7 +172,7 @@ def build_router(settings: Settings):
         if len(data) > MAX_UPLOAD:
             raise HTTPException(413, "Image exceeds 20 MB")
         try:
-            original = fit_image(Image.open(io.BytesIO(data)))
+            original, large = photo_pair(data)
             result = render_rgb(original.tobytes())
         except Exception as err:  # noqa: BLE001 - onbekende of kapotte image
             raise HTTPException(400, f"Could not read image: {err}") from err
@@ -184,7 +185,7 @@ def build_router(settings: Settings):
             template_id="photo",
             template_values={},
             source_image=original,
-            original_image=original,
+            original_image=large,
             design_type="photo",
         )
 
@@ -205,7 +206,7 @@ def build_router(settings: Settings):
                 rejected.append({"name": Path(file.filename or "image").name, "reason": "empty file"})
                 continue
             try:
-                original = fit_image(Image.open(io.BytesIO(data)))
+                original, large = photo_pair(data)
                 result = render_rgb(original.tobytes())
             except Exception as err:  # noqa: BLE001 - skip unsupported or damaged files
                 rejected.append({"name": Path(file.filename or "image").name, "reason": str(err)[:160]})
@@ -220,7 +221,7 @@ def build_router(settings: Settings):
                     template_id="photo",
                     template_values={},
                     source_image=original,
-                    original_image=original,
+                    original_image=large,
                     design_type="photo",
                 )
             )
@@ -350,6 +351,7 @@ def build_router(settings: Settings):
             original = Image.open(original_path).convert("RGB")
             adjusted = ImageEnhance.Brightness(original).enhance(max(0.1, 1 + brightness / 100))
             adjusted = ImageEnhance.Contrast(adjusted).enhance(max(0.1, 1 + contrast / 100))
+            adjusted = fit_image(adjusted)
             source = adjusted
             result = render_rgb(adjusted.tobytes())
             metadata["adjust"] = {"brightness": brightness, "contrast": contrast}

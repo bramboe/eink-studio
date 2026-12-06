@@ -238,7 +238,7 @@
         </div>
         <input id="item-id" type="hidden">
         <label class="fld"><span class="lbl">Name</span><input class="in" id="item-name" maxlength="80" required placeholder="Give this item a name"></label>
-        <label id="photo-field" class="group" hidden><span class="lbl">Photo</span><input id="item-photo" type="file" accept="image/*"><small class="hint">Images are fitted to the 4:3 panel and converted to PicPak colours.</small></label>
+        <label id="photo-field" class="group" hidden><span class="lbl">Photo</span><input id="item-photo" type="file" accept="image/*"><small class="hint">Images are fitted to 4:3 and converted to the colours of each screen.</small></label>
         <div id="item-fields" class="item-fields"></div>
         <section id="live-options" class="live-options" hidden>
           <label class="check"><input id="live-refresh" type="checkbox" class="sw"> Refresh this item from Home Assistant</label>
@@ -277,7 +277,8 @@
           </div>
           <div class="flow-group">
             <div class="flow-group-head"><span>Without a frame</span></div>
-            <div class="flow-list"><div class="flow-row"><span class="fr-ic"><svg class="i"><use href="#i-show"/></svg></span><div class="fr-text"><strong>Simulated screen</strong><small>Try everything in the browser, no hardware needed.</small></div><button type="button" class="btn tint" id="add-simulated" aria-label="Add simulated screen">Add</button></div></div>
+            <div class="flow-list"><div class="flow-row"><span class="fr-ic"><svg class="i"><use href="#i-show"/></svg></span><div class="fr-text"><strong>Simulated PicPak 4.2″</strong><small>Four colours and a round button. Try everything in the browser, no hardware needed.</small></div><button type="button" class="btn tint" id="add-simulated" aria-label="Add simulated PicPak 4.2″">Add</button></div>
+              <div class="flow-row"><span class="fr-ic"><svg class="i"><use href="#i-show"/></svg></span><div class="fr-text"><strong>Simulated XIAO 13.3″</strong><small>Spectra 6: six colours at 1600 × 1200, over Wi-Fi, no button. See how your content looks on a large frame.</small></div><button type="button" class="btn tint" id="add-simulated-large" aria-label="Add simulated XIAO 13.3″">Add</button></div></div>
           </div>
         </section>
         <section data-flow="connect" class="flow-progress" hidden>
@@ -288,7 +289,7 @@
           <div class="flow-found" id="setup-found"></div>
           <div class="setup-names"><label class="fld"><span class="lbl">Name</span><input class="in" id="screen-name" required maxlength="60"></label>
           <label class="fld" id="screen-area-field" hidden><span class="lbl">Area</span><select class="in" id="screen-area"><option value="">No area</option></select></label></div>
-          <div class="group"><span class="lbl">Case colour</span><div class="toggles" id="screen-colors"></div></div>
+          <div class="group" id="screen-colors-field"><span class="lbl">Case colour</span><div class="toggles" id="screen-colors"></div></div>
           <div class="flow-firmware" id="setup-firmware" hidden></div>
           <div class="setup-first"><label class="fld"><span class="lbl">Show first</span><select class="in" id="first-content"></select></label><img id="first-preview" alt="What this screen shows first"></div>
         </section>

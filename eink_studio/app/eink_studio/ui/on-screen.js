@@ -1,4 +1,4 @@
-import { $, state, enc, esc, icon, isPhoto } from "./state.js";
+import { $, state, enc, esc, icon, isPhoto, panelOf } from "./state.js";
 import { api, json, toast, designById, playlistById, intervalLabel } from "./api.js";
 import { renderAll, refresh, setPage } from "./navigation.js";
 import { renderRules } from "./rules.js";
@@ -246,7 +246,7 @@ export function renderPanel() {
   }
 
   // Simulator: the round button, for screens without hardware.
-  if (single && !d.ble_address) {
+  if (single && !d.ble_address && panelOf(d).button) {
     const sim = el("div", "sp-sim");
     sim.append(el("span", "sp-sim-label", "Round button"), el("span", "hint grow", "Try what a press does on this simulated screen"));
     for (const [press, label, mark] of [["single", "Single", "●"], ["double", "Double", "●●"], ["long", "Long", "━"]]) {

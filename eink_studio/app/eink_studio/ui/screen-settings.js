@@ -1,4 +1,4 @@
-import { esc, state, enc, $, $$, setField } from "./state.js";
+import { esc, state, enc, $, $$, setField, panelOf, CONNECTIONS } from "./state.js";
 import { api, json, toast } from "./api.js";
 import { refresh, renderAll } from "./navigation.js";
 import { stopDemo, showIdentify } from "./screens.js";
@@ -14,15 +14,16 @@ const actionLabels = {next_item: "Next item", previous_item: "Previous item", sh
    Bluetooth). A simple model until a frame is measured: a fixed sleep cost per day plus a cost per check-in,
    higher for Wi-Fi (associating draws far more current than a Bluetooth exchange). */
 function batteryImpact(minutes, connection) {
-  const cost = (m, c) => 20 + (1440 / m) * (c === "ble_wifi" ? 2.5 : 1);
-  const ratio = cost(30, "ble") / cost(Number(minutes), connection);
+  const cost = (m, c) => 20 + (1440 / m) * (c === "ble" ? 1 : 2.5);
+  const wifiOnly = connection === "wifi", base = wifiOnly ? "wifi" : "ble";
+  const ratio = cost(30, base) / cost(Number(minutes), connection);
   const rel = Math.abs(ratio - 1) < 0.08 ? "about the same battery life as the default"
     : ratio > 1 ? `about ${ratio.toFixed(1).replace(/\.0$/, "")}× the battery life of the default`
     : `about ${ratio >= 0.45 ? "half" : ratio >= 0.3 ? "a third" : ratio >= 0.22 ? "a quarter" : "a fifth"} of the battery life of the default`;
-  const isDefault = Number(minutes) === 30 && connection !== "ble_wifi";
+  const isDefault = Number(minutes) === 30 && connection === base;
   return {
     line: isDefault ? "Battery: this is the default, a balance between fresh content and battery life. Estimate, not yet measured on your frame."
-      : `Battery: ${rel} (every 30 minutes over Bluetooth). Estimate, not yet measured on your frame.`,
+      : `Battery: ${rel} (every 30 minutes over ${wifiOnly ? "Wi-Fi" : "Bluetooth"}). Estimate, not yet measured on your frame.`,
     why: "Every check-in wakes the radio, so shorter intervals mean fresher content but more wake-ups; a new image costs far more than a check-in. Bluetooth through a proxy draws little current but sends an image in ~30 s; Wi-Fi sends it in about a second but draws much more while connecting. Wi-Fi suits screens that change often or are far from a proxy; Bluetooth gives the longest battery life.",
   };
 }
@@ -56,7 +57,8 @@ async function moveScreen(id, target) {
 function openManage(device) {
   const dialog = $("#manage-dialog"), form = $("#manage-form"), body = $(".sheet-body", dialog);
   const cfg = structuredClone(device.settings), endpoint = `devices/${enc(device.id)}`;
-  const group = (title, html) => `<section class="manage-group"><h3>${title}</h3>${html}</section>`;
+  const panel = panelOf(device);
+  const group = (title, html) => `<section class="manage-group"${title === "Button" && !panel.button ? " hidden" : ""}><h3>${title}</h3>${html}</section>`;
   const hint = text => `<small class="hint">${esc(text)}</small>`;
   const windowFields = (key, title) => `<fieldset><legend>${title}</legend><div class="form-grid">${field("From",input(key+"From",cfg[key]?.from,"time"))}${field("To",input(key+"To",cfg[key]?.to,"time"))}</div></fieldset>`;
   $("#manage-title").textContent = "Screen settings · "+device.name;
@@ -65,13 +67,13 @@ function openManage(device) {
   const gestures = Object.entries(gestureLabels).map(([g,label]) =>
     `<div>${field(label,screenSelect(g,actionPairs(g,pairs),cfg.button[g].action))}<div data-target="${g}"></div><button type="button" class="btn text" data-try="${g}">Try</button></div>`).join("");
   body.innerHTML = group("Name and area", field("Name",input("screenName",device.name)) + (field("Area",haMode() ? screenSelect("area", [["","No area"], ...(device.area_id ? [[device.area_id,device.area_id]] : [])],device.area_id) : input("area",device.area_id))) +
-    hint(`${device.ble_address ? "C6 test board · "+device.firmware.version+" · Local preview" : "Simulated"} · ${device.current_item?.name || "Nothing showing"} · ${device.last_seen ? "Last seen "+new Date(device.last_seen).toLocaleString() : "No check-in yet"}`)) +
+    hint(`${device.ble_address ? "C6 test board · "+device.firmware.version+" · Local preview" : "Simulated " + panel.name} · ${device.current_item?.name || "Nothing showing"} · ${device.last_seen ? "Last seen "+new Date(device.last_seen).toLocaleString() : "No check-in yet"}`)) +
     group("Button", gestures + hint("Hold 10 seconds · Setup mode (always)") + (haMode() ? hint("Every press is also sent to Home Assistant.") : "")) +
     group("Behaviour", field("Check in every",screenSelect("minutes",[5,15,30,60,180].map(n=>[String(n),n>=60?(n===60?"1 hour":n/60+" hours"):n+" minutes"]),String(cfg.checkin_minutes))) +
       '<small class="hint" id="wake-estimate"></small>' + windowFields("night","Night mode") +
       field("Status light",screenSelect("led",[["on_press","On press"],["off","Off"]],cfg.led)) +
       ["wake_on_motion","rotate_180"].map((k,i)=>`<label class="check"><input type="checkbox" class="sw" name="${k}" ${cfg[k]?"checked":""}> ${["Wake on motion","Mounted upside down"][i]}</label>`).join("")) +
-    group("Connection",field("Connect over",screenSelect("connection",[["ble","Bluetooth"],["ble_wifi","Bluetooth and Wi-Fi"]],cfg.connection)) +
+    group("Connection",field("Connect over",screenSelect("connection",panel.connections.map(c=>[c,CONNECTIONS[c]]),cfg.connection)) +
       '<small class="hint" id="connection-impact"></small>' + hint("Radio settings are simulated until E-Ink Studio firmware runs on the frame.")) +
     (device.ble_address ? group("Device info", (() => {
       const di = device.device_info || {};
