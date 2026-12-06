@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import io
 import logging
 
+import segno
 from fastapi import HTTPException
+from fastapi.responses import Response
 
 from eink_studio.config import Settings
 
@@ -36,6 +39,17 @@ def build_router(settings: Settings):
                 except HTTPException:
                     _LOGGER.warning("Skipping unreadable design: %s", folder.name)
         return sorted(designs, key=lambda item: item.get("updated_at", ""), reverse=True)
+
+    @router.get("/api/qr")
+    async def qr_code(text: str) -> Response:
+        """An SVG QR code for this app's own address, so a phone can open it."""
+        if len(text) > 400 or not text.startswith(("http://", "https://")):
+            raise HTTPException(422, "Only a web address can become a QR code")
+        out = io.BytesIO()
+        segno.make(text, error="m").save(
+            out, kind="svg", scale=4, border=0, dark="#17171a", xmldecl=False, omitsize=True
+        )
+        return Response(out.getvalue(), media_type="image/svg+xml", headers={"Cache-Control": "max-age=3600"})
 
     @router.post("/api/library/examples", status_code=201)
     async def add_examples() -> list[dict]:

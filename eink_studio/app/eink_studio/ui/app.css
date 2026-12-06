@@ -1002,3 +1002,13 @@ body[data-page=playlists] .content-head [data-upload],body[data-page=playlists] 
 .wl-frame.f1{right:2%;top:0;width:42%;transform:rotate(2.5deg)}
 .wl-frame.f2{right:10%;bottom:0;width:40%;transform:rotate(-1deg);z-index:3}
 @media (max-width:600px){.wl-art{min-height:220px}}
+
+/* Add: take a photo on phones, a QR code to continue on the phone from a computer. */
+.camera-row{display:none;align-items:center;gap:14px;padding:14px 16px;text-align:left;font:inherit;color:var(--fg);cursor:pointer}
+.camera-row .ic,.phone-qr .ic{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;flex:none}
+.camera-row b,.phone-qr b{display:block;font-weight:600}
+.camera-row span span,.phone-qr span span{color:var(--mute);font-size:13.5px}
+@media (pointer:coarse){.camera-row{display:flex}.phone-qr{display:none!important}}
+.phone-qr{display:flex;align-items:center;gap:16px;padding:14px 16px}
+.phone-qr img{width:112px;height:112px;border-radius:8px;background:#fff;padding:6px;flex:none}
+@media (max-width:600px){.phone-qr{display:none!important}}

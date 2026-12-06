@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.16
+
+### Added
+- Take a photo on your phone and send it straight to a screen, from the Add sheet or the Add content page.
+- On a computer, Add content shows a QR code that opens E-Ink Studio on your phone, so you can pick a photo or take one there. Inside Home Assistant it opens the app's panel, so the phone may ask you to sign in to Home Assistant.
+
 ## 0.1.15
 
 ### Removed

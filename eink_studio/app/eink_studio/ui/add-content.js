@@ -163,6 +163,7 @@ function sheetRow(iconId, title, sub, run, tone = "ink") {
 $$("[data-sheet=add]").forEach(b => b.addEventListener("click", () => {
   const list = $("#add-sheet-list"); list.replaceChildren(
     sheetRow("image", "From your photos", "Pick a photo", () => $("#quick-upload").click(), "green"),
+    sheetRow("camera", "Take a photo", "Straight to a screen", () => $("#camera-upload").click(), "green"),
     sheetRow("grid", "Make something", "Text, drawing, agenda and more", () => setPage("add"), "yellow"),
     sheetRow("show", "Add a screen", "Nearby, new kit or simulated", () => openScreenDialog(), "blue"),
   );

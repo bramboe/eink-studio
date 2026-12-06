@@ -24,6 +24,7 @@
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5L20 7"/></symbol>
     <symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
     <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+    <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/></symbol>
     <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5L5 20"/></symbol>
     <symbol id="i-type" viewBox="0 0 24 24"><path d="M4 7V5h16v2M9 19h6M12 5v14"/></symbol>
     <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></symbol>
@@ -94,6 +95,12 @@
             <span><b>Drop a photo here</b><span>It is converted to the colours of your screen.</span></span>
             <span class="btn pri" aria-hidden="true">Choose photo</span>
           </label>
+          <input type="file" accept="image/*" capture="environment" hidden id="camera-upload">
+          <button type="button" class="card camera-row" data-camera><span class="ic" data-tone="green" aria-hidden="true"><svg class="i"><use href="#i-camera"/></svg></span><span><b>Take a photo</b><span>Straight to a screen.</span></span></button>
+          <section class="card phone-qr" id="phone-qr" hidden>
+            <img id="phone-qr-img" alt="QR code that opens E-Ink Studio on your phone" width="112" height="112">
+            <span><b>Photos on your phone?</b><span id="phone-qr-text">Scan this to open E-Ink Studio on your phone, then pick a photo or take one. No app needed.</span></span>
+          </section>
         </div>
         <section class="add-sec" id="add-ha" hidden>
           <div class="section-head"><h2>Ready from Home Assistant</h2><span class="muted">These keep themselves up to date</span></div>

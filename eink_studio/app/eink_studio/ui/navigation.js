@@ -2,7 +2,7 @@ import { $$, $, state } from "./state.js";
 import { api } from "./api.js";
 import { renderScreens } from "./screens.js";
 import { renderPanel } from "./on-screen.js";
-import { renderGallery, renderTiles } from "./library.js";
+import { renderGallery, renderTiles, renderPhoneQr } from "./library.js";
 import { renderPlaylists } from "./playlists.js";
 import { renderRules } from "./rules.js";
 import { renderDash, syncViewToggles } from "./home.js";
@@ -73,7 +73,7 @@ function defaultSelection() {
 }
 function renderAll() {
   defaultSelection();
-  renderScreens(); renderPanel(); renderGallery(); renderPlaylists(); renderRules(); renderDash(); renderScreenPage(); syncViewToggles();
+  renderScreens(); renderPanel(); renderGallery(); renderPlaylists(); renderRules(); renderDash(); renderScreenPage(); renderPhoneQr(); syncViewToggles();
   $("#pl-count").textContent = state.playlists.length ? `(${state.playlists.length})` : "";
   $("#nav-screens").textContent = state.devices.length || ""; $("#nav-library").textContent = state.designs.length || "";
   $("#nav-playlists").textContent = state.playlists.length || ""; renderSideSources();
