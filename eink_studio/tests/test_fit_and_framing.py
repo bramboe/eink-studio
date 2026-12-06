@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT / "eink_studio" / "app"))
 
 from eink_studio.config import Settings  # noqa: E402
 from eink_studio.main import create_app  # noqa: E402
-from eink_studio.panels import clean_crop, crop_box  # noqa: E402
+from eink_studio.panels import clean_crop, clean_mat, crop_box, mat_window  # noqa: E402
 from eink_studio.render.templates import TEMPLATE_SPECS, create_template  # noqa: E402
 
 RED, YELLOW = (220, 30, 30), (240, 210, 20)
@@ -58,6 +58,23 @@ class CropTests(unittest.TestCase):
         left, top, right, bottom = crop_box((2400, 1600), 4 / 3, {"cx": 1, "cy": 1, "zoom": 2})
         self.assertEqual((right, bottom), (2400, 1600))
         self.assertAlmostEqual((right - left) / (bottom - top), 4 / 3, places=2)
+
+
+class MatTests(unittest.TestCase):
+    def test_clean_mat(self):
+        self.assertIsNone(clean_mat(None))
+        self.assertEqual(clean_mat({}), {"colour": "white", "size": {}})
+        merged = clean_mat({"size": {"portrait": 0.6}}, {"colour": "black", "size": {"landscape": 0.9}})
+        self.assertEqual(merged, {"colour": "black", "size": {"landscape": 0.9, "portrait": 0.6}})
+        for bad in ({"colour": "red"}, {"size": {"portrait": 0.2}}, {"size": {"square": 0.5}}, {"width": 1}):
+            with self.assertRaises(ValueError):
+                clean_mat(bad)
+
+    def test_window_keeps_the_photo_shape_with_a_wider_bottom(self):
+        left, top, right, bottom = mat_window((300, 400), 3 / 2, 0.8)
+        self.assertAlmostEqual((right - left) / (bottom - top), 3 / 2, places=1)
+        self.assertEqual(left, 300 - right)
+        self.assertLess(top, 400 - bottom)
 
 
 class TemplateFitTests(unittest.TestCase):
@@ -160,6 +177,37 @@ class FramingTests(unittest.TestCase):
             got = self.client.get(f"/api/designs/{item['id']}/original", params=params)
             self.assertEqual(got.status_code, 200, got.text)
             self.assertEqual(Image.open(io.BytesIO(got.content)).size, size)
+
+    def test_passe_partout(self):
+        r = self.client.put(
+            f"/api/designs/{self.item['id']}", json={"name": "Photo", "mat": {"colour": "white"}}
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        portrait = self.preview(shape="portrait", panel="spectra6_133")
+        # White mat around, the whole photo (red left, yellow right) in a landscape window.
+        self.assertTrue(all(c > 200 for c in portrait.getpixel((600, 40))))
+        self.assertTrue(all(c > 200 for c in portrait.getpixel((600, 1560))))
+        top = next(y for y in range(1600) if not all(c > 200 for c in portrait.getpixel((600, y))))
+        self.assertGreater(top, 300)
+        self.assertTrue(_is(portrait.getpixel((150, 800)), RED))
+        self.assertTrue(_is(portrait.getpixel((1050, 800)), YELLOW))
+        # Smaller on portrait screens only.
+        self.client.put(
+            f"/api/designs/{self.item['id']}", json={"mat": {"size": {"portrait": 0.5}, "colour": "black"}}
+        )
+        smaller = self.preview(shape="portrait", panel="spectra6_133")
+        self.assertLess(sum(smaller.getpixel((150, 800))), 120)
+        item = next(d for d in self.client.get("/api/designs").json() if d["id"] == self.item["id"])
+        self.assertEqual(item["mat"], {"colour": "black", "size": {"portrait": 0.5}})
+        # Off again: the photo fills the screen.
+        self.client.put(f"/api/designs/{self.item['id']}", json={"mat": None})
+        self.assertTrue(
+            _is(self.preview(shape="portrait", panel="spectra6_133").getpixel((600, 40)), (40, 80, 200))
+        )
+        self.assertEqual(
+            self.client.put(f"/api/designs/{self.item['id']}", json={"mat": {"colour": "pink"}}).status_code,
+            422,
+        )
 
     def test_bad_framing_is_refused(self):
         r = self.client.put(

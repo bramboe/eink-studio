@@ -16,7 +16,7 @@ const ENTITY_FIELDS = { entity_id: "sensor", calendar_entity_id: "calendar", tod
 const ENTITY_LABELS = { sensor: "Sensor", calendar: "Calendar", todo: "To-do list" };
 const LIVE_FIELDS = { sensor: ["value", "unit"], agenda: ["events"], reminders: ["items"] };
 const prettyChoice = v => CHOICE_LABELS[v] || (v.charAt(0).toUpperCase() + v.slice(1)).replace(/-/g, " / ");
-const editor = { extra: {}, nameTouched: false, entityNames: {}, previewSeq: 0, shape: "landscape", crop: {} };
+const editor = { extra: {}, nameTouched: false, entityNames: {}, previewSeq: 0, shape: "landscape", crop: {}, mat: null };
 
 async function loadEntities(domain) {
   state.ha = state.ha || {};
@@ -247,6 +247,7 @@ async function openItemEditor(item = null, type = "photo") {
   // Every item fits landscape and portrait screens: preview it in the shape most screens hang in.
   $("#preview-shape").hidden = spec.id === "drawing";
   editor.crop = JSON.parse(JSON.stringify(item?.crop || {})); framingImage = null;
+  editor.mat = item?.mat ? JSON.parse(JSON.stringify(item.mat)) : null; syncMat();
   const img = $("#item-preview"); img.style.cssText = ""; img.removeAttribute("src");
   if (spec.id !== "drawing") setPreviewShape(usualShape());
   if (item && photo) setOriginal(true);
@@ -274,6 +275,7 @@ function setPreviewShape(shape) {
   editor.shape = shape;
   $$("#preview-shape [data-shape]").forEach(b => b.setAttribute("aria-checked", String(b.dataset.shape === shape)));
   $("#item-preview").closest(".panel").classList.toggle("portrait", shape === "portrait");
+  setField($("#mat-size"), String(Math.round(matSize() * 100)));
 }
 const framingPhoto = () => !!state.edit && state.editorTemplate === "photo";
 const framing = () => framingPhoto() && $("#show-original").getAttribute("aria-pressed") === "true";
@@ -289,13 +291,57 @@ function showSaved() {
     probe.onload = () => { framingImage = { id: it.id, src, w: probe.naturalWidth, h: probe.naturalHeight }; if (framing()) { img.src = src; drawFraming(); } };
     probe.src = src; return;
   }
-  img.style.cssText = "";
+  img.style.cssText = ""; panel.querySelector(".mat-window")?.setAttribute("hidden", "");
   img.src = `api/designs/${enc(it.id)}/preview?shape=${editor.shape}&t=${Date.now()}`;
 }
 const framingOf = () => (editor.crop[editor.shape] ||= { cx: 0.5, cy: 0.5, zoom: 1 });
+/* ---------- passe-partout ----------
+   A mat drawn around the photo. The photo shows through a window in its own shape (landscape or portrait),
+   as large as the user sets it per screen shape; the server draws the same (panels.mat_window). */
+const MAT_DEFAULT = 0.8;
+const matSize = () => editor.mat?.size?.[editor.shape] ?? MAT_DEFAULT;
+function matWindow(W, H, aspect, scale) {
+  const [fw, fh] = aspect > W / H ? [W, W / aspect] : [H * aspect, H];
+  const w = fw * scale, h = fh * scale;
+  return { left: (W - w) / 2, top: (H - h) * 0.45, w, h };
+}
+function syncMat() {
+  const on = !!editor.mat;
+  $("#mat-on").checked = on; $("#mat-colour").hidden = !on; $("#mat-size-row").hidden = !on;
+  $$("#mat-colour [data-colour]").forEach(b => b.setAttribute("aria-checked", String(b.dataset.colour === (editor.mat?.colour || "white"))));
+  setField($("#mat-size"), String(Math.round(matSize() * 100)));
+}
+let matTimer = null;
+function saveMat(value) {
+  clearTimeout(matTimer);
+  const id = state.edit.id;
+  matTimer = setTimeout(() => api(`designs/${id}`, json("PUT", { mat: value }))
+    .then(saved => { if (state.edit?.id === id) state.edit.mat = saved.mat; refresh("designs", "devices"); })
+    .catch(error => toast(error.message)), 300);
+}
+$("#mat-on").addEventListener("change", () => {
+  if (!framingPhoto()) return;
+  editor.mat = $("#mat-on").checked ? { colour: editor.mat?.colour || "white", size: {} } : null;
+  syncMat(); startFraming(); drawFraming(); saveMat(editor.mat ? { colour: editor.mat.colour } : null);
+});
+$$("#mat-colour [data-colour]").forEach(button => button.addEventListener("click", () => {
+  if (!editor.mat) return;
+  editor.mat.colour = button.dataset.colour; syncMat(); startFraming(); drawFraming(); saveMat({ colour: editor.mat.colour });
+}));
+$("#mat-size").addEventListener("input", () => {
+  if (!editor.mat) return;
+  const value = Number($("#mat-size").value) / 100;
+  (editor.mat.size ||= {})[editor.shape] = value; startFraming(); drawFraming(); saveMat({ size: { [editor.shape]: value } });
+});
+// The window the photo shows through on the preview, in pixels (the whole preview without a mat).
+function frameWindow() {
+  const panel = $("#item-preview").closest(".panel"), W = panel.clientWidth, H = panel.clientHeight;
+  return editor.mat ? matWindow(W, H, framingImage.w / framingImage.h, matSize()) : { left: 0, top: 0, w: W, h: H };
+}
 // The visible part of the photo for the current shape (the same rule as the server's crop_box).
 function frameBox() {
-  const { w, h } = framingImage, aspect = editor.shape === "portrait" ? 3 / 4 : 4 / 3, f = editor.crop[editor.shape] || {};
+  const { w, h } = framingImage, f = editor.crop[editor.shape] || {};
+  const aspect = editor.mat ? w / h : editor.shape === "portrait" ? 3 / 4 : 4 / 3;
   const zoom = Math.max(1, f.zoom || 1);
   let bw = w / h > aspect ? h * aspect : w, bh = w / h > aspect ? h : w / aspect; bw /= zoom; bh /= zoom;
   const cx = Math.min(Math.max((f.cx ?? 0.5) * w, bw / 2), w - bw / 2), cy = Math.min(Math.max((f.cy ?? 0.5) * h, bh / 2), h - bh / 2);
@@ -303,10 +349,18 @@ function frameBox() {
 }
 function drawFraming() {
   if (!framingImage) return;
-  const img = $("#item-preview"), panel = img.closest(".panel"), b = frameBox(), s = panel.clientWidth / b.bw;
+  const img = $("#item-preview"), panel = img.closest(".panel"), b = frameBox(), win = frameWindow(), s = win.w / b.bw;
   img.style.cssText = `position:absolute;left:0;top:0;max-width:none;width:${framingImage.w * s}px;height:${framingImage.h * s}px;` +
-    `transform:translate(${-(b.cx - b.bw / 2) * s}px,${-(b.cy - b.bh / 2) * s}px);object-fit:fill;image-rendering:auto`;
+    `transform:translate(${win.left - (b.cx - b.bw / 2) * s}px,${win.top - (b.cy - b.bh / 2) * s}px);object-fit:fill;image-rendering:auto`;
+  let mat = panel.querySelector(".mat-window");
+  if (!mat) { mat = document.createElement("div"); mat.className = "mat-window"; mat.setAttribute("aria-hidden", "true"); panel.append(mat); }
+  mat.hidden = !editor.mat || !framing();
+  if (editor.mat) {
+    mat.classList.toggle("black", editor.mat.colour === "black");
+    Object.assign(mat.style, { left: win.left + "px", top: win.top + "px", width: win.w + "px", height: win.h + "px" });
+  }
   setField($("#photo-zoom"), String(Math.round(b.zoom * 100)));
+  setField($("#mat-size"), String(Math.round(matSize() * 100)));
 }
 // Keep the centre inside the photo after a move or a zoom.
 function settleFraming() { const b = frameBox(), f = framingOf(); f.cx = +(b.cx / framingImage.w).toFixed(4); f.cy = +(b.cy / framingImage.h).toFixed(4); drawFraming(); }
@@ -341,7 +395,7 @@ $$("#preview-shape [data-shape]").forEach(button => button.addEventListener("cli
       const [a, b] = [...pointers.values()];
       f.zoom = Math.min(4, Math.max(1, pinch.zoom * Math.hypot(a[0] - b[0], a[1] - b[1]) / pinch.d));
     } else {
-      const box = frameBox(), s = img.closest(".panel").clientWidth / box.bw;
+      const box = frameBox(), s = frameWindow().w / box.bw;
       f.cx = (box.cx - (e.clientX - px) / s) / framingImage.w; f.cy = (box.cy - (e.clientY - py) / s) / framingImage.h;
     }
     settleFraming();
@@ -386,7 +440,7 @@ async function previewTemplate() {
     }
   }
 }
-const closeEditor = () => { editor.previewSeq++; setDrawFull(false); $("#item-preview").style.cssText = ""; $("#item-preview").closest(".panel").classList.remove("framing"); $("#editor").close(); };
+const closeEditor = () => { editor.previewSeq++; setDrawFull(false); $("#item-preview").style.cssText = ""; $(".mat-window")?.setAttribute("hidden", ""); $("#item-preview").closest(".panel").classList.remove("framing"); $("#editor").close(); };
 $("#close-editor").addEventListener("click", closeEditor); $("#cancel-editor").addEventListener("click", closeEditor);
 $("#item-name").addEventListener("input", () => { editor.nameTouched = true; });
 // The picked photo, copied once into memory so preview and save always upload it (see photoFile).

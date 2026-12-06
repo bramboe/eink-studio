@@ -14,7 +14,17 @@ from fastapi.responses import FileResponse, Response
 from PIL import Image, ImageEnhance
 
 from eink_studio.config import Settings
-from eink_studio.panels import PANELS, SHAPES, clean_crop, design_image, design_render, framed, render_for
+from eink_studio.panels import (
+    PANELS,
+    SHAPES,
+    clean_crop,
+    clean_mat,
+    design_image,
+    design_render,
+    framed,
+    photo_picture,
+    render_for,
+)
 from eink_studio.ics import load_url as load_ics_url
 from eink_studio.render import HEIGHT, WIDTH, fit_image, render_flat, render_rgb
 from eink_studio.render.templates import TEMPLATE_SPECS, create_template, font_catalog
@@ -394,9 +404,24 @@ def build_router(settings: Settings):
                 if value is None:
                     crop.pop(shape, None)  # back to centred
             metadata["crop"] = crop
-            original = fit_image(framed(Image.open(original_path).convert("RGB"), "landscape", metadata))
-            adjusted = ImageEnhance.Brightness(original).enhance(max(0.1, 1 + brightness / 100))
-            adjusted = ImageEnhance.Contrast(adjusted).enhance(max(0.1, 1 + contrast / 100))
+            metadata["adjust"] = {"brightness": brightness, "contrast": contrast}
+            if "mat" in payload:
+                if template_id not in (None, "photo"):
+                    raise HTTPException(422, "A passe-partout is for plain photos")
+                try:
+                    mat = clean_mat(payload["mat"], metadata.get("mat"))
+                except ValueError as err:
+                    raise HTTPException(422, str(err)) from err
+                if mat:
+                    metadata["mat"] = mat
+                else:
+                    metadata.pop("mat", None)
+            if template_id in (None, "photo"):
+                adjusted = photo_picture(Image.open(original_path), "landscape", metadata, (400, 300))
+            else:
+                original = fit_image(framed(Image.open(original_path).convert("RGB"), "landscape", metadata))
+                adjusted = ImageEnhance.Brightness(original).enhance(max(0.1, 1 + brightness / 100))
+                adjusted = ImageEnhance.Contrast(adjusted).enhance(max(0.1, 1 + contrast / 100))
             source = adjusted
             if template_id and template_id != "photo":
                 # A photo template (photo with clock): draw it again on the framed photo.
