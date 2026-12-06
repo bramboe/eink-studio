@@ -16,6 +16,7 @@ Everything lives in one app. There is no separate server, firmware download or H
 - **Simulated screens** for trying everything without hardware. They behave like a real frame, round button included.
 - **Screen profiles:** besides the PicPak 4.2″ there is a simulated XIAO 13.3″ with an E Ink Spectra 6 panel (1600 × 1200, six colours, Wi-Fi, no button). Every item is drawn again for each screen's own panel: templates sharp at its resolution, photos from the whole original (longest side up to 2400).
 - **Portrait:** a screen can hang in landscape or portrait (set it when adding the screen, or in its Display tab). In portrait, templates are laid out upright at 3:4 and photos get their own upright crop.
+- **Activity:** each screen has an Activity tab with what happened on it, newest first: what it showed and why (playlist, rule, button, chosen by hand), check-ins, button presses, changed settings. The last 300 events per screen are kept.
 - **On this screen:** select a screen to see what it shows, its playlist, the next change, quiet hours and rules that can interrupt it. Change content, show something now, jump ahead or pause, for each screen on its own.
 - **Screen settings:** check-in interval and connection (Bluetooth or Wi-Fi), each with its effect on battery life explained. Also button actions, quiet hours and device info.
 - **Removing a screen:** keep its last image, or clear it. A cleared screen gets a blank image at its next check-in and is removed then. Until then, *Keep this screen* undoes it.

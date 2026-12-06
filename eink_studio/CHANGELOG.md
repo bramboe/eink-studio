@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.19
+
+### Added
+- Activity tab on each screen: what happened on it, newest first, grouped by day.
+- Each item that went onto the screen says why: its playlist, a rule, a button press, turning the screen, a rule that ended, or chosen by hand. A thumbnail shows the item.
+- Check-ins in a row are folded into one line ("Checked in 4 times, 14:00–15:30"). Button presses, changed settings (in plain words) and renames are listed too.
+- The tab shows how many things happened today. The last 300 events per screen are kept.
+
 ## 0.1.18
 
 ### Added

@@ -183,3 +183,25 @@ def test_portrait_screen(page, app_url):
     expect(detail.locator(".sdp-panel")).to_have_count(1)
     expect(detail.locator(".sdp-panel.portrait")).to_have_count(0)
     assert not errors, errors
+
+
+def test_screen_activity(page, app_url):
+    """The Activity tab lists what happened on a screen, newest first."""
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.set_viewport_size({"width": 1280, "height": 900})
+    page.goto(app_url)
+    expect(page.locator("#greeting")).to_be_visible()
+    page.locator("#dash-screens .mini").first.click()
+    detail = page.locator("#screen-detail")
+    detail.get_by_role("tab", name="Display").click()
+    detail.locator(".sdp-orient label", has_text="Portrait").click()
+    detail.get_by_role("button", name="Save", exact=True).click()
+    expect(page.locator("#toast")).to_contain_text("Saved")
+    detail.get_by_role("tab", name="Activity").click()
+    rows = detail.locator(".act-row")
+    expect(rows.first).to_contain_text("Showed")
+    expect(rows.first).to_contain_text("Drawn again for portrait")
+    expect(rows.nth(1)).to_contain_text("Turned to portrait")
+    expect(detail.locator(".act-day").first).to_have_text("Today")
+    assert not errors, errors
