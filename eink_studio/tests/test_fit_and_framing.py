@@ -231,6 +231,11 @@ class FramingTests(unittest.TestCase):
         self.client.put(f"/api/designs/{self.item['id']}", json={"mat": {"colour": "blue"}})
         self.assertLess(sum(self.preview().getpixel((5, 5))), 120)
         self.assertEqual(self.preview(panel="spectra6_133").getpixel((5, 5))[2] > 120, True)
+        # The original (before dithering) shows the passe-partout too.
+        got = self.client.get(f"/api/designs/{self.item['id']}/original", params={"shape": "portrait"})
+        original = Image.open(io.BytesIO(got.content)).convert("RGB")
+        self.assertEqual(original.size, (900, 1200))
+        self.assertLess(sum(original.getpixel((5, 5))), 60)  # blue mat is black on a PicPak
         # Off again: the photo fills the screen.
         self.client.put(f"/api/designs/{self.item['id']}", json={"mat": None})
         self.assertTrue(

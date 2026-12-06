@@ -1075,3 +1075,6 @@ body[data-page=playlists] .content-head [data-upload],body[data-page=playlists] 
 /* A portrait preview turns the whole frame upright, hugging the panel (same height as a landscape one). */
 #editor:not(.draw-full) .frame:has(> .panel.portrait){width:calc((100% - 24px) * .5625 + 24px);margin-inline:auto;box-sizing:border-box}
 #editor:not(.draw-full) .frame > .panel.portrait{width:100%}
+/* A portrait screen's housing stands upright around its panel (same height as a landscape one). */
+.housing:has(> .panel.portrait){width:calc((100% - 32px) * .5625 + 32px);margin-inline:auto;box-sizing:border-box}
+.housing > .panel.portrait{width:100%}
