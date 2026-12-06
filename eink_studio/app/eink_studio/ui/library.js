@@ -33,6 +33,27 @@ const libDrop = $("#page-home"), hasFiles = e => state.page === "library" && e.d
 ["dragleave", "drop"].forEach(ev => libDrop.addEventListener(ev, e => { if (ev === "dragleave" && libDrop.contains(e.relatedTarget)) return; libDrop.classList.remove("drop-over"); }));
 libDrop.addEventListener("drop", e => { if (!hasFiles(e)) return; e.preventDefault(); const f = e.dataTransfer.files[0]; if (f?.type.startsWith("image/")) uploadPhoto(f); });
 $("#quick-upload").addEventListener("change", e => { const f = e.target.files[0]; if (f) uploadPhoto(f); setField(e.target, ""); });
+$("#camera-upload").addEventListener("change", e => { const f = e.target.files[0]; if (f) uploadPhoto(f); setField(e.target, ""); });
+$$("[data-camera]").forEach(b => b.addEventListener("click", () => $("#camera-upload").click()));
+
+/* "Photos on your phone?": a QR code with the address this page has in the browser. Inside Home Assistant that
+   is the app's panel in Home Assistant (the phone signs in there); a computer-only address gets no code. */
+function phoneAddress() {
+  let loc = location;
+  try { if (window.top !== window && window.top.location.href) loc = window.top.location; } catch (_) { /* another origin */ }
+  if (/^(localhost|127\.|\[::1\]|0\.0\.0\.0)/.test(loc.hostname)) return null;
+  return loc.origin + loc.pathname;
+}
+export function renderPhoneQr() {
+  const card = $("#phone-qr"), url = phoneAddress();
+  card.hidden = !url;
+  if (!url) return;
+  const img = $("#phone-qr-img"), src = "api/qr?text=" + encodeURIComponent(url);
+  if (img.getAttribute("src") !== src) img.src = src;
+  $("#phone-qr-text").textContent = haMode()
+    ? "Scan this to open E-Ink Studio on your phone, then pick a photo or take one. Sign in to Home Assistant if it asks."
+    : "Scan this to open E-Ink Studio on your phone, then pick a photo or take one. No app needed.";
+}
 async function uploadPhoto(file) {
   if (!file.type.startsWith("image/")) return toast("Choose an image file.");
   try {

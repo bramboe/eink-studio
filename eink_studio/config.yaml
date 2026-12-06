@@ -1,5 +1,5 @@
 name: E-Ink Studio
-version: "0.1.15"
+version: "0.1.16"
 slug: eink_studio
 description: Design content for e-ink frames and manage them in Home Assistant. Works with PicPak frames, with an option to restore stock firmware.
 url: https://github.com/bramboe/eink-studio
