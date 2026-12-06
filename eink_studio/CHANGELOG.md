@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.13
+
+- Every screen has its own page. Open it from a screen card on Home, or with Details in the Screens panel. "Screens" in the breadcrumb takes you back with the screen still selected.
+- Overview shows what is on the screen (with the originals toggle), what plays next, which rules can interrupt it, its details and its check-in with the battery estimate.
+- Content lists the playlist or item, with Show now per item and Change content.
+- Display and Button edit the screen's updates, quiet hours, night mode, status light, orientation and button presses right on the page, with Try for each press.
+- Identify and Show something now sit in the page header; ⋯ has Check in now and the full settings.
+
 ## 0.1.12
 
 - Home has a welcome checklist (add a screen, choose what it shows, let it react) that ticks itself off from your real setup. Skip a step or hide it.

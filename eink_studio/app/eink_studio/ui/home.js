@@ -3,6 +3,7 @@ import { api, toast, designById } from "./api.js";
 import { setPage, refresh, renderAll } from "./navigation.js";
 import { screenStatus } from "./on-screen.js";
 import { openScreenDialog } from "./add-screen.js";
+import { openScreenPage } from "./screen-page.js";
 import { openItemEditor } from "./editor.js";
 import { haMode } from "./library.js";
 
@@ -65,10 +66,10 @@ function renderMiniScreens() {
   state.devices.forEach(d => {
     const hs = HOUSINGS[d.case_color] || HOUSINGS.black, src = screenSrc(d);
     const b = document.createElement("button"); b.type = "button"; b.className = "mini";
-    b.setAttribute("aria-label", `${d.name}${d.current_item ? `, showing ${d.current_item.name}` : ""}. Open on the Screens page`);
+    b.setAttribute("aria-label", `${d.name}${d.current_item ? `, showing ${d.current_item.name}` : ""}. Open its page`);
     b.innerHTML = `<span class="mini-frame${d.case_color === "white" ? " light" : ""}" style="--h:${hs.h}"><span class="mini-panel">${src ? `<img alt="" loading="lazy" src="${src}">` : '<span class="empty">Nothing yet</span>'}</span></span>
       <span class="mini-name">${esc(d.name)}</span><span class="mini-sub">${esc(miniLine(d))}</span><span class="mini-meta">${miniMeta(d)}</span>`;
-    b.onclick = () => { state.sel = new Set([d.id]); state.preview = null; setPage("home"); renderAll(); };
+    b.onclick = () => openScreenPage(d);
     box.append(b);
   });
   const add = document.createElement("button"); add.type = "button"; add.className = "mini mini-add";
@@ -113,7 +114,7 @@ function attentionItems() {
   if (haMode() && ["installed", "updated"].includes(integration.status)) rows.push({ tone: "info", text: "Restart Home Assistant", sub: "This finishes updating the E-Ink Studio integration.", label: "Settings", run: () => $("#settings-toggle").click() });
   return rows.filter(r => !r.key || !isLater(r.key));
 }
-function openScreen(d) { state.sel = new Set([d.id]); state.preview = null; setPage("home"); renderAll(); }
+const openScreen = d => openScreenPage(d);
 function renderAttention() {
   const box = $("#dash-attention"), rows = attentionItems(); box.replaceChildren();
   if (!rows.length) { box.innerHTML = `<div class="att-ok">${icon("check")}<span><b>All good.</b> Every screen is up to date.</span></div>`; return; }

@@ -1,0 +1,275 @@
+import { $, state, enc, esc, icon, HOUSINGS } from "./state.js";
+import { api, json, toast, designById, playlistById, intervalLabel } from "./api.js";
+import { renderAll, refresh, setPage } from "./navigation.js";
+import { renderRules } from "./rules.js";
+import { screenView, showIdentify } from "./screens.js";
+import { showMenu } from "./menu.js";
+import { screenStatus, picker, command } from "./on-screen.js";
+import { openManage, pressScreen, batteryImpact, actionPairs, actionLabels, gestureLabels, options } from "./screen-settings.js";
+import { haMode } from "./library.js";
+import { loadEntities } from "./editor.js";
+
+/* One screen on its own page: Overview (what it shows, what comes next, details), Content (its playlist
+   or item), Display (how and when it updates) and Button (what a press does). Opened from Home and
+   from the Screens panel; "Screens" in the breadcrumb goes back with this screen still selected. */
+
+const TABS = [["overview", "Overview"], ["content", "Content"], ["display", "Display"], ["button", "Button"]];
+const INKS = [["Black", "#17171a"], ["White", "#f4f3ee"], ["Red", "#d8342a"], ["Yellow", "#f2c230"]];
+const base = d => d.override?.assignment || d.assignment;
+const time = v => v ? new Date(v).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false }) : "";
+const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+const current = () => state.devices.find(d => d.id === state.screenId);
+const minutesLabel = n => n >= 60 ? (n === 60 ? "Every hour" : `Every ${n / 60} hours`) : `Every ${n} minutes`;
+const modelOf = d => d.ble_address ? "PicPak 4.2″ (C6 test board)" : "Simulated PicPak 4.2″";
+const statusChip = s => /Rule|Temporary/.test(s) ? "chip bad" : /Out of reach|Battery|Waiting|Removing/.test(s) ? "chip warn" : /^▶|Linked/.test(s) ? "chip ok" : "chip";
+
+export function openScreenPage(d, tab = "overview") {
+  state.screenId = d.id; state.screenTab = tab; state.sel = new Set([d.id]); state.preview = null;
+  setPage("screen");
+}
+
+export function renderScreenPage() {
+  const box = $("#screen-detail"); if (!box || state.page !== "screen") return;
+  const d = current();
+  if (!d) { setPage("home"); return; }
+  const keep = box.dataset.for === d.id + "/" + state.screenTab && box.querySelector("form[data-dirty='true']");
+  if (keep) { renderHead(d); return; }
+  box.dataset.for = d.id + "/" + state.screenTab; box.replaceChildren();
+  box.append(el("div", "sdp-head-wrap"), el("div", "sdp-tabs"), el("div", "sdp-body"));
+  renderHead(d);
+  const body = $(".sdp-body", box);
+  ({ overview, content, display, button: buttonTab })[state.screenTab](d, body);
+}
+
+function renderHead(d) {
+  const box = $("#screen-detail"), wrap = $(".sdp-head-wrap", box), status = screenStatus(d);
+  const pl = playlistById(base(d)?.playlist_id);
+  wrap.innerHTML = `<nav class="sdp-crumb" aria-label="Breadcrumb"><button type="button" class="link-btn" data-crumb>Screens</button><span aria-hidden="true">/</span><span>${esc(d.name)}</span></nav>
+    <div class="sdp-head"><div class="grow sdp-title"><div class="sdp-name"><h1>${esc(d.name)}</h1><span class="${statusChip(status)}">${esc(status)}</span><span class="chip">4 colours</span></div>
+    <p class="sdp-meta">${esc([modelOf(d), d.settings.connection === "ble_wifi" ? "Bluetooth and Wi-Fi" : "Bluetooth", d.last_seen ? "checked in at " + time(d.last_seen) : "no check-in yet", d.next_checkin && Date.parse(d.next_checkin) > Date.now() ? "next at " + time(d.next_checkin) : ""].filter(Boolean).join(" · "))}</p>
+    <p class="sdp-ident" hidden></p></div>
+    <div class="sdp-actions"><button type="button" class="btn more" aria-label="More for ${esc(d.name)}" aria-haspopup="menu">⋯</button><button type="button" class="btn outline" data-identify>Identify</button><button type="button" class="btn pri" data-now>${d.override ? "Back to " + (pl ? "playlist" : "item") : "Show something now"}</button></div></div>`;
+  $("[data-crumb]", wrap).onclick = () => setPage("home");
+  const more = $(".more", wrap);
+  more.onclick = () => showMenu(more, [
+    { label: "Check in now", icon: "refresh", run: () => api("devices/" + enc(d.id) + "/refresh", { method: "POST" }).then(() => refresh("devices")).then(() => toast("Checked in.")).catch(e => toast(e.message)) },
+    { label: "Name, area and more…", icon: "gear", run: () => openManage(d) },
+    ...(state.rules.some(r => r.target_device_ids?.includes(d.id)) ? [{ label: "Rules for this screen", icon: "bolt", run: () => { state.ruleScreen = d.id; setPage("rules"); renderRules(); } }] : []),
+  ]);
+  $("[data-identify]", wrap).onclick = () => identify(d);
+  $("[data-now]", wrap).onclick = () => d.override ? command(d, { action: "return" }).catch(e => toast(e.message)) : picker([d], "temporary");
+  const tabs = $(".sdp-tabs", box); tabs.replaceChildren(); tabs.setAttribute("role", "tablist");
+  const count = pl ? pl.design_ids.length : base(d)?.item_id ? 1 : 0;
+  for (const [id, label] of TABS) {
+    const b = el("button", "sdp-tab"); b.type = "button"; b.setAttribute("role", "tab"); b.setAttribute("aria-selected", String(id === state.screenTab));
+    b.innerHTML = esc(label) + (id === "content" && count ? ` <span class="n">${count}</span>` : "");
+    b.onclick = () => {
+      const dirty = $("#screen-detail form[data-dirty='true']");
+      if (dirty && !confirm("Discard unsaved changes?")) return;
+      state.screenTab = id; renderScreenPage();
+    };
+    tabs.append(b);
+  }
+}
+
+async function identify(d) {
+  const note = $(".sdp-ident");
+  if (d.ble_address && !confirm("Show the identify image on this frame? It replaces what the frame shows until its next change and takes about a minute.")) return;
+  try {
+    const r = await api("devices/" + enc(d.id) + "/identify", { method: "POST" });
+    note.hidden = false;
+    if (r.sent) note.textContent = `The frame shows a big ${r.number} once its refresh is done, then goes back to what it showed.`;
+    else { showIdentify(d.id, r.number, r.colour); note.textContent = `Showing a big ${r.number} on this screen for a moment.`; renderOverviewImage(d);
+      setTimeout(() => { note.hidden = true; if (current()) renderOverviewImage(current()); }, 15100); }
+  } catch (e) { toast(e.message); }
+}
+
+/* ---------- Overview ---------- */
+function overview(d, body) {
+  const pl = playlistById(base(d)?.playlist_id), items = pl?.design_ids || [], idx = d.playback?.index ?? 0;
+  const grid = el("div", "sdp-grid"), main = el("div", "sdp-main"), aside = el("aside", "sdp-aside");
+  grid.append(main, aside); body.append(grid);
+
+  if (d.removing) {
+    const note = el("div", "banner"); note.textContent = "This screen gets a blank image at its next check-in and is then removed.";
+    main.append(note);
+  }
+  const show = el("section", "card sdp-show"); show.setAttribute("aria-label", "What it shows");
+  show.innerHTML = `<div class="sdp-stage"><button type="button" class="hbtn view-toggle sdp-orig"></button><div class="sdp-frame"><div class="sdp-panel"></div></div><span class="hint sdp-cap"></span></div>
+    <div class="sdp-now"><div class="sdp-facts3"></div><div class="sdp-next"></div></div>`;
+  main.append(show);
+  const orig = $(".sdp-orig", show);
+  orig.innerHTML = icon("panel");
+  orig.onclick = () => {
+    state.showOriginals = !state.showOriginals;
+    try { localStorage.setItem("eink-studio-originals", state.showOriginals ? "1" : ""); } catch (_) { /* private mode */ }
+    renderAll();
+  };
+  renderOverviewImage(d);
+
+  const facts = $(".sdp-facts3", show);
+  const quiet = d.settings.quiet || {}, qs = quiet.from || pl?.quiet_start, qe = quiet.to || pl?.quiet_end;
+  const fact = (label, value, sub) => { const f = el("div", "f3"); f.append(el("span", "l", label), el("strong", "", value), el("span", "s", sub || "")); facts.append(f); };
+  fact("Showing", d.current_item?.name || "Nothing", d.override ? (d.assignment?.rule_id === "manual" ? "for now" : "by a rule") + (d.override.expires_at ? " until " + time(d.override.expires_at) : "") : d.updated_at ? "since " + time(d.updated_at) : "");
+  const nextAt = pl && !d.paused && pl.enabled ? d.playback?.next_at : null;
+  fact("Next change", nextAt ? time(nextAt) : pl ? (d.paused || !pl.enabled ? "Paused" : "—") : "None", qs && qe ? `quiet ${qs}–${qe}` : "");
+  if (pl) fact("Playlist", pl.name, `${items.length} ${items.length === 1 ? "item" : "items"} · ${intervalLabel(pl.interval_seconds)}`);
+  else fact("Source", base(d)?.item_id ? "One item" : "Nothing", base(d)?.item_id ? "stays until you change it" : "");
+
+  const next = $(".sdp-next", show);
+  if (items.length > 1) {
+    next.append(el("span", "l", "Up next"));
+    const row = el("div", "sdp-thumbs"), upcoming = [1, 2, 3].map(k => items[(idx + k) % items.length]).slice(0, Math.min(3, items.length - 1));
+    for (const id of upcoming) {
+      const it = designById(id), t = el("span", "sdp-thumb");
+      t.title = it?.name || "Item"; t.innerHTML = `<img alt="${esc(it?.name || "Item")}" loading="lazy" src="api/designs/${enc(id)}/preview?v=${enc(it?.updated_at || "")}">`;
+      row.append(t);
+    }
+    if (items.length - 1 > upcoming.length) row.append(el("span", "sdp-thumb more-n", "+" + (items.length - 1 - upcoming.length)));
+    next.append(row);
+  }
+  const rules = state.rules.filter(r => r.enabled && r.target_device_ids?.includes(d.id));
+  const ir = el("p", "sdp-rules");
+  if (rules.length) { ir.append("Can be interrupted by: "); rules.forEach((r, i) => { if (i) ir.append(", "); ir.append(el("b", "", r.name)); }); }
+  else ir.textContent = "No rules interrupt this screen.";
+  next.append(ir);
+  const acts = el("div", "sdp-row-actions");
+  const change = el("button", "btn tint", "Change content"); change.type = "button"; change.onclick = () => picker([d]);
+  acts.append(change);
+  if (pl) { const p = el("button", "btn text", d.paused ? "Resume" : "Pause"); p.type = "button"; p.onclick = () => command(d, { action: d.paused ? "resume" : "pause" }).catch(e => toast(e.message)); acts.append(p); }
+  next.append(acts);
+
+  // Details and check-in, beside it.
+  const det = el("section", "card sdp-card"); det.innerHTML = '<h2>Details</h2><dl class="sdp-rows"></dl>';
+  const dl = $("dl", det), row = (k, v) => { if (v) dl.append(el("dt", "", k), el("dd", "", v)); };
+  const hs = HOUSINGS[d.case_color] || HOUSINGS.black, panel = state.info?.panel || { width: 400, height: 300 };
+  row("Model", modelOf(d)); row("Panel", "4.2″ · 4 colours"); row("Resolution", `${panel.width} × ${panel.height}`);
+  row("Case", hs.name); row("Connection", d.settings.connection === "ble_wifi" ? "Bluetooth and Wi-Fi" : "Bluetooth");
+  row("Firmware", d.firmware?.version || (d.ble_address ? "" : "Simulator"));
+  row("Battery", d.battery_percent != null ? d.battery_percent + "%" + (d.charging ? " · charging" : "") : "Not reported");
+  row("Area", d.area_id || "No area");
+  aside.append(det);
+
+  const m = d.settings.checkin_minutes, impact = batteryImpact(m, d.settings.connection);
+  const ratio = (20 + 48) / (20 + (1440 / m) * (d.settings.connection === "ble_wifi" ? 2.5 : 1));
+  const ck = el("section", "card sdp-card");
+  ck.innerHTML = `<h2>Check-in</h2><div class="sdp-big">${esc(minutesLabel(m))}</div>
+    <div class="sdp-bar" role="img" aria-label="Battery life compared with the default"><i style="width:${Math.round(Math.min(1, ratio / 3) * 100)}%"></i></div>
+    <p class="hint">${esc(impact.line)}</p>`;
+  const edit = el("button", "link-btn", "Change in Display"); edit.type = "button"; edit.onclick = () => { state.screenTab = "display"; renderScreenPage(); };
+  ck.append(edit); aside.append(ck);
+}
+
+function renderOverviewImage(d) {
+  const panel = $("#screen-detail .sdp-panel"); if (!panel) return;
+  const view = screenView(d);
+  panel.replaceChildren();
+  if (view.src) { const img = el("img"); img.alt = "What " + d.name + " shows now"; img.src = view.src; panel.append(img); }
+  else panel.append(el("span", "hint", "Nothing on this screen yet"));
+  const frame = $("#screen-detail .sdp-frame"), hs = HOUSINGS[d.case_color] || HOUSINGS.black;
+  frame.style.setProperty("--h", hs.h); frame.classList.toggle("light", d.case_color === "white");
+  const shown = d.current_item && designById(d.current_item.id), orig = state.showOriginals && shown?.has_original;
+  $("#screen-detail .sdp-cap").textContent = orig ? "Original" : "As on the panel · 4 colours, dithered";
+  const b = $("#screen-detail .sdp-orig"), label = state.showOriginals ? "Show as on the screen" : "Show originals";
+  b.setAttribute("aria-pressed", String(!!state.showOriginals)); b.title = label; b.setAttribute("aria-label", label);
+}
+
+/* ---------- Content ---------- */
+function content(d, body) {
+  const pl = playlistById(base(d)?.playlist_id), idx = d.playback?.index ?? 0;
+  const sec = el("section", "card sdp-card sdp-content");
+  const head = el("div", "sdp-sec-head"), title = el("div", "grow");
+  title.append(el("h2", "", pl ? pl.name : "Content"), el("p", "hint", pl ? `Playlist · changes ${intervalLabel(pl.interval_seconds)}${d.paused || !pl.enabled ? " · paused" : ""}` : base(d)?.item_id ? "One item. It stays until you change it." : "Nothing assigned yet."));
+  head.append(title);
+  const change = el("button", "btn pri", "Change content"); change.type = "button"; change.onclick = () => picker([d]); head.append(change);
+  sec.append(head); body.append(sec);
+  const list = el("ol", "sdp-items"); sec.append(list);
+  const ids = pl ? pl.design_ids : base(d)?.item_id ? [base(d).item_id] : [];
+  ids.forEach((id, i) => {
+    const it = designById(id), li = el("li", pl && i === idx ? "now" : "");
+    li.innerHTML = `<img alt="" loading="lazy" src="api/designs/${enc(id)}/preview?v=${enc(it?.updated_at || "")}"><span class="grow"><b>${esc(it?.name || "Missing item")}</b><span class="hint">${pl ? (i === idx ? "On the screen now" : "Item " + (i + 1)) : "On the screen now"}</span></span>`;
+    if (pl && i !== idx) {
+      const j = el("button", "btn text", "Show now"); j.type = "button"; j.disabled = !!d.override;
+      j.onclick = () => command(d, { action: "jump", index: i }).then(() => toast("Jumped to " + (it?.name || "item") + ".")).catch(e => toast(e.message));
+      li.append(j);
+    }
+    list.append(li);
+  });
+  if (!ids.length) sec.append(el("p", "hint sdp-empty", "Pick an item or a playlist, or make something new from the picker."));
+}
+
+/* ---------- Display and Button: small forms that save to the screen's settings ---------- */
+function settingsForm(d, body, title, sub, fill, collect) {
+  const form = el("form", "card sdp-card sdp-form"); form.dataset.dirty = "false";
+  form.innerHTML = `<div class="sdp-sec-head"><div class="grow"><h2>${esc(title)}</h2><p class="hint">${esc(sub)}</p></div></div><div class="sdp-fields"></div>
+    <div class="sdp-form-foot"><span class="hint sdp-msg grow"></span><button type="button" class="btn text" data-reset disabled>Undo changes</button><button class="btn pri" disabled>Save</button></div>`;
+  body.append(form); fill($(".sdp-fields", form), form);
+  const save = $(".btn.pri", form), reset = $("[data-reset]", form);
+  form.oninput = form.onchange = () => { form.dataset.dirty = "true"; save.disabled = false; reset.disabled = false; };
+  reset.onclick = () => { form.dataset.dirty = "false"; renderScreenPage(); };
+  form.onsubmit = async e => {
+    e.preventDefault(); save.disabled = true;
+    try {
+      const cfg = collect(structuredClone(d.settings), form.elements);
+      await api("devices/" + enc(d.id) + "/settings", json("PUT", cfg));
+      form.dataset.dirty = "false"; await refresh("devices"); toast("Saved. The screen picks it up at its next check-in.");
+    } catch (err) { $(".sdp-msg", form).textContent = err.message; save.disabled = false; }
+  };
+}
+const fld = (label, control, hint = "") => `<label class="fld"><span class="lbl">${esc(label)}</span>${control}</label>${hint ? `<small class="hint">${hint}</small>` : ""}`;
+const sel = (name, pairs, value) => `<select class="in" name="${name}">${options(pairs, value)}</select>`;
+const timeIn = (name, value) => `<input class="in" type="time" name="${name}" value="${esc(value || "")}">`;
+
+function display(d, body) {
+  const s = d.settings;
+  settingsForm(d, body, "Display", "How and when this screen updates. Images are made for this panel: 400 × 300, four colours.", (box, form) => {
+    box.innerHTML = `<div class="sdp-split"><div><span class="lbl-plain">Colours</span><div class="sdp-inks">${INKS.map(([n, h]) => `<span><i style="background:${h}"></i>${n}</span>`).join("")}</div></div>
+      <div><span class="lbl-plain">Orientation</span><label class="check"><input type="checkbox" class="sw" name="rotate_180" ${s.rotate_180 ? "checked" : ""}> Mounted upside down</label></div></div>
+      <h3>Updates</h3><div class="form-grid">${fld("Check in every", sel("minutes", [5, 15, 30, 60, 180].map(n => [String(n), n >= 60 ? (n === 60 ? "1 hour" : n / 60 + " hours") : n + " minutes"]), String(s.checkin_minutes)))}
+      ${fld("Connect over", sel("connection", [["ble", "Bluetooth"], ["ble_wifi", "Bluetooth and Wi-Fi"]], s.connection))}</div><small class="hint" data-impact></small>
+      <h3>Quiet hours</h3><p class="hint">No changes reach the screen between these times. Leave empty to use the playlist's.</p><div class="form-grid">${fld("From", timeIn("quietFrom", s.quiet?.from))}${fld("To", timeIn("quietTo", s.quiet?.to))}</div>
+      <h3>Night mode</h3><p class="hint">The screen sleeps and skips check-ins.</p><div class="form-grid">${fld("From", timeIn("nightFrom", s.night?.from))}${fld("To", timeIn("nightTo", s.night?.to))}</div>
+      <h3>Status light</h3><div class="form-grid">${fld("Light", sel("led", [["on_press", "On press"], ["off", "Off"]], s.led))}</div>
+      <label class="check"><input type="checkbox" class="sw" name="wake_on_motion" ${s.wake_on_motion ? "checked" : ""}> Wake on motion</label>`;
+    const est = () => { const c = form.elements; $("[data-impact]", box).textContent = batteryImpact(c.minutes.value, c.connection.value).line; };
+    est(); box.addEventListener("change", est);
+  }, (cfg, c) => {
+    cfg.rotate_180 = c.rotate_180.checked; cfg.wake_on_motion = c.wake_on_motion.checked;
+    cfg.checkin_minutes = Number(c.minutes.value); cfg.connection = c.connection.value; cfg.led = c.led.value;
+    cfg.quiet = { from: c.quietFrom.value || null, to: c.quietTo.value || null };
+    const nf = c.nightFrom.value || null, nt = c.nightTo.value || null; cfg.night = nf || nt ? { from: nf, to: nt } : null;
+    return cfg;
+  });
+}
+
+function buttonTab(d, body) {
+  const s = d.settings;
+  const pairs = Object.entries(actionLabels).filter(([a]) => haMode() || !["send_to_ha", "run_script"].includes(a));
+  settingsForm(d, body, "Button", d.ble_address ? "What a press on the round button does." : "What a press does. This screen is simulated, so Try presses it here.", (box, form) => {
+    box.innerHTML = Object.entries(gestureLabels).map(([g, label]) => `<div class="sdp-gesture"><div class="grow">${fld(label, sel(g, actionPairs(g, pairs), s.button[g].action))}<div data-target="${g}"></div></div><button type="button" class="btn outline" data-try="${g}">Try</button></div>`).join("") +
+      '<small class="hint">Hold 10 seconds: setup mode (always).' + (haMode() ? " Every press is also sent to Home Assistant." : "") + "</small>";
+    const target = async g => {
+      const action = form.elements[g].value, t = $(`[data-target="${g}"]`, box); t.replaceChildren();
+      let values, key;
+      if (action === "show_item") { values = state.designs.map(x => [x.id, x.name]); key = "item_id"; }
+      if (action === "switch_playlist") { values = state.playlists.map(x => [x.id, x.name]); key = "playlist_id"; }
+      if (action === "run_script") { values = (await loadEntities("script")).map(e => [e.entity_id, e.name]); key = "entity_id"; }
+      if (key && form.elements[g].value === action) { t.innerHTML = fld("Which one", sel(g + "Target", values, s.button[g][key])); form.elements[g + "Target"].dataset.key = key; }
+    };
+    for (const g of Object.keys(gestureLabels)) {
+      form.elements[g].addEventListener("change", () => target(g).catch(e => toast(e.message)));
+      target(g).catch(e => toast(e.message));
+      $(`[data-try="${g}"]`, box).onclick = () => {
+        const t = form.elements[g + "Target"], choice = { action: form.elements[g].value };
+        if (t) choice[t.dataset.key] = t.value;
+        pressScreen(d.id, g, choice).catch(e => toast(e.message));
+      };
+    }
+  }, (cfg, c) => {
+    for (const g of Object.keys(gestureLabels)) {
+      const t = c[g + "Target"]; cfg.button[g] = { action: c[g].value };
+      if (t) cfg.button[g][t.dataset.key] = t.value;
+    }
+    return cfg;
+  });
+}

@@ -111,3 +111,24 @@ def test_desktop_screen(page, app_url):
     Path("test-results").mkdir(exist_ok=True)
     page.screenshot(path="test-results/desktop-dark.png")
     assert not errors
+
+
+def test_screen_page(page, app_url):
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.set_viewport_size({"width": 1280, "height": 900})
+    page.goto(app_url)
+    expect(page.locator("#greeting")).to_be_visible()
+    page.locator("#dash-screens .mini").first.click()
+    detail = page.locator("#screen-detail")
+    expect(detail.locator("h1")).to_be_visible()
+    expect(detail.locator(".sdp-facts3")).to_contain_text("Showing")
+    detail.get_by_role("tab", name="Button").click()
+    form = detail.locator(".sdp-form")
+    expect(form.locator(".btn.pri")).to_be_disabled()
+    form.locator("select[name=long]").select_option("next_item", force=True)
+    form.locator(".btn.pri").click()
+    expect(form.locator(".btn.pri")).to_be_disabled()
+    detail.locator("[data-crumb]").click()
+    expect(page.locator("#on-screen")).to_contain_text("On this screen")
+    assert not errors, errors
