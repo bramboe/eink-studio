@@ -175,6 +175,9 @@ def test_portrait_screen(page, app_url):
     mini.click()
     detail = page.locator("#screen-detail")
     expect(detail.locator(".sdp-panel.portrait")).to_have_count(1)
+    # The content list shows the item the way this portrait screen does.
+    detail.get_by_role("tab", name="Content").click()
+    expect(detail.locator(".sdp-items img").first).to_have_attribute("src", re.compile(r"shape=portrait"))
     detail.get_by_role("tab", name="Display").click()
     detail.locator(".sdp-orient label", has_text="Landscape").click()
     detail.get_by_role("button", name="Save", exact=True).click()
@@ -266,4 +269,57 @@ def test_six_colour_drawing_palette(page, app_url):
     expect(page.get_by_role("radio", name="Green")).to_be_visible()
     blue.click()
     expect(blue).to_have_attribute("aria-checked", "true")
+    assert not errors, errors
+
+
+def test_photo_framing(page, app_url):
+    """A photo is dragged and zoomed per orientation in the editor; the framing is saved for that shape."""
+    import io
+
+    from PIL import Image
+
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.set_viewport_size({"width": 1280, "height": 900})
+    buffer = io.BytesIO()
+    Image.new("RGB", (1200, 800), (200, 40, 40)).save(buffer, format="JPEG")
+    r = page.request.post(
+        app_url + "/api/designs",
+        multipart={
+            "name": "Framed",
+            "file": {"name": "p.jpg", "mimeType": "image/jpeg", "buffer": buffer.getvalue()},
+        },
+    )
+    assert r.status == 201, r.text()
+    item = r.json()
+    page.goto(app_url)
+    expect(page.locator("#greeting")).to_be_visible()
+    page.evaluate(
+        """async id => {
+          const s = await import('/ui/state.js');
+          for (let i = 0; i < 50 && !s.state.designs.some(d => d.id === id); i++) await new Promise(r => setTimeout(r, 100));
+          const d = s.state.designs.find(d => d.id === id) || (await (await fetch('/api/designs')).json()).find(d => d.id === id);
+          await (await import('/ui/editor.js')).openItemEditor(d);
+        }""",
+        item["id"],
+    )
+    preview = page.locator("#item-preview")
+    expect(page.locator("#photo-zoom")).to_be_visible()
+    page.locator("#preview-shape [data-shape=portrait]").click()
+    expect(page.locator("#item-form .panel.portrait.framing")).to_have_count(1)
+    page.locator("#photo-zoom").fill("200")
+    box = preview.bounding_box()
+    page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(box["x"] + box["width"] / 2 + 60, box["y"] + box["height"] / 2, steps=5)
+    page.mouse.up()
+    page.wait_for_function(
+        """async id => (await (await fetch('/api/designs')).json()).find(d => d.id === id).crop?.portrait?.zoom === 2""",
+        arg=item["id"],
+    )
+    page.locator("#photo-centre").click()
+    page.wait_for_function(
+        """async id => !(await (await fetch('/api/designs')).json()).find(d => d.id === id).crop?.portrait""",
+        arg=item["id"],
+    )
     assert not errors, errors

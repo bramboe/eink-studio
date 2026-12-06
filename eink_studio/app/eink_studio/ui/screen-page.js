@@ -1,4 +1,4 @@
-import { $, state, enc, esc, icon, HOUSINGS, panelOf, isPortrait, ORIENTATIONS, CONNECTIONS, INK_HEX } from "./state.js";
+import { $, state, enc, esc, icon, HOUSINGS, panelOf, isPortrait, ORIENTATIONS, itemPreview, CONNECTIONS, INK_HEX } from "./state.js";
 import { api, json, toast, designById, playlistById, intervalLabel } from "./api.js";
 import { renderAll, refresh, setPage } from "./navigation.js";
 import { renderRules } from "./rules.js";
@@ -36,7 +36,7 @@ export function renderScreenPage() {
   if (!tabsFor(d).some(([id]) => id === state.screenTab)) state.screenTab = "overview";
   const keep = box.dataset.for === d.id + "/" + state.screenTab && box.querySelector("form[data-dirty='true']");
   if (keep) { renderHead(d); return; }
-  box.dataset.for = d.id + "/" + state.screenTab; box.replaceChildren();
+  box.dataset.for = d.id + "/" + state.screenTab; box.replaceChildren(); box.classList.toggle("is-portrait", isPortrait(d));
   box.append(el("div", "sdp-head-wrap"), el("div", "sdp-tabs"), el("div", "sdp-body"));
   renderHead(d);
   const body = $(".sdp-body", box);
@@ -125,7 +125,7 @@ function overview(d, body) {
     const row = el("div", "sdp-thumbs"), upcoming = [1, 2, 3].map(k => items[(idx + k) % items.length]).slice(0, Math.min(3, items.length - 1));
     for (const id of upcoming) {
       const it = designById(id), t = el("span", "sdp-thumb");
-      t.title = it?.name || "Item"; t.innerHTML = `<img alt="${esc(it?.name || "Item")}" loading="lazy" src="api/designs/${enc(id)}/preview?v=${enc(it?.updated_at || "")}">`;
+      t.title = it?.name || "Item"; t.innerHTML = `<img alt="${esc(it?.name || "Item")}" loading="lazy" src="${itemPreview(it || id, d)}">`;
       row.append(t);
     }
     if (items.length - 1 > upcoming.length) row.append(el("span", "sdp-thumb more-n", "+" + (items.length - 1 - upcoming.length)));
@@ -192,7 +192,7 @@ function content(d, body) {
   const ids = pl ? pl.design_ids : base(d)?.item_id ? [base(d).item_id] : [];
   ids.forEach((id, i) => {
     const it = designById(id), li = el("li", pl && i === idx ? "now" : "");
-    li.innerHTML = `<img alt="" loading="lazy" src="api/designs/${enc(id)}/preview?v=${enc(it?.updated_at || "")}"><span class="grow"><b>${esc(it?.name || "Missing item")}</b><span class="hint">${pl ? (i === idx ? "On the screen now" : "Item " + (i + 1)) : "On the screen now"}</span></span>`;
+    li.innerHTML = `<img alt="" loading="lazy" src="${itemPreview(it || id, d)}"><span class="grow"><b>${esc(it?.name || "Missing item")}</b><span class="hint">${pl ? (i === idx ? "On the screen now" : "Item " + (i + 1)) : "On the screen now"}</span></span>`;
     if (pl && i !== idx) {
       const j = el("button", "btn text", "Show now"); j.type = "button"; j.disabled = !!d.override;
       j.onclick = () => command(d, { action: "jump", index: i }).then(() => toast("Jumped to " + (it?.name || "item") + ".")).catch(e => toast(e.message));
@@ -340,7 +340,7 @@ function activityTab(d, body) {
       const when = new Date(entry.at), label = dayLabel(when);
       if (label !== day) { day = label; list.append(el("h3", "act-day", label)); group = el("ol", "act-day-list"); list.append(group); }
       const info = describe(entry), row = el("li", "act-row");
-      const thumb = info.item && designById(info.item.id) ? `<img class="act-thumb" alt="" loading="lazy" src="api/designs/${enc(info.item.id)}/preview">` : "";
+      const thumb = info.item && designById(info.item.id) ? `<img class="act-thumb" alt="" loading="lazy" src="${itemPreview(designById(info.item.id), d)}">` : "";
       row.innerHTML = `<time class="act-time" datetime="${esc(entry.at)}">${esc(time(entry.at))}</time><span class="act-ic">${icon(info.ic)}</span>
         <div class="act-text"><strong>${esc(info.title)}</strong>${info.sub ? `<small>${esc(info.sub)}</small>` : ""}</div>${thumb}`;
       group.append(row);

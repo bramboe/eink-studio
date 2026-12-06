@@ -1,0 +1,158 @@
+"""Content made by the app fits every screen and orientation; photos can be framed per orientation."""
+
+from __future__ import annotations
+
+import io
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+from PIL import Image, ImageDraw
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "eink_studio" / "app"))
+
+from eink_studio.config import Settings  # noqa: E402
+from eink_studio.main import create_app  # noqa: E402
+from eink_studio.panels import clean_crop, crop_box  # noqa: E402
+from eink_studio.render.templates import TEMPLATE_SPECS, create_template  # noqa: E402
+
+RED, YELLOW = (220, 30, 30), (240, 210, 20)
+
+
+def _photo() -> bytes:
+    """2400×1600: red on the left third, yellow on the right third, blue in between."""
+    image = Image.new("RGB", (2400, 1600), (40, 80, 200))
+    draw = ImageDraw.Draw(image)
+    draw.rectangle((0, 0, 799, 1599), fill=RED)
+    draw.rectangle((1600, 0, 2399, 1599), fill=YELLOW)
+    buffer = io.BytesIO()
+    image.save(buffer, format="JPEG", quality=95)
+    return buffer.getvalue()
+
+
+def _is(pixel, colour) -> bool:
+    return sum(abs(a - b) for a, b in zip(pixel[:3], colour, strict=False)) < 150
+
+
+class CropTests(unittest.TestCase):
+    def test_clean_crop(self):
+        self.assertEqual(clean_crop(None), {})
+        self.assertEqual(clean_crop({"portrait": {"cx": 0.2, "cy": 0.5, "zoom": 2}})["portrait"]["zoom"], 2)
+        self.assertEqual(clean_crop({"portrait": None}), {})
+        for bad in (
+            {"square": {}},
+            {"portrait": {"cx": 2}},
+            {"portrait": {"zoom": 9}},
+            {"portrait": {"x": 1}},
+            [],
+        ):
+            with self.assertRaises(ValueError):
+                clean_crop(bad)
+
+    def test_crop_box_stays_inside(self):
+        self.assertEqual(crop_box((2400, 1600), 3 / 4, None), (600, 0, 1800, 1600))
+        self.assertEqual(crop_box((2400, 1600), 3 / 4, {"cx": 0, "cy": 0.5, "zoom": 1}), (0, 0, 1200, 1600))
+        left, top, right, bottom = crop_box((2400, 1600), 4 / 3, {"cx": 1, "cy": 1, "zoom": 2})
+        self.assertEqual((right, bottom), (2400, 1600))
+        self.assertAlmostEqual((right - left) / (bottom - top), 4 / 3, places=2)
+
+
+class TemplateFitTests(unittest.TestCase):
+    def test_every_template_fits_both_orientations(self):
+        long = "A very long piece of text that would never fit on one line of a small screen at all"
+        values = {"title": long, "message": long, "text": long, "name": long, "date": long, "location": long}
+        photo = Image.new("RGB", (400, 300), (120, 120, 120))
+        for spec in TEMPLATE_SPECS:
+            if spec["id"] == "drawing":
+                continue
+            for portrait in (False, True):
+                for resolution in (1, 4):
+                    with self.subTest(template=spec["id"], portrait=portrait, resolution=resolution):
+                        image = create_template(
+                            spec["id"], dict(values), photo, resolution=resolution, portrait=portrait
+                        )
+                        expected = (300, 400) if portrait else (400, 300)
+                        self.assertEqual(image.size, tuple(v * resolution for v in expected))
+
+
+class FramingTests(unittest.TestCase):
+    def setUp(self):
+        self.tempdir = tempfile.TemporaryDirectory()
+        settings = Settings(
+            data_dir=Path(self.tempdir.name),
+            log_level="error",
+            install_integration=False,
+            supervisor_token=None,
+            ha_config_dir=None,
+        )
+        self.client = TestClient(create_app(settings))
+        r = self.client.post(
+            "/api/designs", data={"name": "Photo"}, files={"file": ("p.jpg", _photo(), "image/jpeg")}
+        )
+        self.assertEqual(r.status_code, 201, r.text)
+        self.item = r.json()
+
+    def tearDown(self):
+        self.tempdir.cleanup()
+
+    def preview(self, **params) -> Image.Image:
+        r = self.client.get(f"/api/designs/{self.item['id']}/preview", params=params)
+        self.assertEqual(r.status_code, 200, r.text)
+        return Image.open(io.BytesIO(r.content)).convert("RGB")
+
+    def frame(self, crop):
+        r = self.client.put(f"/api/designs/{self.item['id']}", json={"name": "Photo", "crop": crop})
+        self.assertEqual(r.status_code, 200, r.text)
+        return r.json()
+
+    def test_preview_per_shape_and_panel(self):
+        self.assertEqual(self.preview().size, (400, 300))
+        self.assertEqual(self.preview(shape="portrait").size, (300, 400))
+        self.assertEqual(self.preview(shape="portrait", panel="spectra6_133").size, (1200, 1600))
+        self.assertEqual(
+            self.client.get(f"/api/designs/{self.item['id']}/preview?shape=square").status_code, 422
+        )
+
+    def test_portrait_framing_moves_the_photo(self):
+        centred = self.preview(shape="portrait")
+        self.assertFalse(_is(centred.getpixel((150, 200)), RED))
+        self.frame({"portrait": {"cx": 0, "cy": 0.5, "zoom": 1}})
+        self.assertTrue(_is(self.preview(shape="portrait").getpixel((150, 200)), RED))
+        # Landscape is framed on its own: still centred, red left and yellow right.
+        landscape = self.preview()
+        self.assertTrue(_is(landscape.getpixel((10, 150)), RED))
+        self.assertTrue(_is(landscape.getpixel((390, 150)), YELLOW))
+        # The original, cut for portrait, is the left of the photo.
+        r = self.client.get(f"/api/designs/{self.item['id']}/original?shape=portrait")
+        cut = Image.open(io.BytesIO(r.content)).convert("RGB")
+        self.assertLess(cut.width, cut.height)
+        self.assertTrue(_is(cut.getpixel((cut.width // 2, cut.height // 2)), RED))
+        # Back to centred.
+        self.frame({"portrait": None})
+        self.assertFalse(_is(self.preview(shape="portrait").getpixel((150, 200)), RED))
+
+    def test_a_portrait_screen_shows_the_framing(self):
+        screen = self.client.post(
+            "/api/devices",
+            json={"kind": "simulator", "name": "S", "panel": "picpak_42", "orientation": "portrait"},
+        ).json()
+        self.frame({"portrait": {"cx": 1, "cy": 0.5, "zoom": 1}})
+        self.client.post(f"/api/devices/{screen['id']}/show", json={"item_id": self.item["id"]})
+        shown = Image.open(
+            io.BytesIO(self.client.get(f"/api/devices/{screen['id']}/preview").content)
+        ).convert("RGB")
+        self.assertEqual(shown.size, (300, 400))
+        self.assertTrue(_is(shown.getpixel((150, 200)), YELLOW))
+
+    def test_bad_framing_is_refused(self):
+        r = self.client.put(
+            f"/api/designs/{self.item['id']}", json={"name": "Photo", "crop": {"portrait": {"zoom": 7}}}
+        )
+        self.assertEqual(r.status_code, 422)
+
+
+if __name__ == "__main__":
+    unittest.main()

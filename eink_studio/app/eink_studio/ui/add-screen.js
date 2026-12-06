@@ -1,4 +1,4 @@
-import { $, enc, setField, $$, HOUSINGS, state, esc, panelById } from "./state.js";
+import { $, enc, setField, $$, HOUSINGS, state, esc, panelById, itemPreview } from "./state.js";
 import { api, playlistById, json, toast } from "./api.js";
 import { refresh } from "./navigation.js";
 import { haMode } from "./library.js";
@@ -186,8 +186,9 @@ function updateFirstPreview() {
   const assignment = assignmentFor($("#first-content").value);
   const id = assignment?.item_id || playlistById(assignment?.playlist_id)?.design_ids[0];
   const preview = $("#first-preview"); preview.hidden = !id;
-  if (id) preview.src = `api/designs/${enc(id)}/preview`;
-  preview.classList.toggle("portrait", $("#screen-orientation input:checked")?.value === "portrait");
+  const orientation = $("#screen-orientation input:checked")?.value || "landscape";
+  if (id) preview.src = itemPreview(id, { panel: chosen?.panel || "picpak_42", settings: { orientation } });
+  preview.classList.toggle("portrait", orientation === "portrait");
   preview.style.borderColor = panelById(chosen?.panel).case_colours ? HOUSINGS[$("#screen-colors input:checked").value].h : HOUSINGS.black.h;
 }
 $("#first-content").onchange = updateFirstPreview;

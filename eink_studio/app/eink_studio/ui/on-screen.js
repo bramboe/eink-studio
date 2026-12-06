@@ -1,4 +1,4 @@
-import { $, state, enc, esc, icon, isPhoto, panelOf, isPortrait } from "./state.js";
+import { $, state, enc, esc, icon, isPhoto, panelOf, isPortrait, itemPreview } from "./state.js";
 import { api, json, toast, designById, playlistById, intervalLabel } from "./api.js";
 import { renderAll, refresh, setPage } from "./navigation.js";
 import { renderRules } from "./rules.js";
@@ -108,7 +108,7 @@ export function picker(devices, mode = "content") {
     for (const row of rows) {
       const thumbId = type === "playlist" ? row.design_ids[0] : row.id;
       const card = el("button", "choice-card"); card.type = "button"; card.setAttribute("role", "option"); card.setAttribute("aria-selected", "false");
-      card.innerHTML = `<img alt="" loading="lazy" src="api/designs/${enc(thumbId)}/preview"><span class="name">${esc(row.name)}</span>` +
+      card.innerHTML = `<img alt="" loading="lazy" src="${itemPreview(thumbId, devices.length === 1 ? devices[0] : null)}"><span class="name">${esc(row.name)}</span>` +
         (type === "playlist" ? `<span class="meta">${row.design_ids.length} items · ${esc(intervalLabel(row.interval_seconds))}</span>` : "");
       card.onclick = () => {
         selected = row; preview(row); use.disabled = false;

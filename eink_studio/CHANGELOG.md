@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.22
+
+### Added
+- Photo framing: in a photo's editor, drag to choose what shows and zoom to cut closer, separately for landscape and portrait screens. Centre puts it back.
+- Landscape/portrait switch above the editor preview.
+
+### Changed
+- Previews throughout the app (screen page, content list, activity, pickers, add-screen) show an item the way that screen shows it, in its own orientation.
+- Text drawn by the energy and photo-with-clock templates is sized to fit any screen.
+
+### Fixed
+- Editing a photo with a clock no longer drops the clock.
+
 ## 0.1.21
 
 ### Added
