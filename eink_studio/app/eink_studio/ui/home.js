@@ -1,4 +1,4 @@
-import { $, $$, state, esc, enc, plural, icon, HOUSINGS, panelOf } from "./state.js";
+import { $, $$, state, esc, enc, plural, icon, HOUSINGS, panelOf, isPortrait } from "./state.js";
 import { api, toast, designById } from "./api.js";
 import { setPage, refresh, renderAll } from "./navigation.js";
 import { screenStatus } from "./on-screen.js";
@@ -67,7 +67,7 @@ function renderMiniScreens() {
     const hs = HOUSINGS[d.case_color] || HOUSINGS.black, src = screenSrc(d);
     const b = document.createElement("button"); b.type = "button"; b.className = "mini";
     b.setAttribute("aria-label", `${d.name}${d.current_item ? `, showing ${d.current_item.name}` : ""}. Open its page`);
-    b.innerHTML = `<span class="mini-frame${d.case_color === "white" ? " light" : ""}" style="--h:${hs.h}"><span class="mini-panel">${src ? `<img alt="" loading="lazy" src="${src}">` : '<span class="empty">Nothing yet</span>'}</span></span>
+    b.innerHTML = `<span class="mini-frame${d.case_color === "white" ? " light" : ""}" style="--h:${hs.h}"><span class="mini-panel${isPortrait(d) ? " portrait" : ""}">${src ? `<img alt="" loading="lazy" src="${src}">` : '<span class="empty">Nothing yet</span>'}</span></span>
       <span class="mini-name">${esc(d.name)}</span><span class="mini-sub">${esc(miniLine(d))}</span><span class="mini-meta">${miniMeta(d)}</span>`;
     b.onclick = () => openScreenPage(d);
     box.append(b);

@@ -260,7 +260,11 @@ def build_router(settings: Settings):
             raise HTTPException(422, "Invalid area")
         panel = payload.get("panel", "picpak_42") if kind == "simulator" else "picpak_42"
         screen = create_simulated_device(
-            settings, payload.get("name"), payload.get("case_color", "black"), panel
+            settings,
+            payload.get("name"),
+            payload.get("case_color", "black"),
+            panel,
+            payload.get("orientation", "landscape"),
         )
         if area:
             screen = update_device(settings, screen["id"], {"area_id": area})
@@ -511,7 +515,19 @@ def build_router(settings: Settings):
     @router.put("/api/devices/{device_id}/settings")
     async def save_screen_settings(device_id: str, payload: dict = Body(...)) -> dict:
         await validate_mapping(payload.get("button"))
-        return update_settings(settings, device_id, payload)
+        before = get_device(settings, device_id)["settings"].get("orientation")
+        screen = update_settings(settings, device_id, payload)
+        if screen["settings"].get("orientation") != before:
+            # Turned the other way: show what was on it again, laid out for the new shape.
+            state = get_device_state(settings, device_id)
+            current = state.get("current_item") or {}
+            try:
+                design = _read_design(_design_path(settings, current["id"])) if current.get("id") else None
+            except HTTPException:
+                design = None
+            if design is not None:
+                display_item(settings, device_id, design, slice_info=state.get("slice"))
+        return screen
 
     @router.post("/api/devices/{device_id}/refresh")
     async def refresh_screen(device_id: str) -> dict:

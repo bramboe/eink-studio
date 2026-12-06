@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import HTTPException
-from PIL import Image
+from PIL import Image, ImageOps
 
 from .config import Settings
 from .render import HEIGHT, WIDTH, fit_image
@@ -44,16 +44,14 @@ def _simulator_state(settings: Settings) -> dict:
 
 
 def photo_pair(data: bytes) -> tuple[Image.Image, Image.Image]:
-    """A photo as the library's 400×300 picture, and as an original kept large enough for the biggest panel
-    (4:3, up to 1600×1200, never enlarged beyond the photo itself)."""
+    """A photo as the library's 400×300 picture, and as an original kept whole (not cropped, so a landscape
+    and a portrait screen can each take their own crop) and large enough for the biggest panel: the longest
+    side up to 2400, never enlarged beyond the photo itself."""
     image = Image.open(io.BytesIO(data))
     image.load()
-    width, height = image.size
-    if image.getexif().get(0x0112) in (5, 6, 7, 8):
-        width, height = height, width
-    crop_width = min(width, height * 4 / 3)
-    large_width = max(WIDTH, min(1600, int(crop_width) // 4 * 4))
-    return fit_image(image), fit_image(image, size=(large_width, large_width * 3 // 4))
+    whole = fit_image(image, size=ImageOps.exif_transpose(image).size)
+    whole.thumbnail((2400, 2400), Image.Resampling.LANCZOS)
+    return fit_image(image), whole
 
 
 def _parse_values(raw: str) -> dict:

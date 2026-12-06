@@ -1,4 +1,4 @@
-import { esc, state, enc, $, $$, setField, panelOf, CONNECTIONS } from "./state.js";
+import { esc, state, enc, $, $$, setField, panelOf, ORIENTATIONS, CONNECTIONS } from "./state.js";
 import { api, json, toast } from "./api.js";
 import { refresh, renderAll } from "./navigation.js";
 import { stopDemo, showIdentify } from "./screens.js";
@@ -72,6 +72,7 @@ function openManage(device) {
     group("Behaviour", field("Check in every",screenSelect("minutes",[5,15,30,60,180].map(n=>[String(n),n>=60?(n===60?"1 hour":n/60+" hours"):n+" minutes"]),String(cfg.checkin_minutes))) +
       '<small class="hint" id="wake-estimate"></small>' + windowFields("night","Night mode") +
       field("Status light",screenSelect("led",[["on_press","On press"],["off","Off"]],cfg.led)) +
+      field("Orientation",screenSelect("orientation",ORIENTATIONS,cfg.orientation || "landscape")) +
       ["wake_on_motion","rotate_180"].map((k,i)=>`<label class="check"><input type="checkbox" class="sw" name="${k}" ${cfg[k]?"checked":""}> ${["Wake on motion","Mounted upside down"][i]}</label>`).join("")) +
     group("Connection",field("Connect over",screenSelect("connection",panel.connections.map(c=>[c,CONNECTIONS[c]]),cfg.connection)) +
       '<small class="hint" id="connection-impact"></small>' + hint("Radio settings are simulated until E-Ink Studio firmware runs on the frame.")) +
@@ -174,7 +175,7 @@ function openManage(device) {
         if (target) cfg.button[g][target.dataset.key] = target.value;
       }
       cfg.checkin_minutes = Number(controls.minutes.value); cfg.connection = controls.connection.value;
-      cfg.led = controls.led.value;
+      cfg.led = controls.led.value; cfg.orientation = controls.orientation.value;
       for (const k of ["wake_on_motion","rotate_180"]) cfg[k]=controls[k].checked;
       for (const k of ["night"]) {
         const from=controls[k+"From"].value || null, to=controls[k+"To"].value || null;

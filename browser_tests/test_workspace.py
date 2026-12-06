@@ -1,6 +1,7 @@
 """Exercise the shipped JavaScript modules against an isolated running app."""
 
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -153,4 +154,32 @@ def test_large_screen(page, app_url):
     expect(detail.get_by_role("tab", name="Button")).to_have_count(0)
     detail.get_by_role("tab", name="Display").click()
     expect(detail.locator(".sdp-inks span")).to_have_count(6)
+    assert not errors, errors
+
+
+def test_portrait_screen(page, app_url):
+    """A screen that hangs in portrait is drawn 3:4, and can be turned back in its Display tab."""
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.set_viewport_size({"width": 1280, "height": 900})
+    page.goto(app_url)
+    expect(page.locator("#greeting")).to_be_visible()
+    page.locator("#dash-screens .mini-add").click()
+    page.locator("#add-simulated").click()
+    page.locator("#screen-orientation label", has_text="Portrait").click()
+    expect(page.locator("#first-preview")).to_have_class(re.compile(r"\bportrait\b"))
+    page.locator("#screen-next").click()
+    expect(page.locator("#screen-dialog")).not_to_be_visible()
+    mini = page.locator("#dash-screens .mini", has_text="PicPak 1")
+    expect(mini.locator(".mini-panel.portrait")).to_have_count(1)
+    mini.click()
+    detail = page.locator("#screen-detail")
+    expect(detail.locator(".sdp-panel.portrait")).to_have_count(1)
+    detail.get_by_role("tab", name="Display").click()
+    detail.locator(".sdp-orient label", has_text="Landscape").click()
+    detail.get_by_role("button", name="Save", exact=True).click()
+    expect(page.locator("#toast")).to_contain_text("Saved")
+    detail.get_by_role("tab", name="Overview").click()
+    expect(detail.locator(".sdp-panel")).to_have_count(1)
+    expect(detail.locator(".sdp-panel.portrait")).to_have_count(0)
     assert not errors, errors

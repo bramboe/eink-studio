@@ -324,6 +324,12 @@ def font_catalog() -> dict:
 # Templates are laid out on 400×300. A bigger panel draws the same layout `scale` times larger, so text and
 # lines stay sharp: coordinates, line widths and font sizes are multiplied, measurements divided back.
 _RES: ContextVar[int] = ContextVar("eink_studio_template_scale", default=1)
+# The layout size: 400×300 for a screen that hangs in landscape, 300×400 in portrait.
+_DIMS: ContextVar[tuple[int, int]] = ContextVar("eink_studio_template_dims", default=(WIDTH, HEIGHT))
+
+
+def _dims() -> tuple[int, int]:
+    return _DIMS.get()
 
 
 class _ScaledDraw:
@@ -360,7 +366,8 @@ class _ScaledDraw:
 
 
 def _size() -> tuple[int, int]:
-    return WIDTH * _RES.get(), HEIGHT * _RES.get()
+    width, height = _dims()
+    return width * _RES.get(), height * _RES.get()
 
 
 def _new(colour) -> Image.Image:
@@ -452,7 +459,7 @@ def _header(draw: ImageDraw.ImageDraw, text: str, *, size: int = 22, fill=_WHITE
     _fit(
         draw,
         text,
-        (16, 5, WIDTH - 16, 51),
+        (16, 5, _dims()[0] - 16, 51),
         size=size,
         single_min=size - 4,
         wrap_size=16,
@@ -552,6 +559,7 @@ def create_template(
     source: Image.Image | None = None,
     *,
     resolution: int = 1,
+    portrait: bool = False,
 ) -> Image.Image:
     """Return a 400×300 RGB canvas (times `resolution`) for the content type, in the item's own typeface and colours."""
     values = values or {}
@@ -564,9 +572,11 @@ def create_template(
         }
     )
     res = _RES.set(max(1, int(resolution)))
+    dims = _DIMS.set((HEIGHT, WIDTH) if portrait else (WIDTH, HEIGHT))
     try:
         return _create(template_id, values, source)
     finally:
+        _DIMS.reset(dims)
         _RES.reset(res)
         _STYLE.reset(token)
 
@@ -579,6 +589,7 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
     if template_id not in _SPEC_BY_ID:
         raise ValueError(f"Unknown template: {template_id}")
     spec = _SPEC_BY_ID[template_id]
+    W, H = _dims()  # noqa: N806 - the layout size, like W and H
     if spec["needs_image"] and source is None:
         raise ValueError("This template requires an image")
     if template_id in {"photo", "drawing"}:
@@ -586,8 +597,8 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
     if template_id == "photo_clock":
         image = ImageOps.fit(source.convert("RGB"), _size(), Image.Resampling.LANCZOS)
         draw = _draw(image)
-        draw.rectangle((0, 236, WIDTH, HEIGHT), fill=_BLACK)
-        _text(draw, (22, 250), values.get("time", "12:34"), size=34, fill=_WHITE)
+        draw.rectangle((0, H - 64, W, H), fill=_BLACK)
+        _text(draw, (22, H - 50), values.get("time", "12:34"), size=34, fill=_WHITE)
         return image
 
     background = _colour(values.get("background_colour"), _WHITE)
@@ -602,7 +613,7 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
         _fit(
             _draw(canvas),
             _safe(values.get("text", ""), 400),
-            (18, 18, WIDTH - 18, HEIGHT - 18),
+            (18, 18, W - 18, H - 18),
             size=size,
             min_size=14,
             fill=fg,
@@ -618,7 +629,7 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
     header_ink = _ink(values, "header_text_colour", header)
 
     if template_id in {"agenda", "weather_calendar"}:
-        draw.rectangle((0, 0, WIDTH, 56), fill=header)
+        draw.rectangle((0, 0, W, 56), fill=header)
         if template_id == "weather_calendar":
             title = f"{_safe(values.get('location', 'Home'), 80)} · {_safe(values.get('temperature', '18 °C'), 12)}"
             _header(draw, title, size=21, fill=header_ink)
@@ -633,19 +644,19 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
         events = [line for line in str(values.get("events", "")).splitlines() if line.strip()]
         y = 66
         row = dict(size=18, single_min=18, wrap_size=15, min_size=13, max_lines=2, fill=ink)
-        for index, event in enumerate(events[:8]):
-            height = _fit(draw, event, (18, y, WIDTH - 18, HEIGHT), measure=True, **row) - y
-            if y + height > HEIGHT - 6:
-                _text(draw, (18, HEIGHT - 22), f"+{len(events) - index} more", size=14, fill=ink)
+        for index, event in enumerate(events[: 8 if H <= 300 else 12]):
+            height = _fit(draw, event, (18, y, W - 18, H), measure=True, **row) - y
+            if y + height > H - 6:
+                _text(draw, (18, H - 22), f"+{len(events) - index} more", size=14, fill=ink)
                 break
-            _fit(draw, event, (18, y, WIDTH - 18, y + height), **row)
+            _fit(draw, event, (18, y, W - 18, y + height), **row)
             y += height + 6
             if divider_fill and index < len(events) - 1:
-                draw.line((18, y - 3, WIDTH - 18, y - 3), fill=divider_fill, width=1)
+                draw.line((18, y - 3, W - 18, y - 3), fill=divider_fill, width=1)
         return canvas
 
     if template_id == "weekly_menu":
-        draw.rectangle((0, 0, WIDTH, 56), fill=header)
+        draw.rectangle((0, 0, W, 56), fill=header)
         title = f"{values.get('title') or 'Weekly menu'} · week {datetime.now().isocalendar().week}"
         _header(
             draw, title.upper() if values.get("header_case", "upper") == "upper" else title, fill=header_ink
@@ -654,11 +665,12 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
         meals = str(values.get("days", "")).splitlines()
         today = datetime.now().weekday()
         highlight = _colour(values.get("highlight_colour"), _YELLOW)
+        row_height = (H - 58) // 7
         for index, day in enumerate(days):
-            y = 58 + index * 34
+            y = 58 + index * row_height
             is_today = values.get("highlight_today", "true") in (True, "true", "yes", "1") and index == today
             if is_today:
-                draw.rectangle((0, y, WIDTH, y + 33), fill=highlight)
+                draw.rectangle((0, y, W, y + row_height - 1), fill=highlight)
             row_ink = _ink(values, "highlight_text_colour", highlight) if is_today else ink
             day_ink = (
                 _text_on(highlight, values.get("highlight_day_colour", "red"))
@@ -669,11 +681,11 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
                     else _colour(values.get("day_colour"), ink)
                 )
             )
-            _text(draw, (16, y + 7), day, size=17, fill=day_ink)
+            _text(draw, (16, y + (row_height - 20) // 2), day, size=17, fill=day_ink)
             _fit(
                 draw,
                 meals[index] if index < len(meals) else "—",
-                (92, y + 2, WIDTH - 14, y + 32),
+                (92, y + 2, W - 14, y + row_height - 2),
                 size=18,
                 single_min=17,
                 wrap_size=14,
@@ -686,7 +698,7 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
         return canvas
 
     if template_id == "reminders":
-        draw.rectangle((0, 0, WIDTH, 56), fill=header)
+        draw.rectangle((0, 0, W, 56), fill=header)
         _header(draw, str(values.get("list", "Reminders")), fill=header_ink)
         items = [line for line in str(values.get("items", "")).splitlines() if line.strip()]
         try:
@@ -701,12 +713,12 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
         row = dict(size=18, single_min=18, wrap_size=15, min_size=13, max_lines=2, fill=ink)
         y = 72
         for index, item in enumerate(items[:limit]):
-            height = _fit(draw, item, (50, y, WIDTH - 18, HEIGHT), measure=True, **row) - y
-            if y + height > HEIGHT - 8:
-                _text(draw, (50, HEIGHT - 24), f"+{len(items) - index} more", size=14, fill=ink)
+            height = _fit(draw, item, (50, y, W - 18, H), measure=True, **row) - y
+            if y + height > H - 8:
+                _text(draw, (50, H - 24), f"+{len(items) - index} more", size=14, fill=ink)
                 break
             draw.rectangle((18, y + 2, 37, y + 21), outline=box_ink, width=2)
-            _fit(draw, item, (50, y, WIDTH - 18, y + height), **row)
+            _fit(draw, item, (50, y, W - 18, y + height), **row)
             y += height + 12
         if not items:
             _text(draw, (18, 90), "No open items", size=20, fill=ink)
@@ -729,17 +741,19 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
             if target == 0:
                 raise ValueError("Daily target must be greater than zero")
             progress = min(1.0, usage / target)
-            _text(draw, (20, 32), values.get("date", "Today"), size=22, fill=fg)
-            _text(draw, (20, 88), f"{usage:g} kWh", size=42, fill=fg)
-            _text(draw, (20, 142), f"of {target:g} kWh daily target", size=18, fill=fg)
-            draw.rectangle((20, 192, 380, 234), outline=fg, width=3)
-            fill_width = int(352 * progress)
+            dy = (H - 300) // 2
+            _text(draw, (20, 32 + dy), values.get("date", "Today"), size=22, fill=fg)
+            _text(draw, (20, 88 + dy), f"{usage:g} kWh", size=42, fill=fg)
+            _text(draw, (20, 142 + dy), f"of {target:g} kWh daily target", size=18, fill=fg)
+            draw.rectangle((20, 192 + dy, W - 20, 234 + dy), outline=fg, width=3)
+            fill_width = int((W - 48) * progress)
             if fill_width:
                 draw.rectangle(
-                    (24, 196, 24 + fill_width, 230), fill=_colour(values.get("bar_colour"), _YELLOW)
+                    (24, 196 + dy, 24 + fill_width, 230 + dy), fill=_colour(values.get("bar_colour"), _YELLOW)
                 )
-            _text(draw, (20, 252), f"{round(progress * 100)}% of daily target", size=18, fill=fg)
+            _text(draw, (20, 252 + dy), f"{round(progress * 100)}% of daily target", size=18, fill=fg)
             return canvas
+        dy = (H - 300) // 2
         value_ink = (
             fg
             if alert or values.get("value_colour", "auto") == "auto"
@@ -748,7 +762,7 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
         _fit(
             draw,
             values.get("friendly_name", "Sensor"),
-            (20, 22, WIDTH - 20, 80),
+            (20, 22 + dy, W - 20, 80 + dy),
             size=24,
             single_min=21,
             wrap_size=19,
@@ -756,21 +770,35 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
             fill=fg,
             max_lines=2,
         )
-        _fit(draw, values.get("value", "—"), (20, 88, WIDTH - 20, 162), size=62, min_size=26, fill=value_ink)
-        _fit(draw, values.get("unit", ""), (24, 172, WIDTH - 20, 206), size=28, min_size=16, fill=value_ink)
-        _fit(draw, values.get("subline", ""), (22, 230, WIDTH - 20, 260), size=18, min_size=12, fill=fg)
-        _text(draw, (22, 270), f"Updated {datetime.now().strftime('%H:%M')}", size=14, fill=fg)
+        _fit(
+            draw,
+            values.get("value", "—"),
+            (20, 88 + dy, W - 20, 162 + dy),
+            size=62,
+            min_size=26,
+            fill=value_ink,
+        )
+        _fit(
+            draw,
+            values.get("unit", ""),
+            (24, 172 + dy, W - 20, 206 + dy),
+            size=28,
+            min_size=16,
+            fill=value_ink,
+        )
+        _fit(draw, values.get("subline", ""), (22, 230 + dy, W - 20, 260 + dy), size=18, min_size=12, fill=fg)
+        _text(draw, (22, 270 + dy), f"Updated {datetime.now().strftime('%H:%M')}", size=14, fill=fg)
         return canvas
 
     if template_id == "notification":
-        draw.rectangle((0, 0, WIDTH, 72), fill=header)
+        draw.rectangle((0, 0, W, 72), fill=header)
         draw.ellipse((18, 18, 54, 54), fill=header_ink)
         _text(draw, (30, 21), "!", size=25, fill=header)
         _text(draw, (68, 23), "NOTIFICATION", size=22, fill=header_ink)
         _fit(
             draw,
             values.get("title", "Notification"),
-            (18, 88, 382, 204),
+            (18, 88, W - 18, H - 96),
             size=34,
             min_size=16,
             max_lines=4,
@@ -779,13 +807,13 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
         _fit(
             draw,
             values.get("subtitle", values.get("message", "")),
-            (18, 214, 382, 262),
+            (18, H - 86, W - 18, H - 38),
             size=18,
             min_size=12,
             max_lines=2,
             fill=ink,
         )
-        _text(draw, (18, 270), datetime.now().strftime("%H:%M"), size=16, fill=ink)
+        _text(draw, (18, H - 30), datetime.now().strftime("%H:%M"), size=16, fill=ink)
         return canvas
 
     raise ValueError(f"Template not implemented yet: {template_id}")

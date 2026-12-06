@@ -1,4 +1,4 @@
-import { $, state, enc, esc, icon, HOUSINGS, panelOf, CONNECTIONS, INK_HEX } from "./state.js";
+import { $, state, enc, esc, icon, HOUSINGS, panelOf, isPortrait, ORIENTATIONS, CONNECTIONS, INK_HEX } from "./state.js";
 import { api, json, toast, designById, playlistById, intervalLabel } from "./api.js";
 import { renderAll, refresh, setPage } from "./navigation.js";
 import { renderRules } from "./rules.js";
@@ -145,7 +145,7 @@ function overview(d, body) {
   const det = el("section", "card sdp-card"); det.innerHTML = '<h2>Details</h2><dl class="sdp-rows"></dl>';
   const dl = $("dl", det), row = (k, v) => { if (v) dl.append(el("dt", "", k), el("dd", "", v)); };
   const hs = HOUSINGS[d.case_color] || HOUSINGS.black, panel = panelOf(d);
-  row("Model", modelOf(d)); row("Panel", `${panel.size} · ${panel.colour_label}`); row("Resolution", `${panel.width} × ${panel.height}`);
+  row("Model", modelOf(d)); row("Panel", `${panel.size} · ${panel.colour_label}`); row("Resolution", isPortrait(d) ? `${panel.height} × ${panel.width} · portrait` : `${panel.width} × ${panel.height}`);
   if (panel.case_colours) row("Case", hs.name);
   row("Connection", CONNECTIONS[d.settings.connection] || "Bluetooth");
   row("Firmware", d.firmware?.version || (d.ble_address ? "" : "Simulator"));
@@ -171,6 +171,7 @@ function renderOverviewImage(d) {
   else panel.append(el("span", "hint", "Nothing on this screen yet"));
   const frame = $("#screen-detail .sdp-frame"), hs = HOUSINGS[d.case_color] || HOUSINGS.black;
   frame.style.setProperty("--h", hs.h); frame.classList.toggle("light", d.case_color === "white");
+  frame.classList.toggle("portrait", isPortrait(d)); panel.classList.toggle("portrait", isPortrait(d));
   const shown = d.current_item && designById(d.current_item.id), orig = state.showOriginals && shown?.has_original;
   $("#screen-detail .sdp-cap").textContent = orig ? "Original" : `As on the panel · ${panelOf(d).colour_label}, dithered`;
   const b = $("#screen-detail .sdp-orig"), label = state.showOriginals ? "Show as on the screen" : "Show originals";
@@ -226,9 +227,9 @@ const timeIn = (name, value) => `<input class="in" type="time" name="${name}" va
 function display(d, body) {
   const s = d.settings;
   const panel = panelOf(d);
-  settingsForm(d, body, "Display", `How and when this screen updates. Images are made for this panel: ${panel.width} × ${panel.height}, ${panel.colour_label.replace(/^\d+/, n => ["", "one", "two", "three", "four", "five", "six"][n] || n)}.`, (box, form) => {
+  settingsForm(d, body, "Display", `How and when this screen updates. Images are made for this panel: ${isPortrait(d) ? `${panel.height} × ${panel.width} upright` : `${panel.width} × ${panel.height}`}, ${panel.colour_label.replace(/^\d+/, n => ["", "one", "two", "three", "four", "five", "six"][n] || n)}.`, (box, form) => {
     box.innerHTML = `<div class="sdp-split"><div><span class="lbl-plain">Colours</span><div class="sdp-inks">${inksOf(d).map(([n, h]) => `<span><i style="background:${h}"></i>${n}</span>`).join("")}</div></div>
-      <div><span class="lbl-plain">Orientation</span><label class="check"><input type="checkbox" class="sw" name="rotate_180" ${s.rotate_180 ? "checked" : ""}> Mounted upside down</label></div></div>
+      <div><span class="lbl-plain">Orientation</span><div class="toggles sdp-orient">${ORIENTATIONS.map(([v, l]) => `<label class="tg"><input type="radio" name="orientation" value="${v}" ${(s.orientation || "landscape") === v ? "checked" : ""}>${l}</label>`).join("")}</div><label class="check"><input type="checkbox" class="sw" name="rotate_180" ${s.rotate_180 ? "checked" : ""}> Mounted upside down</label></div></div>
       <h3>Updates</h3><div class="form-grid">${fld("Check in every", sel("minutes", [5, 15, 30, 60, 180].map(n => [String(n), n >= 60 ? (n === 60 ? "1 hour" : n / 60 + " hours") : n + " minutes"]), String(s.checkin_minutes)))}
       ${fld("Connect over", sel("connection", panel.connections.map(c => [c, CONNECTIONS[c]]), s.connection))}</div><small class="hint" data-impact></small>
       <h3>Quiet hours</h3><p class="hint">No changes reach the screen between these times. Leave empty to use the playlist's.</p><div class="form-grid">${fld("From", timeIn("quietFrom", s.quiet?.from))}${fld("To", timeIn("quietTo", s.quiet?.to))}</div>
@@ -238,7 +239,7 @@ function display(d, body) {
     const est = () => { const c = form.elements; $("[data-impact]", box).textContent = batteryImpact(c.minutes.value, c.connection.value).line; };
     est(); box.addEventListener("change", est);
   }, (cfg, c) => {
-    cfg.rotate_180 = c.rotate_180.checked; cfg.wake_on_motion = c.wake_on_motion.checked;
+    cfg.orientation = c.orientation.value; cfg.rotate_180 = c.rotate_180.checked; cfg.wake_on_motion = c.wake_on_motion.checked;
     cfg.checkin_minutes = Number(c.minutes.value); cfg.connection = c.connection.value; cfg.led = c.led.value;
     cfg.quiet = { from: c.quietFrom.value || null, to: c.quietTo.value || null };
     const nf = c.nightFrom.value || null, nt = c.nightTo.value || null; cfg.night = nf || nt ? { from: nf, to: nt } : null;

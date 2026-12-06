@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.18
+
+### Added
+- Portrait screens. A screen can hang in landscape or portrait: choose it when adding the screen ("How it hangs"), in its Display tab or in Screen settings.
+- In portrait, every template is laid out upright at 3:4: the weekly menu rows fill the height, the agenda shows more events, the clock bar sits at the bottom, and energy and sensor blocks are centred.
+- Photos get their own upright crop. Turning a screen redraws what it shows straight away.
+- Portrait screens show at 3:4 on Home, the Screens page and the screen's own page.
+
+### Changed
+- Photo originals are now kept whole (longest side up to 2400) instead of cropped to 4:3, so landscape and portrait screens can each take their own crop. Photos added earlier keep their 4:3 original.
+
 ## 0.1.17
 
 ### Added

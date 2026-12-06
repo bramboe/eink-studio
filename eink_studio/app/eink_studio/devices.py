@@ -13,7 +13,7 @@ from PIL import Image
 
 from .config import Settings
 from .storage import _read_json as _read, write_json as _write, transaction
-from .panels import DEFAULT_PANEL, PANELS, design_render, design_slice, panel_for
+from .panels import DEFAULT_PANEL, ORIENTATIONS, PANELS, design_render, design_slice, panel_for
 
 _SEED = (
     ("simulator", "Living room", "black", 0),
@@ -37,6 +37,7 @@ def initial_settings(settings: Settings) -> dict:
         "wake_on_motion": False,
         "led": "on_press",
         "rotate_180": False,
+        "orientation": "landscape",
         "button": {
             "single": {"action": "next_item"},
             "double": {"action": "show_status"},
@@ -114,6 +115,7 @@ def update_settings(settings: Settings, device_id: str, values: dict) -> dict:
         or values["connection"] not in panel_for(device)["connections"]
         or values["led"] not in ("on_press", "off")
         or any(type(values[key]) is not bool for key in ("wake_on_motion", "rotate_180"))
+        or values["orientation"] not in ORIENTATIONS
     ):
         raise HTTPException(422, "Invalid screen settings")
     for key in ("quiet", "night"):
@@ -192,6 +194,7 @@ def _load_inventory(settings: Settings) -> list[dict]:
         raise HTTPException(500, "Could not read the screen inventory")
     for item in devices:
         item.setdefault("settings", initial_settings(settings))
+        item["settings"].setdefault("orientation", "landscape")
         item.setdefault("applied_settings_version", item["settings"]["version"])
         item.setdefault("firmware", {"mode": "simulator", "version": None})
         item.setdefault("area_id", None)
@@ -290,13 +293,19 @@ def set_assignments(settings: Settings, device_ids: list[str], assignment: dict 
 
 @transaction("devices.json")
 def create_simulated_device(
-    settings: Settings, name: str, case_color: str, panel: str = DEFAULT_PANEL
+    settings: Settings,
+    name: str,
+    case_color: str,
+    panel: str = DEFAULT_PANEL,
+    orientation: str = "landscape",
 ) -> dict:
     inventory = _load_inventory(settings)
     if not isinstance(name, str) or not name.strip() or len(name.strip()) > 60:
         raise HTTPException(422, "Enter a screen name of up to 60 characters")
     if panel not in PANELS:
         raise HTTPException(422, "Choose a kind of screen")
+    if orientation not in ORIENTATIONS:
+        raise HTTPException(422, "Choose landscape or portrait")
     if not PANELS[panel]["case_colours"]:
         case_color = "black"
     if case_color not in {"black", "white", "blue", "red"}:
@@ -310,7 +319,11 @@ def create_simulated_device(
         "assignment": None,
         "panel": panel,
     }
-    screen_settings = {**initial_settings(settings), **default_preferences(settings)}
+    screen_settings = {
+        **initial_settings(settings),
+        **default_preferences(settings),
+        "orientation": orientation,
+    }
     if screen_settings["connection"] not in PANELS[panel]["connections"]:
         screen_settings["connection"] = PANELS[panel]["connections"][0]
     if not PANELS[panel]["button"]:
@@ -335,12 +348,14 @@ def display_item(
     slice_info: dict | None = None,
 ) -> dict:
     """Render a fixed item (or one of its vertical slices) onto one screen, for that screen's panel."""
-    panel = panel_for(get_device(settings, device_id))
+    device = get_device(settings, device_id)
+    panel = panel_for(device)
+    orientation = device["settings"].get("orientation", "landscape")
     design_root = settings.data_dir / "designs" / design["id"]
     if not (design_root / "frame.bin").is_file() or not (design_root / "preview.png").is_file():
         raise HTTPException(404, "Rendered item files are missing")
 
-    rendered = design_render(design_root, design, panel)
+    rendered = design_render(design_root, design, panel, orientation)
     frame, preview = rendered.frame, rendered.preview
     if slice_info:
         try:
@@ -349,7 +364,7 @@ def display_item(
             raise HTTPException(422, "Invalid split assignment") from err
         if count < 2 or count > 4 or index < 0 or index >= count:
             raise HTTPException(422, "Split count must be 2–4 and the slice index must be valid")
-        if panel["id"] == DEFAULT_PANEL:
+        if panel["id"] == DEFAULT_PANEL and orientation == "landscape":
             # The PicPak keeps slicing its own 400×300 picture, as before.
             from .render import fit_image, render_flat, render_rgb
 
@@ -365,7 +380,7 @@ def display_item(
             result = (render_flat if flat else render_rgb)(fit_image(sliced).tobytes())
             frame, preview = result.frame, result.preview_png()
         else:
-            sliced = design_slice(design_root, design, panel, index, count)
+            sliced = design_slice(design_root, design, panel, index, count, orientation)
             frame, preview = sliced.frame, sliced.preview
 
     folder = _state_dir(settings, device_id)

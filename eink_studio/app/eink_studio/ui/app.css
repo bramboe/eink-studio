@@ -1012,3 +1012,11 @@ body[data-page=playlists] .content-head [data-upload],body[data-page=playlists] 
 .phone-qr{display:flex;align-items:center;gap:16px;padding:14px 16px}
 .phone-qr img{width:112px;height:112px;border-radius:8px;background:#fff;padding:6px;flex:none}
 @media (max-width:600px){.phone-qr{display:none!important}}
+
+/* Portrait screens: 3:4, the same height as a landscape screen. */
+.panel.portrait,.sp-image.portrait{aspect-ratio:3/4;width:56.25%;margin-inline:auto}
+.mini-panel.portrait,.sdp-panel.portrait{aspect-ratio:3/4}
+.mini-frame:has(.mini-panel.portrait){width:calc(56.25% + 8px);margin-inline:auto;box-sizing:border-box}
+.sdp-frame.portrait{max-width:179px}
+#first-preview.portrait{width:105px;aspect-ratio:3/4}
+.sdp-orient{margin:2px 0 10px}

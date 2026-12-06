@@ -1,4 +1,4 @@
-import { $, state, enc, esc, icon, isPhoto, panelOf } from "./state.js";
+import { $, state, enc, esc, icon, isPhoto, panelOf, isPortrait } from "./state.js";
 import { api, json, toast, designById, playlistById, intervalLabel } from "./api.js";
 import { renderAll, refresh, setPage } from "./navigation.js";
 import { renderRules } from "./rules.js";
@@ -185,7 +185,7 @@ export function renderPanel() {
   const body = el("div", "sp-body"); panel.append(body);
   if (single) {
     const view = screenView(d), idx = d.playback?.index ?? 0, items = pl?.design_ids || [];
-    const frame = el("div", "sp-image");
+    const frame = el("div", "sp-image" + (isPortrait(d) ? " portrait" : ""));
     if (view.src) { const img = el("img"); img.alt = "What " + d.name + " shows now"; img.src = view.src; frame.append(img); }
     else frame.append(el("span", "hint", "Nothing yet"));
     body.append(frame);
