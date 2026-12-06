@@ -1045,3 +1045,14 @@ body[data-page=playlists] .content-head [data-upload],body[data-page=playlists] 
 .sheet-ic{display:block;width:16px;height:12px;border:1.6px solid currentColor;border-radius:2px}
 .sheet-ic.tall{width:12px;height:16px}
 #editor.draw-full #draw-stage .frame .panel.portrait{width:min(100cqw,75cqh);margin-inline:0}
+
+/* Thumbnails of items for a portrait screen */
+#screen-detail.is-portrait .sdp-thumb,#screen-detail.is-portrait .sdp-items img,#screen-detail.is-portrait .act-thumb{aspect-ratio:3/4;width:auto;height:66px}
+
+/* Editor: preview shape and photo framing */
+.preview-shape button{display:grid;place-items:center;min-width:36px}
+.preview-shape button[aria-checked=true]{background:var(--card);color:var(--primary);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+#draw-stage .panel.framing{cursor:grab;touch-action:none}
+#draw-stage .panel.framing:active{cursor:grabbing}
+.frame-row{display:flex;gap:8px;align-items:flex-start;justify-content:space-between}
+.frame-row .hint{margin:0}

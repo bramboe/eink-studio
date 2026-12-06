@@ -1,4 +1,4 @@
-import { $, $$, state, esc, enc, plural, icon, HOUSINGS, panelOf, isPortrait } from "./state.js";
+import { $, $$, state, esc, enc, plural, icon, HOUSINGS, panelOf, isPortrait, itemOriginal } from "./state.js";
 import { api, toast, designById } from "./api.js";
 import { setPage, refresh, renderAll } from "./navigation.js";
 import { screenStatus } from "./on-screen.js";
@@ -25,7 +25,7 @@ const upToDate = d => d.available !== false && !d.removing && !d.pending?.length
 /* The panel image, or the original photo when "Show originals" is on and the screen shows a photo. */
 function screenSrc(d) {
   const item = d.current_item && designById(d.current_item.id);
-  if (state.showOriginals && item?.has_original) return `api/designs/${enc(item.id)}/original?v=${enc(item.updated_at || "")}`;
+  if (state.showOriginals && item?.has_original) return itemOriginal(item, d);
   if (!d.current_item && !d.updated_at) return "";
   return `api/devices/${enc(d.id)}/preview?updated=${enc(d.updated_at || "")}`;
 }

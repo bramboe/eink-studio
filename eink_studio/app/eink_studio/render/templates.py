@@ -617,7 +617,9 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
         image = ImageOps.fit(source.convert("RGB"), _size(), Image.Resampling.LANCZOS)
         draw = _draw(image)
         draw.rectangle((0, H - 64, W, H), fill=_BLACK)
-        _text(draw, (22, H - 50), values.get("time", "12:34"), size=34, fill=_WHITE)
+        _fit(
+            draw, values.get("time", "12:34"), (22, H - 54, W - 22, H - 10), size=34, min_size=16, fill=_WHITE
+        )
         return image
 
     background = _colour(values.get("background_colour"), _WHITE)
@@ -761,16 +763,37 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
                 raise ValueError("Daily target must be greater than zero")
             progress = min(1.0, usage / target)
             dy = (H - 300) // 2
-            _text(draw, (20, 32 + dy), values.get("date", "Today"), size=22, fill=fg)
-            _text(draw, (20, 88 + dy), f"{usage:g} kWh", size=42, fill=fg)
-            _text(draw, (20, 142 + dy), f"of {target:g} kWh daily target", size=18, fill=fg)
+            _fit(
+                draw,
+                values.get("date", "Today"),
+                (20, 32 + dy, W - 20, 62 + dy),
+                size=22,
+                min_size=13,
+                fill=fg,
+            )
+            _fit(draw, f"{usage:g} kWh", (20, 88 + dy, W - 20, 138 + dy), size=42, min_size=20, fill=fg)
+            _fit(
+                draw,
+                f"of {target:g} kWh daily target",
+                (20, 142 + dy, W - 20, 166 + dy),
+                size=18,
+                min_size=12,
+                fill=fg,
+            )
             draw.rectangle((20, 192 + dy, W - 20, 234 + dy), outline=fg, width=3)
             fill_width = int((W - 48) * progress)
             if fill_width:
                 draw.rectangle(
                     (24, 196 + dy, 24 + fill_width, 230 + dy), fill=_colour(values.get("bar_colour"), _YELLOW)
                 )
-            _text(draw, (20, 252 + dy), f"{round(progress * 100)}% of daily target", size=18, fill=fg)
+            _fit(
+                draw,
+                f"{round(progress * 100)}% of daily target",
+                (20, 252 + dy, W - 20, 276 + dy),
+                size=18,
+                min_size=12,
+                fill=fg,
+            )
             return canvas
         dy = (H - 300) // 2
         value_ink = (

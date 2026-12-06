@@ -236,15 +236,20 @@
             <button type="button" class="btn text" id="draw-clear">Clear</button>
             <button type="button" class="btn pri" id="draw-save">Save</button>
           </div>
-          <div class="preview-tools"><button type="button" id="show-original" class="btn icon view-btn" aria-pressed="false" title="Show original" aria-label="Show original" hidden><svg class="i"><use href="#i-panel"/></svg></button></div>
+          <div class="preview-tools"><div class="seg preview-shape" id="preview-shape" role="radiogroup" aria-label="Screen shape">
+              <button type="button" data-shape="landscape" role="radio" title="On a landscape screen" aria-label="Landscape screen"><i class="sheet-ic"></i></button>
+              <button type="button" data-shape="portrait" role="radio" title="On a portrait screen" aria-label="Portrait screen"><i class="sheet-ic tall"></i></button>
+            </div><button type="button" id="show-original" class="btn icon view-btn" aria-pressed="false" title="Show original" aria-label="Show original" hidden><svg class="i"><use href="#i-panel"/></svg></button></div>
           <div id="photo-adjust" class="adjust" hidden>
+            <div class="frame-row"><small class="hint" id="frame-hint">Drag the photo to choose what shows, zoom to cut it closer. Landscape and portrait screens each keep their own framing.</small><button type="button" class="btn text" id="photo-centre">Centre</button></div>
+            <label><span>Zoom</span><input type="range" id="photo-zoom" min="100" max="400" value="100"></label>
             <label><span>Brightness</span><input type="range" id="photo-brightness" min="-80" max="80" value="0"></label>
             <label><span>Contrast</span><input type="range" id="photo-contrast" min="-60" max="90" value="0"></label>
           </div>
         </div>
         <input id="item-id" type="hidden">
         <label class="fld"><span class="lbl">Name</span><input class="in" id="item-name" maxlength="80" required placeholder="Give this item a name"></label>
-        <label id="photo-field" class="group" hidden><span class="lbl">Photo</span><input id="item-photo" type="file" accept="image/*"><small class="hint">Images are fitted to 4:3 and converted to the colours of each screen.</small></label>
+        <label id="photo-field" class="group" hidden><span class="lbl">Photo</span><input id="item-photo" type="file" accept="image/*"><small class="hint">Photos fill every screen, landscape or portrait, in its own colours. Once saved, open the photo to move and zoom it per shape.</small></label>
         <div id="item-fields" class="item-fields"></div>
         <section id="live-options" class="live-options" hidden>
           <label class="check"><input id="live-refresh" type="checkbox" class="sw"> Refresh this item from Home Assistant</label>

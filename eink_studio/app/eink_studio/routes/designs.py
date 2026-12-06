@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse, Response
 from PIL import Image, ImageEnhance
 
 from eink_studio.config import Settings
+from eink_studio.panels import PANELS, SHAPES, clean_crop, design_render, framed, render_for
 from eink_studio.ics import load_url as load_ics_url
 from eink_studio.render import HEIGHT, WIDTH, fit_image, render_flat, render_rgb
 from eink_studio.render.templates import TEMPLATE_SPECS, create_template, font_catalog
@@ -46,8 +47,10 @@ def build_router(settings: Settings):
     router = APIRouter()
 
     @router.post("/api/render/preview")
-    def render_preview(file: UploadFile | None = File(None)) -> Response:
-        """Convert an upload to the panel format and return a PNG preview."""
+    def render_preview(file: UploadFile | None = File(None), shape: str = Form("landscape")) -> Response:
+        """Convert an upload to the panel format and return a PNG preview (landscape or portrait)."""
+        if shape not in SHAPES:
+            raise HTTPException(422, "Choose landscape or portrait")
         if file is None:
             raise HTTPException(
                 400, "The photo did not arrive. Try again, or save the photo to your device first."
@@ -56,11 +59,14 @@ def build_router(settings: Settings):
         if len(data) > MAX_UPLOAD:
             raise HTTPException(413, "Image exceeds 20 MB")
         try:
-            original = fit_image(Image.open(io.BytesIO(data)))
-            result = render_rgb(original.tobytes())
+            portrait = shape == "portrait"
+            upright = fit_image(
+                Image.open(io.BytesIO(data)), size=(HEIGHT, WIDTH) if portrait else (WIDTH, HEIGHT)
+            )
+            result = render_for(PANELS["picpak_42"], upright, True, portrait)
         except Exception as err:  # noqa: BLE001 - onbekende of kapotte image
             raise HTTPException(400, f"Could not read image: {err}") from err
-        return Response(content=result.preview_png(), media_type="image/png")
+        return Response(content=result.preview, media_type="image/png")
 
     @router.get("/api/fonts")
     def list_fonts() -> dict:
@@ -77,8 +83,11 @@ def build_router(settings: Settings):
         template_id: str,
         values: str = Form("{}"),
         file: UploadFile | None = File(None),
+        shape: str = Form("landscape"),
     ) -> Response:
-        """Render a template preview in measured panel colors."""
+        """Render a template preview in measured panel colors, laid out for a landscape or portrait screen."""
+        if shape not in SHAPES:
+            raise HTTPException(422, "Choose landscape or portrait")
         source = None
         if file:
             data = file.file.read(MAX_UPLOAD + 1)
@@ -88,13 +97,15 @@ def build_router(settings: Settings):
                 source = fit_image(Image.open(io.BytesIO(data)))
             except Exception as err:  # noqa: BLE001 - bad upload
                 raise HTTPException(400, f"Could not read image: {err}") from err
+        portrait = shape == "portrait"
         try:
-            template = create_template(template_id, _parse_values(values), source)
+            template = create_template(template_id, _parse_values(values), source, portrait=portrait)
             spec = next((item for item in TEMPLATE_SPECS if item["id"] == template_id), None)
-            result = (render_rgb if spec and spec.get("type") == "photo" else render_flat)(template.tobytes())
+            photo = bool(spec and spec.get("type") == "photo")
+            result = render_for(PANELS["picpak_42"], template, photo, portrait)
         except ValueError as err:
             raise HTTPException(422, str(err)) from err
-        return Response(content=result.preview_png(), media_type="image/png")
+        return Response(content=result.preview, media_type="image/png")
 
     @router.post("/api/designs/template", status_code=201)
     def save_template_design(
@@ -244,10 +255,16 @@ def build_router(settings: Settings):
         )
 
     @router.get("/api/designs/{design_id}/preview")
-    def get_preview(design_id: str) -> Response:
+    def get_preview(design_id: str, shape: str = "landscape", panel: str = "picpak_42") -> Response:
+        """The item as a screen of this kind and shape shows it (by default the library's own picture)."""
         path = _design_path(settings, design_id)
-        _read_design(path)
-        return FileResponse(path / "preview.png", media_type="image/png")
+        metadata = _read_design(path)
+        if shape not in SHAPES or panel not in PANELS:
+            raise HTTPException(422, "Choose a kind of screen and landscape or portrait")
+        if shape == "landscape" and panel == "picpak_42":
+            return FileResponse(path / "preview.png", media_type="image/png")
+        rendered = design_render(path, metadata, PANELS[panel], shape)
+        return Response(rendered.preview, media_type="image/png", headers={"Cache-Control": "no-store"})
 
     @router.get("/api/designs/{design_id}/source")
     def get_source(design_id: str) -> Response:
@@ -259,13 +276,22 @@ def build_router(settings: Settings):
         return FileResponse(source, media_type="image/png", headers={"Cache-Control": "no-store"})
 
     @router.get("/api/designs/{design_id}/original")
-    def get_original(design_id: str) -> Response:
+    def get_original(design_id: str, shape: str | None = None) -> Response:
+        """The original picture; with `shape`, a photo cut the way it is framed for that shape."""
         path = _design_path(settings, design_id)
         metadata = _read_design(path)
         original = path / ("original.png" if metadata.get("type") == "photo" else "source.png")
         if not original.is_file():
             raise HTTPException(404, "This item has no original image")
-        return FileResponse(original, media_type="image/png", headers={"Cache-Control": "no-store"})
+        if shape is None or metadata.get("type") != "photo":
+            return FileResponse(original, media_type="image/png", headers={"Cache-Control": "no-store"})
+        if shape not in SHAPES:
+            raise HTTPException(422, "Choose landscape or portrait")
+        image = framed(Image.open(original).convert("RGB"), shape, metadata)
+        image.thumbnail((1200, 1200), Image.Resampling.LANCZOS)
+        buffer = io.BytesIO()
+        image.save(buffer, format="JPEG", quality=88)
+        return Response(buffer.getvalue(), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
     @router.get("/api/designs/{design_id}/preview-slice")
     def preview_slice(design_id: str, index: int, count: int) -> Response:
@@ -353,10 +379,26 @@ def build_router(settings: Settings):
                 raise HTTPException(422, "Brightness and contrast must be numbers") from err
             if not -80 <= brightness <= 80 or not -60 <= contrast <= 90:
                 raise HTTPException(422, "Brightness or contrast is outside the supported range")
-            original = fit_image(Image.open(original_path))
+            try:
+                crop = {**(metadata.get("crop") or {}), **clean_crop(payload.get("crop"))}
+            except ValueError as err:
+                raise HTTPException(422, str(err)) from err
+            for shape, value in (payload.get("crop") or {}).items():
+                if value is None:
+                    crop.pop(shape, None)  # back to centred
+            metadata["crop"] = crop
+            original = fit_image(framed(Image.open(original_path).convert("RGB"), "landscape", metadata))
             adjusted = ImageEnhance.Brightness(original).enhance(max(0.1, 1 + brightness / 100))
             adjusted = ImageEnhance.Contrast(adjusted).enhance(max(0.1, 1 + contrast / 100))
             source = adjusted
+            if template_id and template_id != "photo":
+                # A photo template (photo with clock): draw it again on the framed photo.
+                try:
+                    adjusted = create_template(template_id, config, adjusted)
+                except ValueError as err:
+                    raise HTTPException(422, str(err)) from err
+                metadata["template_values"] = config
+                metadata["config"] = config
             result = render_rgb(adjusted.tobytes())
             metadata["adjust"] = {"brightness": brightness, "contrast": contrast}
             metadata["source_filename"] = metadata.get("source_filename")

@@ -1,4 +1,4 @@
-import { state, plural, $, $$, esc, setField, typeInfo, enc, isPhoto } from "./state.js";
+import { state, plural, $, $$, esc, setField, typeInfo, enc, isPhoto, usualShape } from "./state.js";
 import { api, json, toast, designById, photoFile } from "./api.js";
 import { openMenu, closeMenu, trackMenu } from "./menu.js";
 import { refresh, renderAll } from "./navigation.js";
@@ -16,7 +16,7 @@ const ENTITY_FIELDS = { entity_id: "sensor", calendar_entity_id: "calendar", tod
 const ENTITY_LABELS = { sensor: "Sensor", calendar: "Calendar", todo: "To-do list" };
 const LIVE_FIELDS = { sensor: ["value", "unit"], agenda: ["events"], reminders: ["items"] };
 const prettyChoice = v => CHOICE_LABELS[v] || (v.charAt(0).toUpperCase() + v.slice(1)).replace(/-/g, " / ");
-const editor = { extra: {}, nameTouched: false, entityNames: {}, previewSeq: 0 };
+const editor = { extra: {}, nameTouched: false, entityNames: {}, previewSeq: 0, shape: "landscape", crop: {} };
 
 async function loadEntities(domain) {
   state.ha = state.ha || {};
@@ -244,7 +244,13 @@ async function openItemEditor(item = null, type = "photo") {
   syncEditorFields();
   setupDrawing(spec.id === "drawing" ? (item || "new") : null);
   setField($("#photo-brightness"), item?.adjust?.brightness || 0); setField($("#photo-contrast"), item?.adjust?.contrast || 0);
-  const img = $("#item-preview"); if (item) img.src = `api/designs/${enc(item.id)}/preview?t=${Date.now()}`; else img.removeAttribute("src");
+  // Every item fits landscape and portrait screens: preview it in the shape most screens hang in.
+  $("#preview-shape").hidden = spec.id === "drawing";
+  editor.crop = JSON.parse(JSON.stringify(item?.crop || {})); framingImage = null;
+  const img = $("#item-preview"); img.style.cssText = ""; img.removeAttribute("src");
+  if (spec.id !== "drawing") setPreviewShape(usualShape());
+  if (item && photo) setOriginal(true);
+  if (item) showSaved();
   $("#item-status").textContent = ""; $("#editor").showModal();
   if (item) return;
   if (photo) { $("#item-photo").click(); return; }
@@ -261,6 +267,103 @@ async function openItemEditor(item = null, type = "photo") {
     await pickEntity(domain, best, fld.querySelector("input"), fld.querySelector("button"), true);
   } catch (error) { $("#item-status").textContent = `Home Assistant: ${error.message}`; }
 }
+/* ---------- shape and framing ----------
+   The preview shows the item on a landscape or a portrait screen. A saved photo is framed per shape: the
+   original fills the preview, drag moves it and zoom cuts it closer; each shape keeps its own framing. */
+function setPreviewShape(shape) {
+  editor.shape = shape;
+  $$("#preview-shape [data-shape]").forEach(b => b.setAttribute("aria-checked", String(b.dataset.shape === shape)));
+  $("#item-preview").closest(".panel").classList.toggle("portrait", shape === "portrait");
+}
+const framingPhoto = () => !!state.edit && state.editorTemplate === "photo";
+const framing = () => framingPhoto() && $("#show-original").getAttribute("aria-pressed") === "true";
+let framingImage = null;
+// What a saved item looks like now, in the chosen shape.
+function showSaved() {
+  const it = state.edit, img = $("#item-preview"), panel = img.closest(".panel");
+  if (!it || state.editorTemplate === "drawing") return;
+  panel.classList.toggle("framing", framing());
+  if (framing()) {
+    if (framingImage?.id === it.id) { img.src = framingImage.src; drawFraming(); return; }
+    const probe = new Image(), src = `api/designs/${enc(it.id)}/original?t=${Date.now()}`;
+    probe.onload = () => { framingImage = { id: it.id, src, w: probe.naturalWidth, h: probe.naturalHeight }; if (framing()) { img.src = src; drawFraming(); } };
+    probe.src = src; return;
+  }
+  img.style.cssText = "";
+  img.src = `api/designs/${enc(it.id)}/preview?shape=${editor.shape}&t=${Date.now()}`;
+}
+const framingOf = () => (editor.crop[editor.shape] ||= { cx: 0.5, cy: 0.5, zoom: 1 });
+// The visible part of the photo for the current shape (the same rule as the server's crop_box).
+function frameBox() {
+  const { w, h } = framingImage, aspect = editor.shape === "portrait" ? 3 / 4 : 4 / 3, f = editor.crop[editor.shape] || {};
+  const zoom = Math.max(1, f.zoom || 1);
+  let bw = w / h > aspect ? h * aspect : w, bh = w / h > aspect ? h : w / aspect; bw /= zoom; bh /= zoom;
+  const cx = Math.min(Math.max((f.cx ?? 0.5) * w, bw / 2), w - bw / 2), cy = Math.min(Math.max((f.cy ?? 0.5) * h, bh / 2), h - bh / 2);
+  return { bw, bh, cx, cy, zoom };
+}
+function drawFraming() {
+  if (!framingImage) return;
+  const img = $("#item-preview"), panel = img.closest(".panel"), b = frameBox(), s = panel.clientWidth / b.bw;
+  img.style.cssText = `position:absolute;left:0;top:0;max-width:none;width:${framingImage.w * s}px;height:${framingImage.h * s}px;` +
+    `transform:translate(${-(b.cx - b.bw / 2) * s}px,${-(b.cy - b.bh / 2) * s}px);object-fit:fill;image-rendering:auto`;
+  setField($("#photo-zoom"), String(Math.round(b.zoom * 100)));
+}
+// Keep the centre inside the photo after a move or a zoom.
+function settleFraming() { const b = frameBox(), f = framingOf(); f.cx = +(b.cx / framingImage.w).toFixed(4); f.cy = +(b.cy / framingImage.h).toFixed(4); drawFraming(); }
+let framingTimer = null;
+function saveFraming(value = framingOf()) {
+  clearTimeout(framingTimer);
+  const id = state.edit.id, shape = editor.shape;
+  framingTimer = setTimeout(() => api(`designs/${id}`, json("PUT", { crop: { [shape]: value } }))
+    .then(saved => { if (state.edit?.id === id) state.edit.crop = saved.crop; refresh("designs", "devices"); })
+    .catch(error => toast(error.message)), 350);
+}
+function startFraming() { if (!framing()) { setOriginal(true); showSaved(); } }
+$$("#preview-shape [data-shape]").forEach(button => button.addEventListener("click", () => {
+  if (button.dataset.shape === editor.shape) return;
+  setPreviewShape(button.dataset.shape);
+  const spec = state.templates.find(t => t.id === state.editorTemplate);
+  if (state.edit && (spec?.needs_image || state.editorTemplate === "photo")) showSaved(); else previewTemplate();
+}));
+{
+  const img = $("#item-preview"), pointers = new Map(); let pinch = null;
+  img.addEventListener("pointerdown", e => {
+    if (!framingPhoto()) return;
+    e.preventDefault(); startFraming(); if (!framingImage) return;
+    img.setPointerCapture(e.pointerId); pointers.set(e.pointerId, [e.clientX, e.clientY]);
+    if (pointers.size === 2) { const [a, b] = [...pointers.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), zoom: framingOf().zoom || 1 }; }
+  });
+  img.addEventListener("pointermove", e => {
+    if (!pointers.has(e.pointerId) || !framingImage) return;
+    const [px, py] = pointers.get(e.pointerId); pointers.set(e.pointerId, [e.clientX, e.clientY]);
+    const f = framingOf();
+    if (pointers.size === 2 && pinch) {
+      const [a, b] = [...pointers.values()];
+      f.zoom = Math.min(4, Math.max(1, pinch.zoom * Math.hypot(a[0] - b[0], a[1] - b[1]) / pinch.d));
+    } else {
+      const box = frameBox(), s = img.closest(".panel").clientWidth / box.bw;
+      f.cx = (box.cx - (e.clientX - px) / s) / framingImage.w; f.cy = (box.cy - (e.clientY - py) / s) / framingImage.h;
+    }
+    settleFraming();
+  });
+  const release = e => { if (!pointers.delete(e.pointerId)) return; if (pointers.size < 2) pinch = null; if (!pointers.size) saveFraming(); };
+  img.addEventListener("pointerup", release); img.addEventListener("pointercancel", release);
+  img.addEventListener("wheel", e => {
+    if (!framing() || !framingImage) return;
+    e.preventDefault(); const f = framingOf(); f.zoom = Math.min(4, Math.max(1, (f.zoom || 1) * (e.deltaY < 0 ? 1.08 : 1 / 1.08)));
+    settleFraming(); saveFraming();
+  }, { passive: false });
+}
+$("#photo-zoom").addEventListener("input", () => {
+  if (!framingPhoto()) return; startFraming(); if (!framingImage) return;
+  framingOf().zoom = Number($("#photo-zoom").value) / 100; settleFraming(); saveFraming();
+});
+$("#photo-centre").addEventListener("click", () => {
+  if (!framingPhoto()) return; startFraming();
+  delete editor.crop[editor.shape]; drawFraming(); saveFraming(null);
+});
+addEventListener("resize", () => { if (framing()) drawFraming(); });
+
 async function previewTemplate() {
   if (state.editorTemplate === "drawing" || (state.edit && state.editorTemplate === "photo")) return;
   const seq = ++editor.previewSeq, body = new FormData(); let path;
@@ -268,12 +371,13 @@ async function previewTemplate() {
   if (seq !== editor.previewSeq) return;
   if (state.editorTemplate === "photo") { if (!f) return; body.append("file", f); path = "api/render/preview"; }
   else { body.append("values", JSON.stringify(collectFields())); if (f) body.append("file", f); path = `api/templates/${state.editorTemplate}/preview`; }
+  body.append("shape", editor.shape);
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const r = await fetch(path, { method: "POST", body });
       if (!r.ok) { let detail = r.statusText; try { detail = (await r.json()).detail || detail; } catch (_) { /* not JSON */ } throw Object.assign(new Error(detail), { final: true }); }
       const blob = await r.blob(); if (seq !== editor.previewSeq) return;
-      $("#item-preview").src = URL.createObjectURL(blob); if ($("#item-status").textContent.startsWith("Preview")) $("#item-status").textContent = "";
+      $("#item-preview").style.cssText = ""; $("#item-preview").src = URL.createObjectURL(blob); if ($("#item-status").textContent.startsWith("Preview")) $("#item-status").textContent = "";
       return;
     } catch (error) {
       if (seq !== editor.previewSeq) return;
@@ -282,7 +386,7 @@ async function previewTemplate() {
     }
   }
 }
-const closeEditor = () => { editor.previewSeq++; setDrawFull(false); $("#editor").close(); };
+const closeEditor = () => { editor.previewSeq++; setDrawFull(false); $("#item-preview").style.cssText = ""; $("#item-preview").closest(".panel").classList.remove("framing"); $("#editor").close(); };
 $("#close-editor").addEventListener("click", closeEditor); $("#cancel-editor").addEventListener("click", closeEditor);
 $("#item-name").addEventListener("input", () => { editor.nameTouched = true; });
 // The picked photo, copied once into memory so preview and save always upload it (see photoFile).
@@ -307,14 +411,13 @@ function setOriginal(on) {
   b.setAttribute("aria-pressed", String(on)); b.title = label; b.setAttribute("aria-label", label);
 }
 $("#show-original").addEventListener("click", () => {
-  const on = $("#show-original").getAttribute("aria-pressed") !== "true"; setOriginal(on);
-  if (state.edit) $("#item-preview").src = `api/designs/${enc(state.edit.id)}/${on ? "original" : "preview"}?t=${Date.now()}`;
+  const on = $("#show-original").getAttribute("aria-pressed") !== "true"; setOriginal(on); showSaved();
 });
 let adjustTimer = null;
 ["#photo-brightness", "#photo-contrast"].forEach(s => $(s).addEventListener("input", () => {
   if (!state.edit) return; clearTimeout(adjustTimer);
   adjustTimer = setTimeout(() => api(`designs/${state.edit.id}`, json("PUT", { adjust: { brightness: Number($("#photo-brightness").value), contrast: Number($("#photo-contrast").value) } }))
-    .then(() => { setOriginal(false); $("#item-preview").src = `api/designs/${enc(state.edit.id)}/preview?t=${Date.now()}`; }).catch(error => toast(error.message)), 200);
+    .then(() => { setOriginal(false); showSaved(); }).catch(error => toast(error.message)), 200);
 }));
 function liveRefreshConfig() {
   const entity = activeEntity();

@@ -46,7 +46,19 @@ const panelById = id => state.info?.panels?.find(p => p.id === (id || "picpak_42
 const panelOf = d => panelById(d?.panel);
 const isPortrait = d => d?.settings?.orientation === "portrait";
 const ORIENTATIONS = [["landscape", "Landscape"], ["portrait", "Portrait"]];
+const shapeOf = d => isPortrait(d) ? "portrait" : "landscape";
+/* An item's picture as screen d shows it: its own shape and panel (the library picture for a landscape PicPak). */
+const itemPreview = (item, d) => {
+  const id = typeof item === "string" ? item : item?.id, q = new URLSearchParams();
+  if (d && (isPortrait(d) || (d.panel && d.panel !== "picpak_42"))) { q.set("shape", shapeOf(d)); q.set("panel", d.panel || "picpak_42"); }
+  if (typeof item === "object" && item?.updated_at) q.set("v", item.updated_at);
+  return `api/designs/${enc(id)}/preview${[...q].length ? "?" + q : ""}`;
+};
+/* A photo's original, framed the way it is for screen d. */
+const itemOriginal = (item, d) => `api/designs/${enc(item.id)}/original?shape=${shapeOf(d)}&v=${enc(item.updated_at || "")}`;
+/* The shape most screens hang in, for new things. */
+const usualShape = () => state.devices.filter(isPortrait).length * 2 > state.devices.length ? "portrait" : "landscape";
 const CONNECTIONS = { ble: "Bluetooth", ble_wifi: "Bluetooth and Wi-Fi", wifi: "Wi-Fi" };
 const INK_HEX = { black: "#17171a", white: "#f4f3ee", red: "#d8342a", yellow: "#f2c230", blue: "#2f5fb3", green: "#2f8a4c" };
 
-export { $, state, plural, icon, esc, $$, setField, enc, HOUSINGS, touchFirst, TILE_TYPES, typeInfo, typeOf, TYPES, isPhoto, pointer, panelOf, panelById, isPortrait, ORIENTATIONS, CONNECTIONS, INK_HEX };
+export { $, state, plural, icon, esc, $$, setField, enc, HOUSINGS, touchFirst, TILE_TYPES, typeInfo, typeOf, TYPES, isPhoto, pointer, panelOf, panelById, isPortrait, ORIENTATIONS, shapeOf, itemPreview, itemOriginal, usualShape, CONNECTIONS, INK_HEX };

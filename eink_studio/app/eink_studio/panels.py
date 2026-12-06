@@ -134,6 +134,55 @@ def frame_bytes(panel: dict) -> int:
     return panel["width"] * panel["height"] // (4 if panel["id"] == "picpak_42" else 2)
 
 
+# ---------- photo framing: where a photo sits on a landscape and on a portrait screen ----------
+SHAPES = {"landscape": 4 / 3, "portrait": 3 / 4}
+
+
+def clean_crop(raw) -> dict:
+    """{shape: {cx, cy, zoom}}: the centre of the visible part (0–1 of the photo) and how far it is zoomed
+    in from filling the screen (1–4). A shape left out is centred."""
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict) or set(raw) - set(SHAPES):
+        raise ValueError("Choose a landscape or portrait framing")
+    clean = {}
+    for shape, value in raw.items():
+        if value is None:
+            continue
+        if not isinstance(value, dict) or set(value) - {"cx", "cy", "zoom"}:
+            raise ValueError("A framing has cx, cy and zoom")
+        try:
+            cx, cy, zoom = (
+                float(value.get("cx", 0.5)),
+                float(value.get("cy", 0.5)),
+                float(value.get("zoom", 1)),
+            )
+        except (TypeError, ValueError) as err:
+            raise ValueError("Framing values must be numbers") from err
+        if not (0 <= cx <= 1 and 0 <= cy <= 1 and 1 <= zoom <= 4):
+            raise ValueError("Framing is outside the photo")
+        clean[shape] = {"cx": round(cx, 4), "cy": round(cy, 4), "zoom": round(zoom, 3)}
+    return clean
+
+
+def crop_box(size: tuple[int, int], aspect: float, framing: dict | None) -> tuple[int, int, int, int]:
+    """The part of a photo of `size` shown on a screen of `aspect` (width / height), kept inside the photo."""
+    width, height = size
+    framing = framing or {}
+    zoom = max(1.0, float(framing.get("zoom", 1)))
+    box_w, box_h = (height * aspect, height) if width / height > aspect else (width, width / aspect)
+    box_w, box_h = box_w / zoom, box_h / zoom
+    cx = min(max(float(framing.get("cx", 0.5)) * width, box_w / 2), width - box_w / 2)
+    cy = min(max(float(framing.get("cy", 0.5)) * height, box_h / 2), height - box_h / 2)
+    return (round(cx - box_w / 2), round(cy - box_h / 2), round(cx + box_w / 2), round(cy + box_h / 2))
+
+
+def framed(image: Image.Image, shape: str, design: dict) -> Image.Image:
+    """The photo cut to this shape the way the user framed it (centred when they did not)."""
+    framing = (design.get("crop") or {}).get(shape)
+    return image.crop(crop_box(image.size, SHAPES[shape], framing))
+
+
 # ---------- an item, at a panel's resolution ----------
 def _upscaled(folder: Path, size: tuple[int, int]) -> Image.Image:
     path = folder / "source.png"
@@ -159,8 +208,9 @@ def design_image(folder: Path, design: dict, panel: dict, portrait: bool = False
     template = design.get("template")
     photo = design.get("type", "photo") == "photo"
     original = folder / "original.png"
+    shape = "portrait" if portrait else "landscape"
     if photo and template in (None, "photo") and original.is_file():
-        image = fit_image(Image.open(original), size=size)
+        image = fit_image(framed(Image.open(original).convert("RGB"), shape, design), size=size)
         return _adjusted(image, design.get("adjust")), True
     scale = max(1, panel["width"] // WIDTH)
     if template == "drawing":
@@ -172,6 +222,8 @@ def design_image(folder: Path, design: dict, panel: dict, portrait: bool = False
                 return (image if image.size == size else fit_image(image, size=size)), photo
     if template and template != "drawing":
         source = Image.open(original).convert("RGB") if original.is_file() else None
+        if source is not None and photo:
+            source = _adjusted(framed(source, shape, design), design.get("adjust"))
         try:
             image = create_template(
                 template,
