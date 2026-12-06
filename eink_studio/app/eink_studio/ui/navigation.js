@@ -7,16 +7,17 @@ import { renderPlaylists } from "./playlists.js";
 import { renderRules } from "./rules.js";
 import { renderDash, syncViewToggles } from "./home.js";
 import { renderSideSources } from "./sources-nav.js";
+import { renderScreenPage } from "./screen-page.js";
 
 /* ---------- navigation ----------
    Home is the dashboard; Screens and Library share the workspace (Library scrolls to the content);
    Add content and Rules are their own pages. The sidebar (desktop) and tab bar (phone) both use data-page. */
-const PAGE_EL = { dash: "#page-dash", home: "#page-home", library: "#page-home", playlists: "#page-home", add: "#page-add", rules: "#page-rules" };
+const PAGE_EL = { dash: "#page-dash", home: "#page-home", library: "#page-home", playlists: "#page-home", add: "#page-add", rules: "#page-rules", screen: "#page-screen" };
 function setPage(page) {
   if (!PAGE_EL[page]) page = "dash";
   if (page !== "add") state.returnTo = null;
   state.page = page;
-  $$("[data-page]").forEach(b => { const on = b.dataset.page === page; b.classList.toggle("on", on); if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
+  $$("[data-page]").forEach(b => { const on = b.dataset.page === (page === "screen" ? "home" : page); b.classList.toggle("on", on); if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
   $$(".page").forEach(el => { el.hidden = true; }); $(PAGE_EL[page]).hidden = false;
   $("#new-rule").hidden = page !== "rules" || !$("#rule-editor").hidden;
   document.body.dataset.page = page;
@@ -25,6 +26,7 @@ function setPage(page) {
   if (page === "library") { setView("items"); requestAnimationFrame(() => $(".content-head").scrollIntoView({ block: "start" })); }
   else if (page === "home") { $(".col.right").scrollTop = 0; defaultSelection(); renderScreens(); renderPanel(); }
   if (page === "dash") renderDash();
+  if (page === "screen") { $("#page-screen").scrollTop = 0; renderScreenPage(); }
   if (page === "home" || page === "library" || page === "playlists") renderGallery();
 }
 /* Sidebar: collapse to icons only (desktop); remembered in this browser. */
@@ -71,7 +73,7 @@ function defaultSelection() {
 }
 function renderAll() {
   defaultSelection();
-  renderScreens(); renderPanel(); renderGallery(); renderPlaylists(); renderRules(); renderDash(); syncViewToggles();
+  renderScreens(); renderPanel(); renderGallery(); renderPlaylists(); renderRules(); renderDash(); renderScreenPage(); syncViewToggles();
   $("#pl-count").textContent = state.playlists.length ? `(${state.playlists.length})` : "";
   $("#nav-screens").textContent = state.devices.length || ""; $("#nav-library").textContent = state.designs.length || "";
   $("#nav-playlists").textContent = state.playlists.length || ""; renderSideSources();

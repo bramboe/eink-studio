@@ -5,6 +5,7 @@ import { renderRules } from "./rules.js";
 import { renderScreens, screenView, startDemo, stopDemo } from "./screens.js";
 import { openManage, pressScreen } from "./screen-settings.js";
 import { openPlaylist } from "./playlists.js";
+import { openScreenPage } from "./screen-page.js";
 
 /* "On this screen": what the selected screen shows, and the ways to change it.
    Actions are grouped by kind so they do not all look alike:
@@ -62,7 +63,7 @@ export async function assign(assignment, targets = picked()) {
 
 /* Change content / Show something now / Split a photo: a picker with thumbnails. Pointing at a choice
    previews it on the screen card; Use applies it. */
-function picker(devices, mode = "content") {
+export function picker(devices, mode = "content") {
   stopDemo(false);
   const titles = { content: "Change content", temporary: "Show something now", split: "Split a photo" };
   const hints = {
@@ -147,7 +148,7 @@ function picker(devices, mode = "content") {
   dlg.onclose = () => { state.preview = null; dlg.remove(); renderAll(); };
   fill("item"); dlg.showModal();
 }
-async function command(d, data) { await post("devices/" + enc(d.id) + "/playback", data); await refresh("devices"); }
+export async function command(d, data) { await post("devices/" + enc(d.id) + "/playback", data); await refresh("devices"); }
 
 function fact(dl, label, value) {
   const dt = el("dt", "", label), dd = el("dd");
@@ -175,6 +176,7 @@ export function renderPanel() {
     const demo = button(tools, state.demo ? "Stop preview" : "Preview playlist", () => state.demo ? stopDemo() : startDemo(d, devices.map(x => x.id)), "btn text", state.demo ? "pause" : "play");
     demo.title = "Plays the playlist quickly on the card here. Nothing is sent to the screen.";
   }
+  if (single) button(tools, "Details", () => openScreenPage(d), "btn text", "expand");
   if (single) iconButton(tools, "Screen settings", "gear", () => openManage(d));
   if (!(single && state.page === "home")) iconButton(tools, "Close", "x", () => { state.sel.clear(); state.preview = null; stopDemo(false); renderAll(); });
   panel.append(head);
