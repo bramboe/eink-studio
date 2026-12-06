@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.15
+
+### Removed
+- The "What should your screens show?" box on Home and Settings › AI. Add content works as before.
+
 ## 0.1.14
 
 ### Added

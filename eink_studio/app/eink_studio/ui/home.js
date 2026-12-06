@@ -4,7 +4,6 @@ import { setPage, refresh, renderAll } from "./navigation.js";
 import { screenStatus } from "./on-screen.js";
 import { openScreenDialog } from "./add-screen.js";
 import { openScreenPage } from "./screen-page.js";
-import { renderAsk } from "./ask.js";
 import { openItemEditor } from "./editor.js";
 import { haMode } from "./library.js";
 
@@ -190,7 +189,7 @@ export function renderDash() {
   $("#greeting").textContent = greeting();
   const n = state.devices.length, showing = state.devices.filter(d => d.current_item).length;
   $("#dash-sub").textContent = n ? `${plural(n, "screen", "screens")}, ${showing} showing something. ${plural(state.designs.length, "item", "items")} in your library.` : "Let's put something on a screen.";
-  renderAsk(); renderWelcome(); renderStats(); renderMiniScreens(); renderAttention();
+  renderWelcome(); renderStats(); renderMiniScreens(); renderAttention();
   syncViewToggles();
 }
 
