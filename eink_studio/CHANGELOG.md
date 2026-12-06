@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.27
+
+### Changed
+- In the screens overview, a portrait screen's housing stands upright around its panel instead of staying landscape.
+- "Original" for a photo with a passe-partout shows the passe-partout too, sharp, in the colours that screen can show.
+
 ## 0.1.26
 
 ### Changed

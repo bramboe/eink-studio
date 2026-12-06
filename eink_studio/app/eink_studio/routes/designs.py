@@ -300,10 +300,16 @@ def build_router(settings: Settings):
         if shape not in SHAPES or panel not in PANELS:
             raise HTTPException(422, "Choose a kind of screen and landscape or portrait")
         buffer = io.BytesIO()
-        if photo and metadata.get("template") in (None, "photo"):
+        if photo and metadata.get("template") in (None, "photo") and not metadata.get("mat"):
             image = framed(Image.open(original).convert("RGB"), shape, metadata)
             image.thumbnail((1200, 1200), Image.Resampling.LANCZOS)
             image.save(buffer, format="JPEG", quality=88)
+            return Response(buffer.getvalue(), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+        if photo and metadata.get("template") in (None, "photo"):
+            # In its passe-partout, sharp: at 1200 px on the long side, in the colours that screen can show.
+            size = (900, 1200) if shape == "portrait" else (1200, 900)
+            image = photo_picture(Image.open(original), shape, metadata, size, PANELS[panel]["colours"])
+            image.save(buffer, format="JPEG", quality=90)
             return Response(buffer.getvalue(), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
         image, _ = design_image(path, metadata, PANELS[panel], shape == "portrait")
         image.thumbnail((1200, 1200), Image.Resampling.LANCZOS)
