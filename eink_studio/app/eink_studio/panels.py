@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageEnhance
+from PIL import Image, ImageDraw, ImageEnhance
 
 from .render import HEIGHT, WIDTH, fit_image, render_flat, render_rgb
 from .render.templates import create_template
@@ -183,6 +183,78 @@ def framed(image: Image.Image, shape: str, design: dict) -> Image.Image:
     return image.crop(crop_box(image.size, SHAPES[shape], framing))
 
 
+# ---------- passe-partout: a mat around the photo, drawn into the picture ----------
+MAT_COLOURS = {"white": (255, 255, 255), "black": (0, 0, 0)}
+MAT_SIZE = (0.4, 0.95)  # how much of the screen the photo's window may fill
+MAT_DEFAULT_SIZE = 0.8
+
+
+def clean_mat(raw, current: dict | None = None) -> dict | None:
+    """{colour, size: {shape: 0.4–0.95}}, merged into the current mat; None turns the mat off."""
+    if raw is None:
+        return None
+    if not isinstance(raw, dict) or set(raw) - {"colour", "size"}:
+        raise ValueError("A passe-partout has a colour and a size")
+    mat = {"colour": (current or {}).get("colour", "white"), "size": dict((current or {}).get("size") or {})}
+    if "colour" in raw:
+        if raw["colour"] not in MAT_COLOURS:
+            raise ValueError("Choose a white or black passe-partout")
+        mat["colour"] = raw["colour"]
+    sizes = raw.get("size") or {}
+    if not isinstance(sizes, dict) or set(sizes) - set(SHAPES):
+        raise ValueError("Choose a landscape or portrait size")
+    for shape, value in sizes.items():
+        try:
+            value = float(value)
+        except (TypeError, ValueError) as err:
+            raise ValueError("The passe-partout size must be a number") from err
+        if not MAT_SIZE[0] <= value <= MAT_SIZE[1]:
+            raise ValueError("The passe-partout size is outside the supported range")
+        mat["size"][shape] = round(value, 3)
+    return mat
+
+
+def mat_window(size: tuple[int, int], photo_aspect: float, scale: float) -> tuple[int, int, int, int]:
+    """Where the photo shows through the mat: the photo's own shape, as large as `scale` of the largest that
+    fits the screen, centred left to right and a little above the middle (a wider bottom, as framers do)."""
+    width, height = size
+    fit_w, fit_h = (
+        (width, width / photo_aspect) if photo_aspect > width / height else (height * photo_aspect, height)
+    )
+    win_w, win_h = max(1, round(fit_w * scale)), max(1, round(fit_h * scale))
+    left = (width - win_w) // 2
+    top = round((height - win_h) * 0.45)
+    return (left, top, left + win_w, top + win_h)
+
+
+def photo_picture(image: Image.Image, shape: str, design: dict, size: tuple[int, int]) -> Image.Image:
+    """A photo for a screen of `size` and `shape`: framed the way the user chose, adjusted, and, with a
+    passe-partout, set in a mat (the mat itself is never adjusted, so it stays clean white or black)."""
+    image = image.convert("RGB")
+    framing = (design.get("crop") or {}).get(shape)
+    mat = design.get("mat")
+    if not mat:
+        return _adjusted(
+            fit_image(image.crop(crop_box(image.size, SHAPES[shape], framing)), size=size),
+            design.get("adjust"),
+        )
+    scale = float((mat.get("size") or {}).get(shape, MAT_DEFAULT_SIZE))
+    left, top, right, bottom = mat_window(size, image.width / image.height, scale)
+    window = (right - left, bottom - top)
+    photo = image.crop(crop_box(image.size, window[0] / window[1], framing)).resize(
+        window, Image.Resampling.LANCZOS
+    )
+    canvas = Image.new("RGB", size, MAT_COLOURS.get(mat.get("colour"), MAT_COLOURS["white"]))
+    canvas.paste(_adjusted(photo, design.get("adjust")), (left, top))
+    if mat.get("colour", "white") == "white":
+        # The cut edge of the mat: a fine dark line, so a light photo still has its edge.
+        line = max(1, size[0] // 400)
+        ImageDraw.Draw(canvas).rectangle(
+            (left - line, top - line, right + line - 1, bottom + line - 1), outline=(40, 40, 40), width=line
+        )
+    return canvas
+
+
 # ---------- an item, at a panel's resolution ----------
 def _upscaled(folder: Path, size: tuple[int, int]) -> Image.Image:
     path = folder / "source.png"
@@ -210,8 +282,7 @@ def design_image(folder: Path, design: dict, panel: dict, portrait: bool = False
     original = folder / "original.png"
     shape = "portrait" if portrait else "landscape"
     if photo and template in (None, "photo") and original.is_file():
-        image = fit_image(framed(Image.open(original).convert("RGB"), shape, design), size=size)
-        return _adjusted(image, design.get("adjust")), True
+        return photo_picture(Image.open(original), shape, design, size), True
     scale = max(1, panel["width"] // WIDTH)
     if template == "drawing":
         # The finished drawing at full size (older drawings: their 400×300 picture), fitted to this screen.

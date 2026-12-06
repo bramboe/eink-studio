@@ -1058,3 +1058,11 @@ body[data-page=playlists] .content-head [data-upload],body[data-page=playlists] 
 #draw-stage .panel.framing:active{cursor:grabbing}
 .frame-row{display:flex;gap:8px;align-items:flex-start;justify-content:space-between}
 .frame-row .hint{margin:0}
+
+/* Passe-partout */
+.mat-row{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.mat-row .check{margin:0}
+.mat-colour button[aria-checked=true]{background:var(--card);color:var(--primary);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.panel .mat-window{position:absolute;pointer-events:none;box-shadow:0 0 0 3000px #fff;outline:1px solid #282828}
+.panel .mat-window.black{box-shadow:0 0 0 3000px #000;outline:none}
+.panel .mat-window[hidden]{display:none}

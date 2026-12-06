@@ -241,7 +241,15 @@
               <button type="button" data-shape="portrait" role="radio" title="On a portrait screen" aria-label="Portrait screen"><i class="sheet-ic tall"></i></button>
             </div><button type="button" id="show-original" class="btn icon view-btn" aria-pressed="false" title="Show original" aria-label="Show original" hidden><svg class="i"><use href="#i-panel"/></svg></button></div>
           <div id="photo-adjust" class="adjust" hidden>
-            <div class="frame-row"><small class="hint" id="frame-hint">Drag the photo to choose what shows, zoom to cut it closer. Landscape and portrait screens each keep their own framing.</small><button type="button" class="btn text" id="photo-centre">Centre</button></div>
+            <div class="frame-row"><small class="hint" id="frame-hint">Drag the photo to choose what shows, zoom to cut it closer. Landscape and portrait screens each keep their own framing and passe-partout size.</small><button type="button" class="btn text" id="photo-centre">Centre</button></div>
+            <div class="mat-row">
+              <label class="check"><input id="mat-on" type="checkbox" class="sw"> Passe-partout</label>
+              <div class="seg mat-colour" id="mat-colour" role="radiogroup" aria-label="Passe-partout colour" hidden>
+                <button type="button" data-colour="white" role="radio">White</button>
+                <button type="button" data-colour="black" role="radio">Black</button>
+              </div>
+            </div>
+            <label id="mat-size-row" hidden><span>Photo size</span><input type="range" id="mat-size" min="40" max="95" value="80" aria-label="Photo size in the passe-partout"></label>
             <label><span>Zoom</span><input type="range" id="photo-zoom" min="100" max="400" value="100"></label>
             <label><span>Brightness</span><input type="range" id="photo-brightness" min="-80" max="80" value="0"></label>
             <label><span>Contrast</span><input type="range" id="photo-contrast" min="-60" max="90" value="0"></label>

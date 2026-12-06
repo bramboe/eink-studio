@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.24
+
+### Added
+- Passe-partout for photos: turn on a white or black mat in the photo's editor. The photo shows through a window in its own shape (landscape or portrait), a little above the middle as framers do; set how large it is with Photo size, separately for landscape and portrait screens. Drag and zoom still choose what shows in the window. Brightness and contrast change only the photo, so the mat stays clean.
+
 ## 0.1.23
 
 ### Fixed
