@@ -7,6 +7,7 @@
 - Content lists the playlist or item, with Show now per item and Change content.
 - Display and Button edit the screen's updates, quiet hours, night mode, status light, orientation and button presses right on the page, with Try for each press.
 - Identify and Show something now sit in the page header; ⋯ has Check in now and the full settings.
+- Before your first screen, the welcome steps on Home sit beside three frames showing real example items from your library.
 
 ## 0.1.12
 

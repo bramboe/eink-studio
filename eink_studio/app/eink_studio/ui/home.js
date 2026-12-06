@@ -145,12 +145,26 @@ function welcomeSteps() {
       skip: () => saveWelcome({ skipReact: true }) },
   ];
 }
+/* Before the first screen: three frames showing real example items, so you see what you will get. */
+function welcomeArt() {
+  const order = ["agenda", "weekly_menu", "reminders", "sensor", "text", "drawing", "photo"], picked = [];
+  for (const type of order) {
+    const it = state.designs.find(x => (x.template || x.type) === type && !picked.includes(x));
+    if (it) picked.push(it);
+    if (picked.length === 3) break;
+  }
+  for (const it of state.designs) { if (picked.length >= 3) break; if (!picked.includes(it)) picked.push(it); }
+  return picked.map((it, i) => [it, ["black", "white", "blue"][i]]);
+}
 function welcomeShown() { return !welcomeState().hidden && welcomeSteps().some(s => !s.done); }
 function renderWelcome() {
   const box = $("#dash-welcome"), steps = welcomeSteps(), show = welcomeShown();
   box.hidden = !show; if (!show) return;
   const next = steps.findIndex(s => !s.done);
-  box.innerHTML = `<div class="wl-head"><div class="grow"><h2 id="h-welcome">${state.devices.length ? "Almost there" : "Welcome. Let's put something on a screen."}</h2><p class="hint">Three steps. Everything starts filled in from your home, so you only change what you want.</p></div><button type="button" class="hbtn" aria-label="Hide these steps">${icon("x")}</button></div><ol class="wl-steps"></ol>${state.devices.length ? "" : '<button type="button" class="link-btn wl-sim">No frame yet? Start with a simulated screen →</button>'}`;
+  const art = state.devices.length ? [] : welcomeArt();
+  box.classList.toggle("has-art", art.length > 0);
+  box.innerHTML = `<div class="wl-main"><div class="wl-head"><div class="grow"><h2 id="h-welcome">${state.devices.length ? "Almost there" : "Welcome. Let's put something on a screen."}</h2><p class="hint">Three steps. Everything starts filled in from your home, so you only change what you want.</p></div><button type="button" class="hbtn" aria-label="Hide these steps">${icon("x")}</button></div><ol class="wl-steps"></ol>${state.devices.length ? "" : '<button type="button" class="link-btn wl-sim">No frame yet? Start with a simulated screen →</button>'}</div>` +
+    (art.length ? `<div class="wl-art" aria-hidden="true">${art.map(([it, colour], i) => `<span class="wl-frame f${i}${colour === "white" ? " light" : ""}" style="--h:${(HOUSINGS[colour] || HOUSINGS.black).h}"><img alt="" loading="lazy" src="api/designs/${enc(it.id)}/preview?v=${enc(it.updated_at || "")}"></span>`).join("")}</div>` : "");
   $(".wl-head .hbtn", box).onclick = () => { saveWelcome({ hidden: true }); renderDash(); };
   $(".wl-sim", box)?.addEventListener("click", () => openScreenDialog());
   steps.forEach((s, i) => {
