@@ -1,4 +1,4 @@
-import { $, enc, $$, setField, state, isPortrait } from "./state.js";
+import { $, enc, $$, setField, state, isPortrait, panelOf } from "./state.js";
 
 /* ---------- drawing ----------
    A 400×300 sheet (or 300×400 when turned to portrait) in the panel's own colours, for a finger, a mouse or
@@ -212,6 +212,10 @@ function setupDrawing(item) {
   canvasEl.hidden = !on; $("#draw-tools").hidden = !on; $("#item-preview").hidden = on;
   cancelText();
   if (!on) { canvasEl.closest(".panel")?.classList.remove("portrait"); setDrawFull(false); return; }
+  // Blue and green only when a screen can show them (a six-colour Spectra 6); four-colour screens show them black.
+  const six = state.devices.some(d => panelOf(d).colours.includes("blue"));
+  $$("#draw-tools .swatch.six").forEach(b => { b.hidden = !six; });
+  if (!six && ["#3d6fd6", "#3f8f4e"].includes(draw.colour)) draw.colour = "#121412";
   draw.history = []; draw.objects = []; draw.selected = null; draw.tool = "pen"; draw.background = "#e9e9e3"; syncDrawTools();
   setShape(item === "new" ? usualShape() : item.config?.shape === "portrait" ? "portrait" : "landscape");
   setDrawFull(false);

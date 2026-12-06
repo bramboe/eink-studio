@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.21
+
+### Added
+- Blue and green in the drawing palette. They appear once you have a six-colour screen (the XIAO 13.3″ Spectra 6), and come out as their own colours there. Four-colour screens such as the PicPak show them in black.
+
 ## 0.1.20
 
 ### Added
