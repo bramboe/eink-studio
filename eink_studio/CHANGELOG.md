@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.28
+
+### Changed
+- Library cards show an item the way a screen shows it: the screen it is on (upright for a portrait screen, with its passe-partout), otherwise the shape most screens hang in. With originals on, the card shows the original laid out the same way, instead of the bare photo.
+
 ## 0.1.27
 
 ### Changed
