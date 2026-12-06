@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.20
+
+### Added
+- Portrait sheet for drawings: switch the sheet between landscape and portrait in the drawing tools. A new drawing starts in the shape most of your screens hang in. Turning a sheet that has something on it asks first, because it starts the drawing over.
+
+### Fixed
+- Drawings on the 13.3″ screen are sharp: the finished drawing is now kept at full size (1200 × 900, or 900 × 1200 in portrait) instead of only at 400 × 300.
+- A drawing is never cut off on a screen of the other shape: it is shown whole, centred on its own background colour. Drawings made before this version keep their 400 × 300 picture, but are no longer cropped on portrait screens either.
+
 ## 0.1.19
 
 ### Added

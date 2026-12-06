@@ -162,8 +162,15 @@ def design_image(folder: Path, design: dict, panel: dict, portrait: bool = False
     if photo and template in (None, "photo") and original.is_file():
         image = fit_image(Image.open(original), size=size)
         return _adjusted(image, design.get("adjust")), True
+    scale = max(1, panel["width"] // WIDTH)
+    if template == "drawing":
+        # The finished drawing at full size (older drawings: their 400×300 picture), fitted to this screen.
+        for name in ("full.png", "source.png", "preview.png"):
+            if (folder / name).is_file():
+                drawing = Image.open(folder / name).convert("RGB")
+                image = create_template("drawing", {}, drawing, resolution=scale, portrait=portrait)
+                return (image if image.size == size else fit_image(image, size=size)), photo
     if template and template != "drawing":
-        scale = max(1, panel["width"] // WIDTH)
         source = Image.open(original).convert("RGB") if original.is_file() else None
         try:
             image = create_template(

@@ -327,9 +327,9 @@ $("#item-form").addEventListener("submit", async e => {
     let saved;
     if (state.editorTemplate === "drawing") {
       const out = await exportDrawing();
-      if (state.edit) saved = await api(`designs/${state.edit.id}`, json("PUT", { name, config: { objects: out.objects }, image: out.imageUrl, layer: out.layerUrl }));
+      if (state.edit) saved = await api(`designs/${state.edit.id}`, json("PUT", { name, config: { objects: out.objects, shape: out.shape }, image: out.imageUrl, layer: out.layerUrl }));
       else {
-        const body = new FormData(); body.append("name", name); body.append("template_id", "drawing"); body.append("values", JSON.stringify({ objects: out.objects }));
+        const body = new FormData(); body.append("name", name); body.append("template_id", "drawing"); body.append("values", JSON.stringify({ objects: out.objects, shape: out.shape }));
         body.append("source_refresh", "{}"); body.append("file", out.image, "drawing.png"); body.append("layer", out.layer, "layer.png");
         saved = await api("designs/template", { method: "POST", body });
       }

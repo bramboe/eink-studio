@@ -205,3 +205,39 @@ def test_screen_activity(page, app_url):
     expect(rows.nth(1)).to_contain_text("Turned to portrait")
     expect(detail.locator(".act-day").first).to_have_text("Today")
     assert not errors, errors
+
+
+def test_portrait_drawing(page, app_url):
+    """A drawing can be made on a portrait sheet, and opens again in that shape."""
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.set_viewport_size({"width": 1280, "height": 900})
+    page.goto(app_url)
+    expect(page.locator("#greeting")).to_be_visible()
+    page.evaluate(
+        "async () => { const { state } = await import('/ui/state.js');"
+        " while (!state.templates?.length) await new Promise(r => setTimeout(r, 50));"
+        " await (await import('/ui/editor.js')).openItemEditor(null, 'drawing'); }"
+    )
+    canvas = page.locator("#draw-canvas")
+    expect(canvas).to_be_visible()
+    page.get_by_role("radio", name="Portrait sheet").click()
+    expect(canvas).to_have_attribute("height", "1200")
+    box = canvas.bounding_box()
+    page.mouse.move(box["x"] + 20, box["y"] + 20)
+    page.mouse.down()
+    page.mouse.move(box["x"] + box["width"] - 20, box["y"] + box["height"] - 20, steps=8)
+    page.mouse.up()
+    page.locator("#item-form button[type=submit]").click()
+    expect(page.locator("#editor")).not_to_be_visible()
+    shape = page.evaluate(
+        "async () => (await (await fetch('/api/designs')).json()).find(d => d.template === 'drawing').config.shape"
+    )
+    assert shape == "portrait"
+    page.evaluate(
+        "async () => { const d = (await (await fetch('/api/designs')).json()).find(i => i.template === 'drawing');"
+        " await (await import('/ui/editor.js')).openItemEditor(d, 'drawing'); }"
+    )
+    expect(canvas).to_have_attribute("width", "900")
+    expect(page.get_by_role("radio", name="Portrait sheet")).to_have_attribute("aria-checked", "true")
+    assert not errors, errors
