@@ -1,4 +1,4 @@
-import { state, TILE_TYPES, $, typeInfo, icon, esc, setField, typeOf, TYPES, $$, isPhoto, enc, plural, touchFirst, isPortrait, itemPreview, itemOriginal, usualShape } from "./state.js";
+import { state, TILE_TYPES, $, typeInfo, icon, esc, setField, typeOf, TYPES, $$, isPhoto, enc, plural, touchFirst, isPortrait, itemPreview, itemOriginal, itemScreen } from "./state.js";
 import { toast, api, intervalLabel, playlistById, json, photoFile } from "./api.js";
 import { openMenu, closeMenu, showMenu } from "./menu.js";
 import { renderAll, refresh } from "./navigation.js";
@@ -95,8 +95,7 @@ function renderGallery() {
     const usedRules = state.rules.filter(r => r.design_id === it.id).length;
     const live = it.source_refresh?.enabled;
     // Shown the way a screen shows it: the screen it is on, otherwise the shape most screens hang in.
-    const where = state.devices.find(d => d.current_item?.id === it.id || (d.assignment?.type === "item" && d.assignment.item_id === it.id))
-      || { panel: "picpak_42", settings: { orientation: usualShape() } };
+    const where = itemScreen(it);
     const src = orig ? itemOriginal(it, where) : itemPreview(it, where);
     const c = document.createElement("article"); c.className = "card item" + (state.preview?.item.id === it.id ? " previewing" : "");
     const targets=state.page==="library"?[]:state.devices.filter(d=>state.sel.has(d.id));

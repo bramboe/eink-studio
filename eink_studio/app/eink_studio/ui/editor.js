@@ -1,4 +1,4 @@
-import { state, plural, $, $$, esc, setField, typeInfo, enc, isPhoto, usualShape, panelOf } from "./state.js";
+import { state, plural, $, $$, esc, setField, typeInfo, enc, isPhoto, usualShape, panelOf, itemScreen, shapeOf } from "./state.js";
 import { api, json, toast, designById, photoFile } from "./api.js";
 import { openMenu, closeMenu, trackMenu } from "./menu.js";
 import { refresh, renderAll } from "./navigation.js";
@@ -249,7 +249,8 @@ async function openItemEditor(item = null, type = "photo") {
   editor.crop = JSON.parse(JSON.stringify(item?.crop || {})); framingImage = null;
   editor.mat = item?.mat ? JSON.parse(JSON.stringify(item.mat)) : null; syncMat();
   const img = $("#item-preview"); img.style.cssText = ""; img.removeAttribute("src");
-  if (spec.id !== "drawing") setPreviewShape(usualShape());
+  // In the shape it is seen in: the screen it is on (as its library card shows it), else most screens' shape.
+  if (spec.id !== "drawing") setPreviewShape(item ? shapeOf(itemScreen(item)) : usualShape());
   if (item && photo) setOriginal(true);
   if (item) showSaved();
   $("#item-status").textContent = ""; $("#editor").showModal();

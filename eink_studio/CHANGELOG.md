@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.29
+
+### Changed
+- The editor opens an item in the shape its library card shows: the screen it is on (portrait for a portrait screen), otherwise the shape most screens hang in.
+
 ## 0.1.28
 
 ### Changed

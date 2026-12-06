@@ -58,7 +58,10 @@ const itemPreview = (item, d) => {
 const itemOriginal = (item, d) => `api/designs/${enc(item.id)}/original?shape=${shapeOf(d)}&panel=${enc(d?.panel || "picpak_42")}&v=${enc(item.updated_at || "")}`;
 /* The shape most screens hang in, for new things. */
 const usualShape = () => state.devices.filter(isPortrait).length * 2 > state.devices.length ? "portrait" : "landscape";
+/* Where an item is seen: the screen it is on, otherwise a screen in the shape most screens hang in. */
+const itemScreen = item => state.devices.find(d => d.current_item?.id === item?.id || (d.assignment?.type === "item" && d.assignment.item_id === item?.id))
+  || { panel: "picpak_42", settings: { orientation: usualShape() } };
 const CONNECTIONS = { ble: "Bluetooth", ble_wifi: "Bluetooth and Wi-Fi", wifi: "Wi-Fi" };
 const INK_HEX = { black: "#17171a", white: "#f4f3ee", red: "#d8342a", yellow: "#f2c230", blue: "#2f5fb3", green: "#2f8a4c" };
 
-export { $, state, plural, icon, esc, $$, setField, enc, HOUSINGS, touchFirst, TILE_TYPES, typeInfo, typeOf, TYPES, isPhoto, pointer, panelOf, panelById, isPortrait, ORIENTATIONS, shapeOf, itemPreview, itemOriginal, usualShape, CONNECTIONS, INK_HEX };
+export { $, state, plural, icon, esc, $$, setField, enc, HOUSINGS, touchFirst, TILE_TYPES, typeInfo, typeOf, TYPES, isPhoto, pointer, panelOf, panelById, isPortrait, ORIENTATIONS, shapeOf, itemPreview, itemOriginal, usualShape, itemScreen, CONNECTIONS, INK_HEX };
