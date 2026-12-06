@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.14
+
+### Added
+- Home has a "What should your screens show?" box. Pick a kind (Text, Notice, List, Weekly menu, Agenda, Photo) and a screen, and the editor opens ready to fill in.
+- With an AI connected you can say it in your own words, for example "Shopping list: milk, eggs, bread on Kitchen". The AI proposes the item, the screens and the timing. The editor opens filled in, so you check it before anything is shown.
+- In Home Assistant the box uses its AI Task (Settings › AI), so no key is needed in the app. Without one, Settings › AI lets you connect your own ChatGPT, Gemini or Claude API key. The key stays on the server and is never shown again.
+
 ## 0.1.13
 
 - Every screen has its own page. Open it from a screen card on Home, or with Details in the Screens panel. "Screens" in the breadcrumb takes you back with the screen still selected.

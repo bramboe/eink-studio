@@ -25,14 +25,15 @@ const names = list => list.length <= 2 ? list.map(d => d.name).join(" and ") : `
 export function openPlace(item) {
   if (!item) return;
   if (!state.devices.length) { toast("Added to your library. Add a screen to show it."); return; }
-  place.item = item; place.mode = "now"; place.undo = null;
+  const preset = state.placePreset; state.placePreset = null;
+  place.item = item; place.mode = preset?.mode || "now"; place.undo = null;
   const sel = state.devices.filter(d => state.sel.has(d.id));
   place.ids = new Set((sel.length ? sel : state.devices.slice(0, 1)).map(d => d.id));
   $("#place-item").textContent = item.name;
   $("#place-thumb").src = `api/designs/${enc(item.id)}/preview?v=${enc(item.updated_at || "")}`;
   $("#place-body").hidden = false; $("#place-done").hidden = true; $("#place-done").replaceChildren();
   $("#place-later").hidden = false; $("#place-status").textContent = "";
-  renderModes(); renderExtra(); renderScreensPick(); summary();
+  renderModes(); renderExtra(); if (preset?.at && $("#place-at")) $("#place-at").value = preset.at; renderScreensPick(); summary();
   dlg.showModal();
 }
 

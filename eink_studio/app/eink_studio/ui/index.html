@@ -71,6 +71,8 @@
           <div class="grow"><h1 id="greeting">Hello</h1><p class="lead" id="dash-sub"></p></div>
           <button class="btn pri" type="button" data-go="add"><svg class="i"><use href="#i-plus"/></svg>Add content</button>
         </div>
+        <section class="card ask" id="dash-ask" aria-label="Create"></section>
+        <div class="ask-try" id="dash-try" hidden></div>
         <section class="card welcome" id="dash-welcome" aria-labelledby="h-welcome" hidden></section>
         <div class="stats" id="dash-stats"></div>
         <section class="dash-sec" aria-labelledby="h-dash-screens">
@@ -300,7 +302,7 @@
   <dialog id="settings-dialog" class="sheet-dialog" aria-labelledby="settings-heading">
     <div class="sheet settings-sheet"><header class="sheet-head"><div class="grow"><p class="eyebrow">E-Ink Studio</p><h2 id="settings-heading">Settings</h2></div><button class="hbtn close-settings" aria-label="Close settings"><svg class="i"><use href="#i-x"/></svg></button></header>
     <nav class="set-nav" aria-label="Settings sections">
-      <a href="#set-appearance">Appearance</a><a href="#set-defaults">New screens</a><a href="#set-ha">Home Assistant</a><a href="#set-sources">Sources</a><a href="#set-library">Library</a><a href="#set-about">About</a>
+      <a href="#set-appearance">Appearance</a><a href="#set-defaults">New screens</a><a href="#set-ha">Home Assistant</a><a href="#set-sources">Sources</a><a href="#set-ai">AI</a><a href="#set-library">Library</a><a href="#set-about">About</a>
     </nav>
     <div class="sheet-body settings-body">
       <section class="set-card" id="set-appearance">
@@ -332,6 +334,10 @@
       <section class="set-card" id="set-sources">
         <header><h3>Sources</h3><p>Calendars and photo libraries outside Home Assistant.</p></header>
         <div id="source-settings" class="source-list"></div>
+      </section>
+      <section class="set-card" id="set-ai">
+        <header><h3>AI</h3><p>Say what your screens should show in your own words, on Home. The AI fills in the item; you check it before it is shown.</p></header>
+        <div id="ai-settings" class="source-list"></div>
       </section>
       <section class="set-card" id="set-library">
         <header><h3>Library</h3><p id="examples-hint"></p></header>
