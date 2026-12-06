@@ -1078,3 +1078,6 @@ body[data-page=playlists] .content-head [data-upload],body[data-page=playlists] 
 /* A portrait screen's housing stands upright around its panel (same height as a landscape one). */
 .housing:has(> .panel.portrait){width:calc((100% - 32px) * .5625 + 32px);margin-inline:auto;box-sizing:border-box}
 .housing > .panel.portrait{width:100%}
+/* A library card of an item shown upright: the whole portrait picture, centred in the card. */
+.thumb.portrait{background:var(--fill)}
+.thumb.portrait img{object-fit:contain}

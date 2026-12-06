@@ -1,4 +1,4 @@
-import { state, TILE_TYPES, $, typeInfo, icon, esc, setField, typeOf, TYPES, $$, isPhoto, enc, plural, touchFirst } from "./state.js";
+import { state, TILE_TYPES, $, typeInfo, icon, esc, setField, typeOf, TYPES, $$, isPhoto, enc, plural, touchFirst, isPortrait, itemPreview, itemOriginal, usualShape } from "./state.js";
 import { toast, api, intervalLabel, playlistById, json, photoFile } from "./api.js";
 import { openMenu, closeMenu, showMenu } from "./menu.js";
 import { renderAll, refresh } from "./navigation.js";
@@ -94,10 +94,14 @@ function renderGallery() {
     const fixed = state.devices.filter(d => d.assignment?.type === "item" && d.assignment.item_id === it.id && !d.assignment.rule_id).length;
     const usedRules = state.rules.filter(r => r.design_id === it.id).length;
     const live = it.source_refresh?.enabled;
+    // Shown the way a screen shows it: the screen it is on, otherwise the shape most screens hang in.
+    const where = state.devices.find(d => d.current_item?.id === it.id || (d.assignment?.type === "item" && d.assignment.item_id === it.id))
+      || { panel: "picpak_42", settings: { orientation: usualShape() } };
+    const src = orig ? itemOriginal(it, where) : itemPreview(it, where);
     const c = document.createElement("article"); c.className = "card item" + (state.preview?.item.id === it.id ? " previewing" : "");
     const targets=state.page==="library"?[]:state.devices.filter(d=>state.sel.has(d.id));
     const label=editing?(editing.design_ids.includes(it.id)?"In "+editing.name:"Add to "+editing.name):targets.length===1?"Show on "+targets[0].name:targets.length?"Show on "+targets.length+" screens":"Edit";
-    c.innerHTML = `<button class="thumb" type="button" aria-label="Edit ${esc(it.name)}"><img loading="lazy" alt="" class="${orig?"orig":""}" src="api/designs/${enc(it.id)}/${orig?"original":"preview"}?v=${enc(it.updated_at||"")}"></button>
+    c.innerHTML = `<button class="thumb${isPortrait(where)?" portrait":""}" type="button" aria-label="Edit ${esc(it.name)}"><img loading="lazy" alt="" class="${orig?"orig":""}" src="${src}"></button>
       <div class="i-head"><h3>${esc(it.name)}</h3></div><div class="i-chips"><span class="chip type-chip" data-tone="${info.tone}">${esc(info.label)}</span>${live?'<span class="chip ok">Live</span>':""}${inLists.map(p=>`<span class="chip accent">${esc(p.name)}</span>`).join("")}</div>
       <div class="i-foot"><button class="btn tint primary-action">${esc(label)}</button><button class="btn more" aria-label="More actions for ${esc(it.name)}" aria-haspopup="menu">⋯</button></div>`;
     $(".thumb",c).onclick=()=>openItemEditor(it);
