@@ -147,6 +147,20 @@ class FramingTests(unittest.TestCase):
         self.assertEqual(shown.size, (300, 400))
         self.assertTrue(_is(shown.getpixel((150, 200)), YELLOW))
 
+    def test_original_of_a_template_is_laid_out_for_the_screen(self):
+        r = self.client.post(
+            "/api/designs/template", data={"name": "T", "template_id": "sensor", "values": "{}"}
+        )
+        self.assertEqual(r.status_code, 201, r.text)
+        item = r.json()
+        for params, size in (
+            ({"shape": "portrait"}, (300, 400)),
+            ({"shape": "portrait", "panel": "spectra6_133"}, (900, 1200)),
+        ):
+            got = self.client.get(f"/api/designs/{item['id']}/original", params=params)
+            self.assertEqual(got.status_code, 200, got.text)
+            self.assertEqual(Image.open(io.BytesIO(got.content)).size, size)
+
     def test_bad_framing_is_refused(self):
         r = self.client.put(
             f"/api/designs/{self.item['id']}", json={"name": "Photo", "crop": {"portrait": {"zoom": 7}}}

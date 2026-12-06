@@ -54,8 +54,8 @@ const itemPreview = (item, d) => {
   if (typeof item === "object" && item?.updated_at) q.set("v", item.updated_at);
   return `api/designs/${enc(id)}/preview${[...q].length ? "?" + q : ""}`;
 };
-/* A photo's original, framed the way it is for screen d. */
-const itemOriginal = (item, d) => `api/designs/${enc(item.id)}/original?shape=${shapeOf(d)}&v=${enc(item.updated_at || "")}`;
+/* An item before dithering, laid out the way screen d shows it (a photo: framed the way it is for that shape). */
+const itemOriginal = (item, d) => `api/designs/${enc(item.id)}/original?shape=${shapeOf(d)}&panel=${enc(d?.panel || "picpak_42")}&v=${enc(item.updated_at || "")}`;
 /* The shape most screens hang in, for new things. */
 const usualShape = () => state.devices.filter(isPortrait).length * 2 > state.devices.length ? "portrait" : "landscape";
 const CONNECTIONS = { ble: "Bluetooth", ble_wifi: "Bluetooth and Wi-Fi", wifi: "Wi-Fi" };

@@ -81,6 +81,8 @@ export function picker(devices, mode = "content") {
   document.body.append(dlg);
   $("h2", dlg).textContent = titles[mode]; $(".hint", dlg).textContent = hints[mode];
   const grid = $(".picker-grid", dlg), tabs = $(".picker-tabs", dlg), foot = $(".picker-foot", dlg);
+  // Tiles in the shape of the screens they are for: upright when every one of them hangs in portrait.
+  grid.classList.toggle("portrait", devices.length > 0 && devices.every(isPortrait));
   let selected = null, kind = "item";
   const use = el("button", "btn pri", "Use"); use.type = "button"; use.disabled = true; foot.append(use);
 
