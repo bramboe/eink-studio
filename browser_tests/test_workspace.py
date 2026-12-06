@@ -221,6 +221,8 @@ def test_portrait_drawing(page, app_url):
     )
     canvas = page.locator("#draw-canvas")
     expect(canvas).to_be_visible()
+    # Only four-colour screens so far: no blue or green to draw with.
+    expect(page.get_by_role("radio", name="Blue")).to_have_count(0)
     page.get_by_role("radio", name="Portrait sheet").click()
     expect(canvas).to_have_attribute("height", "1200")
     box = canvas.bounding_box()
@@ -240,4 +242,28 @@ def test_portrait_drawing(page, app_url):
     )
     expect(canvas).to_have_attribute("width", "900")
     expect(page.get_by_role("radio", name="Portrait sheet")).to_have_attribute("aria-checked", "true")
+    assert not errors, errors
+
+
+def test_six_colour_drawing_palette(page, app_url):
+    """With a six-colour screen, the drawing palette offers blue and green."""
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.set_viewport_size({"width": 1280, "height": 900})
+    page.goto(app_url)
+    expect(page.locator("#greeting")).to_be_visible()
+    page.locator("#dash-screens .mini-add").click()
+    page.locator("#add-simulated-large").click()
+    page.locator("#screen-next").click()
+    expect(page.locator("#screen-dialog")).not_to_be_visible()
+    page.evaluate(
+        "async () => { const { state } = await import('/ui/state.js');"
+        " while (!state.templates?.length) await new Promise(r => setTimeout(r, 50));"
+        " await (await import('/ui/editor.js')).openItemEditor(null, 'drawing'); }"
+    )
+    blue = page.get_by_role("radio", name="Blue")
+    expect(blue).to_be_visible()
+    expect(page.get_by_role("radio", name="Green")).to_be_visible()
+    blue.click()
+    expect(blue).to_have_attribute("aria-checked", "true")
     assert not errors, errors

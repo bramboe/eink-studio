@@ -116,6 +116,27 @@ class DrawingTests(unittest.TestCase):
         self.assertEqual(preview.size, (1200, 1600))
         self.assertTrue(_red(preview.getpixel((17, 800))))
 
+    def test_blue_and_green_reach_six_colour_screens(self):
+        # The drawing palette's blue and green: their own colours on a Spectra 6, black on a PicPak.
+        sheet = Image.new("RGB", (1200, 900), GREY)
+        sheet.paste((0x3D, 0x6F, 0xD6), (0, 0, 600, 900))
+        sheet.paste((0x3F, 0x8F, 0x4E), (600, 0, 1200, 900))
+        r = self.client.post(
+            "/api/designs/template",
+            data={"name": "Sea", "template_id": "drawing", "values": "{}"},
+            files={"file": ("drawing.png", _png(sheet), "image/png")},
+        )
+        item = r.json()
+        large = self.add_screen("spectra6_133")
+        self.client.post(f"/api/devices/{large['id']}/show", json={"item_id": item["id"]})
+        frame = self.client.get(f"/api/devices/{large['id']}/frame").content
+        row = frame[600 * 800 : 601 * 800]
+        self.assertEqual(row[100], 0x55)  # blue, blue
+        self.assertEqual(row[700], 0x66)  # green, green
+        small = self.shown(self.add_screen(), item)
+        self.assertEqual(small.getpixel((100, 150)), small.getpixel((300, 150)))
+        self.assertLess(sum(small.getpixel((100, 150))), 120)
+
 
 if __name__ == "__main__":
     unittest.main()
