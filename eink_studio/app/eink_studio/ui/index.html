@@ -242,14 +242,31 @@
             </div><button type="button" id="show-original" class="btn icon view-btn" aria-pressed="false" title="Show original" aria-label="Show original" hidden><svg class="i"><use href="#i-panel"/></svg></button></div>
           <div id="photo-adjust" class="adjust" hidden>
             <div class="frame-row"><small class="hint" id="frame-hint">Drag the photo to choose what shows, zoom to cut it closer. Landscape and portrait screens each keep their own framing and passe-partout size.</small><button type="button" class="btn text" id="photo-centre">Centre</button></div>
-            <div class="mat-row">
-              <label class="check"><input id="mat-on" type="checkbox" class="sw"> Passe-partout</label>
-              <div class="seg mat-colour" id="mat-colour" role="radiogroup" aria-label="Passe-partout colour" hidden>
-                <button type="button" data-colour="white" role="radio">White</button>
-                <button type="button" data-colour="black" role="radio">Black</button>
+            <div class="mat-row"><span class="mat-title">Passe-partout</span><input id="mat-on" type="checkbox" class="sw" aria-label="Passe-partout"></div>
+            <div id="mat-options" class="mat-options" hidden>
+              <div class="mat-colours" id="mat-colour" role="radiogroup" aria-label="Passe-partout colour">
+                <button type="button" class="swatch" data-colour="white" style="--c:#f4f3ee" role="radio" aria-label="White" title="White"></button>
+                <button type="button" class="swatch" data-colour="black" style="--c:#17171a" role="radio" aria-label="Black" title="Black"></button>
+                <button type="button" class="swatch" data-colour="yellow" style="--c:#f2c230" role="radio" aria-label="Yellow" title="Yellow"></button>
+                <button type="button" class="swatch" data-colour="red" style="--c:#d8342a" role="radio" aria-label="Red" title="Red"></button>
+                <button type="button" class="swatch six" data-colour="blue" style="--c:#2f5fb3" role="radio" aria-label="Blue" title="Blue: on six-colour screens. Four-colour screens show it in black." hidden></button>
+                <button type="button" class="swatch six" data-colour="green" style="--c:#2f8a4c" role="radio" aria-label="Green" title="Green: on six-colour screens. Four-colour screens show it in black." hidden></button>
               </div>
+              <label><span>Photo shape</span><select class="in" id="mat-ratio">
+                <option value="photo">As the photo</option>
+                <option value="1:1">Square · 1:1</option>
+                <option value="4:3">Landscape · 4:3</option>
+                <option value="3:2">Landscape · 3:2</option>
+                <option value="5:4">Landscape · 5:4</option>
+                <option value="16:9">Wide · 16:9</option>
+                <option value="3:4">Portrait · 3:4</option>
+                <option value="2:3">Portrait · 2:3</option>
+                <option value="4:5">Portrait · 4:5</option>
+                <option value="9:16">Tall · 9:16</option>
+              </select></label>
+              <label><span>Photo size</span><input type="range" id="mat-size" min="30" max="95" value="80" aria-label="Photo size in the passe-partout"></label>
+              <label class="check mat-line"><input id="mat-line" type="checkbox" class="sw"> Edge line around the photo</label>
             </div>
-            <label id="mat-size-row" hidden><span>Photo size</span><input type="range" id="mat-size" min="40" max="95" value="80" aria-label="Photo size in the passe-partout"></label>
             <label><span>Zoom</span><input type="range" id="photo-zoom" min="100" max="400" value="100"></label>
             <label><span>Brightness</span><input type="range" id="photo-brightness" min="-80" max="80" value="0"></label>
             <label><span>Contrast</span><input type="range" id="photo-contrast" min="-60" max="90" value="0"></label>

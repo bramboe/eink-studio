@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.25
+
+### Added
+- Passe-partout: choose the photo's shape (as the photo, square, 4:3, 3:2, 5:4, 16:9, 3:4, 2:3, 4:5, 9:16), separately for landscape and portrait screens.
+- Passe-partout colours yellow and red, and blue and green when a six-colour screen is added (four-colour screens show those in black).
+- Edge line around the photo can be turned off; on dark mats it is white.
+- Photo size goes down to 30%.
+
+### Fixed
+- The passe-partout switch was laid out wrongly in the editor.
+- Quick changes to the passe-partout one after another are all saved.
+
 ## 0.1.24
 
 ### Added

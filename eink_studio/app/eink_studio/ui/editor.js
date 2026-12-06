@@ -1,4 +1,4 @@
-import { state, plural, $, $$, esc, setField, typeInfo, enc, isPhoto, usualShape } from "./state.js";
+import { state, plural, $, $$, esc, setField, typeInfo, enc, isPhoto, usualShape, panelOf } from "./state.js";
 import { api, json, toast, designById, photoFile } from "./api.js";
 import { openMenu, closeMenu, trackMenu } from "./menu.js";
 import { refresh, renderAll } from "./navigation.js";
@@ -275,7 +275,7 @@ function setPreviewShape(shape) {
   editor.shape = shape;
   $$("#preview-shape [data-shape]").forEach(b => b.setAttribute("aria-checked", String(b.dataset.shape === shape)));
   $("#item-preview").closest(".panel").classList.toggle("portrait", shape === "portrait");
-  setField($("#mat-size"), String(Math.round(matSize() * 100)));
+  setField($("#mat-size"), String(Math.round(matSize() * 100))); setField($("#mat-ratio"), matRatio());
 }
 const framingPhoto = () => !!state.edit && state.editorTemplate === "photo";
 const framing = () => framingPhoto() && $("#show-original").getAttribute("aria-pressed") === "true";
@@ -300,6 +300,13 @@ const framingOf = () => (editor.crop[editor.shape] ||= { cx: 0.5, cy: 0.5, zoom:
    as large as the user sets it per screen shape; the server draws the same (panels.mat_window). */
 const MAT_DEFAULT = 0.8;
 const matSize = () => editor.mat?.size?.[editor.shape] ?? MAT_DEFAULT;
+const matRatio = () => editor.mat?.ratio?.[editor.shape] || "photo";
+const MAT_HEX = { white: "#ffffff", black: "#000000", yellow: "#f2c230", red: "#d8342a", blue: "#2f5fb3", green: "#2f8a4c" };
+// The window's width / height: the photo's own, or the chosen ratio.
+function matAspect() {
+  const r = matRatio(); if (r === "photo") return framingImage.w / framingImage.h;
+  const [a, b] = r.split(":").map(Number); return a / b;
+}
 function matWindow(W, H, aspect, scale) {
   const [fw, fh] = aspect > W / H ? [W, W / aspect] : [H * aspect, H];
   const w = fw * scale, h = fh * scale;
@@ -307,41 +314,56 @@ function matWindow(W, H, aspect, scale) {
 }
 function syncMat() {
   const on = !!editor.mat;
-  $("#mat-on").checked = on; $("#mat-colour").hidden = !on; $("#mat-size-row").hidden = !on;
+  $("#mat-on").checked = on; $("#mat-options").hidden = !on;
+  // Blue and green only when a screen can show them.
+  const six = state.devices.some(d => panelOf(d).colours.includes("blue"));
+  $$("#mat-colour .six").forEach(b => { b.hidden = !six && b.dataset.colour !== editor.mat?.colour; });
   $$("#mat-colour [data-colour]").forEach(b => b.setAttribute("aria-checked", String(b.dataset.colour === (editor.mat?.colour || "white"))));
   setField($("#mat-size"), String(Math.round(matSize() * 100)));
+  setField($("#mat-ratio"), matRatio());
+  $("#mat-line").checked = editor.mat?.line !== false;
 }
 let matTimer = null;
-function saveMat(value) {
+// Saves the whole passe-partout (or null: off), so quick changes after each other are never lost.
+function saveMat() {
   clearTimeout(matTimer);
   const id = state.edit.id;
-  matTimer = setTimeout(() => api(`designs/${id}`, json("PUT", { mat: value }))
+  matTimer = setTimeout(() => api(`designs/${id}`, json("PUT", { mat: editor.mat ? JSON.parse(JSON.stringify(editor.mat)) : null }))
     .then(saved => { if (state.edit?.id === id) state.edit.mat = saved.mat; refresh("designs", "devices"); })
     .catch(error => toast(error.message)), 300);
 }
 $("#mat-on").addEventListener("change", () => {
   if (!framingPhoto()) return;
-  editor.mat = $("#mat-on").checked ? { colour: editor.mat?.colour || "white", size: {} } : null;
-  syncMat(); startFraming(); drawFraming(); saveMat(editor.mat ? { colour: editor.mat.colour } : null);
+  editor.mat = $("#mat-on").checked ? { colour: editor.mat?.colour || "white", line: true, size: {}, ratio: {} } : null;
+  syncMat(); startFraming(); drawFraming(); saveMat();
 });
 $$("#mat-colour [data-colour]").forEach(button => button.addEventListener("click", () => {
   if (!editor.mat) return;
-  editor.mat.colour = button.dataset.colour; syncMat(); startFraming(); drawFraming(); saveMat({ colour: editor.mat.colour });
+  editor.mat.colour = button.dataset.colour; syncMat(); startFraming(); drawFraming(); saveMat();
 }));
+$("#mat-ratio").addEventListener("change", () => {
+  if (!editor.mat) return;
+  const value = $("#mat-ratio").value;
+  (editor.mat.ratio ||= {})[editor.shape] = value; startFraming(); settleFraming(); saveMat();
+});
+$("#mat-line").addEventListener("change", () => {
+  if (!editor.mat) return;
+  editor.mat.line = $("#mat-line").checked; startFraming(); drawFraming(); saveMat();
+});
 $("#mat-size").addEventListener("input", () => {
   if (!editor.mat) return;
   const value = Number($("#mat-size").value) / 100;
-  (editor.mat.size ||= {})[editor.shape] = value; startFraming(); drawFraming(); saveMat({ size: { [editor.shape]: value } });
+  (editor.mat.size ||= {})[editor.shape] = value; startFraming(); drawFraming(); saveMat();
 });
 // The window the photo shows through on the preview, in pixels (the whole preview without a mat).
 function frameWindow() {
   const panel = $("#item-preview").closest(".panel"), W = panel.clientWidth, H = panel.clientHeight;
-  return editor.mat ? matWindow(W, H, framingImage.w / framingImage.h, matSize()) : { left: 0, top: 0, w: W, h: H };
+  return editor.mat ? matWindow(W, H, matAspect(), matSize()) : { left: 0, top: 0, w: W, h: H };
 }
 // The visible part of the photo for the current shape (the same rule as the server's crop_box).
 function frameBox() {
   const { w, h } = framingImage, f = editor.crop[editor.shape] || {};
-  const aspect = editor.mat ? w / h : editor.shape === "portrait" ? 3 / 4 : 4 / 3;
+  const aspect = editor.mat ? matAspect() : editor.shape === "portrait" ? 3 / 4 : 4 / 3;
   const zoom = Math.max(1, f.zoom || 1);
   let bw = w / h > aspect ? h * aspect : w, bh = w / h > aspect ? h : w / aspect; bw /= zoom; bh /= zoom;
   const cx = Math.min(Math.max((f.cx ?? 0.5) * w, bw / 2), w - bw / 2), cy = Math.min(Math.max((f.cy ?? 0.5) * h, bh / 2), h - bh / 2);
@@ -356,11 +378,13 @@ function drawFraming() {
   if (!mat) { mat = document.createElement("div"); mat.className = "mat-window"; mat.setAttribute("aria-hidden", "true"); panel.append(mat); }
   mat.hidden = !editor.mat || !framing();
   if (editor.mat) {
-    mat.classList.toggle("black", editor.mat.colour === "black");
-    Object.assign(mat.style, { left: win.left + "px", top: win.top + "px", width: win.w + "px", height: win.h + "px" });
+    const colour = editor.mat.colour || "white", line = editor.mat.line !== false;
+    Object.assign(mat.style, { left: win.left + "px", top: win.top + "px", width: win.w + "px", height: win.h + "px",
+      boxShadow: `0 0 0 3000px ${MAT_HEX[colour] || "#fff"}`,
+      outline: line ? `1px solid ${["white", "yellow"].includes(colour) ? "#000" : "#fff"}` : "none" });
   }
   setField($("#photo-zoom"), String(Math.round(b.zoom * 100)));
-  setField($("#mat-size"), String(Math.round(matSize() * 100)));
+  setField($("#mat-size"), String(Math.round(matSize() * 100))); setField($("#mat-ratio"), matRatio());
 }
 // Keep the centre inside the photo after a move or a zoom.
 function settleFraming() { const b = frameBox(), f = framingOf(); f.cx = +(b.cx / framingImage.w).toFixed(4); f.cy = +(b.cy / framingImage.h).toFixed(4); drawFraming(); }

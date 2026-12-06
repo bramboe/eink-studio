@@ -417,7 +417,13 @@ def build_router(settings: Settings):
                 else:
                     metadata.pop("mat", None)
             if template_id in (None, "photo"):
-                adjusted = photo_picture(Image.open(original_path), "landscape", metadata, (400, 300))
+                adjusted = photo_picture(
+                    Image.open(original_path),
+                    "landscape",
+                    metadata,
+                    (400, 300),
+                    PANELS["picpak_42"]["colours"],
+                )
             else:
                 original = fit_image(framed(Image.open(original_path).convert("RGB"), "landscape", metadata))
                 adjusted = ImageEnhance.Brightness(original).enhance(max(0.1, 1 + brightness / 100))
