@@ -178,6 +178,10 @@ def test_portrait_screen(page, app_url):
     # The content list shows the item the way this portrait screen does.
     detail.get_by_role("tab", name="Content").click()
     expect(detail.locator(".sdp-items img").first).to_have_attribute("src", re.compile(r"shape=portrait"))
+    # Its content picker offers upright tiles.
+    detail.get_by_role("button", name="Change content").click()
+    expect(page.locator(".picker-grid.portrait")).to_have_count(1)
+    page.keyboard.press("Escape")
     detail.get_by_role("tab", name="Display").click()
     detail.locator(".sdp-orient label", has_text="Landscape").click()
     detail.get_by_role("button", name="Save", exact=True).click()

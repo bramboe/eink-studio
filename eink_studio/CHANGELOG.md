@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.23
+
+### Fixed
+- "Original" on a screen's page now shows the item before dithering laid out for that screen, in its own orientation and resolution, instead of the landscape source picture cut off.
+- Change content shows upright tiles for a portrait screen, and tiles are no longer cropped.
+
 ## 0.1.22
 
 ### Added

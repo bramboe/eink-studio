@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, Response
 from PIL import Image, ImageEnhance
 
 from eink_studio.config import Settings
-from eink_studio.panels import PANELS, SHAPES, clean_crop, design_render, framed, render_for
+from eink_studio.panels import PANELS, SHAPES, clean_crop, design_image, design_render, framed, render_for
 from eink_studio.ics import load_url as load_ics_url
 from eink_studio.render import HEIGHT, WIDTH, fit_image, render_flat, render_rgb
 from eink_studio.render.templates import TEMPLATE_SPECS, create_template, font_catalog
@@ -276,22 +276,29 @@ def build_router(settings: Settings):
         return FileResponse(source, media_type="image/png", headers={"Cache-Control": "no-store"})
 
     @router.get("/api/designs/{design_id}/original")
-    def get_original(design_id: str, shape: str | None = None) -> Response:
-        """The original picture; with `shape`, a photo cut the way it is framed for that shape."""
+    def get_original(design_id: str, shape: str | None = None, panel: str = "picpak_42") -> Response:
+        """The original picture. With `shape`: the item before dithering, as a screen of that shape (and
+        kind) lays it out: a photo cut the way it is framed, anything the app draws laid out again."""
         path = _design_path(settings, design_id)
         metadata = _read_design(path)
-        original = path / ("original.png" if metadata.get("type") == "photo" else "source.png")
+        photo = metadata.get("type") == "photo"
+        original = path / ("original.png" if photo else "source.png")
         if not original.is_file():
             raise HTTPException(404, "This item has no original image")
-        if shape is None or metadata.get("type") != "photo":
+        if shape is None:
             return FileResponse(original, media_type="image/png", headers={"Cache-Control": "no-store"})
-        if shape not in SHAPES:
-            raise HTTPException(422, "Choose landscape or portrait")
-        image = framed(Image.open(original).convert("RGB"), shape, metadata)
-        image.thumbnail((1200, 1200), Image.Resampling.LANCZOS)
+        if shape not in SHAPES or panel not in PANELS:
+            raise HTTPException(422, "Choose a kind of screen and landscape or portrait")
         buffer = io.BytesIO()
-        image.save(buffer, format="JPEG", quality=88)
-        return Response(buffer.getvalue(), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+        if photo and metadata.get("template") in (None, "photo"):
+            image = framed(Image.open(original).convert("RGB"), shape, metadata)
+            image.thumbnail((1200, 1200), Image.Resampling.LANCZOS)
+            image.save(buffer, format="JPEG", quality=88)
+            return Response(buffer.getvalue(), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+        image, _ = design_image(path, metadata, PANELS[panel], shape == "portrait")
+        image.thumbnail((1200, 1200), Image.Resampling.LANCZOS)
+        image.save(buffer, format="PNG")
+        return Response(buffer.getvalue(), media_type="image/png", headers={"Cache-Control": "no-store"})
 
     @router.get("/api/designs/{design_id}/preview-slice")
     def preview_slice(design_id: str, index: int, count: int) -> Response:
