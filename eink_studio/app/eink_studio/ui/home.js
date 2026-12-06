@@ -1,4 +1,4 @@
-import { $, $$, state, esc, enc, plural, icon, HOUSINGS } from "./state.js";
+import { $, $$, state, esc, enc, plural, icon, HOUSINGS, panelOf } from "./state.js";
 import { api, toast, designById } from "./api.js";
 import { setPage, refresh, renderAll } from "./navigation.js";
 import { screenStatus } from "./on-screen.js";
@@ -57,7 +57,7 @@ function miniLine(d) {
   return d.next_checkin && Date.parse(d.next_checkin) > Date.now() ? `${what} · next ${untilText(d.next_checkin)}` : what;
 }
 function miniMeta(d) {
-  const kind = d.ble_address ? "PicPak 4.2″ · 4 colours" : "Simulated · 4.2″";
+  const kind = d.ble_address ? "PicPak 4.2″ · 4 colours" : `Simulated · ${panelOf(d).size} · ${panelOf(d).colour_label}`;
   const batt = d.battery_percent != null ? `<span class="${d.battery_percent <= 20 ? "low" : d.battery_percent <= 40 ? "mid" : ""}">Battery ${d.battery_percent}%</span> · ` : "";
   return batt + esc(kind);
 }
@@ -83,7 +83,7 @@ const laterMap = () => { try { return JSON.parse(localStorage.getItem(LATER) || 
 const isLater = key => (laterMap()[key] || 0) > Date.now();
 function later(key) { const m = laterMap(); m[key] = Date.now() + 864e5; try { localStorage.setItem(LATER, JSON.stringify(m)); } catch (_) { /* private mode */ } }
 /* Battery cost model shared with Screen settings: a fixed daily cost plus a cost per check-in. */
-const checkinCost = (m, connection) => 20 + (1440 / m) * (connection === "ble_wifi" ? 2.5 : 1);
+const checkinCost = (m, connection) => 20 + (1440 / m) * (connection === "ble" ? 1 : 2.5);
 const putJson = (path, body) => api(path, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 const exampleRule = () => state.rules.find(r => r.example && r.enabled === false);
 

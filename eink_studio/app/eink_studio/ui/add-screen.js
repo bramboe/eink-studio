@@ -1,4 +1,4 @@
-import { $, enc, setField, $$, HOUSINGS, state, esc } from "./state.js";
+import { $, enc, setField, $$, HOUSINGS, state, esc, panelById } from "./state.js";
 import { api, playlistById, json, toast } from "./api.js";
 import { refresh } from "./navigation.js";
 import { haMode } from "./library.js";
@@ -165,12 +165,13 @@ function loadAreas() {
 function setArea(id) { loadAreas().then(() => { if ([...$("#screen-area").options].some(o => o.value === id)) setField($("#screen-area"), id); }); }
 function setup(name, found) {
   $(".flow-progress .spin").hidden = false;
+  $("#screen-colors-field").hidden = !panelById(chosen?.panel).case_colours;
   $("#setup-firmware").hidden = true; setField($("#screen-area"), ""); loadAreas();
   setField($("#screen-name"), name);
   $("#setup-found").innerHTML = `<span class="ok-ic"><svg class="i"><use href="#i-check"/></svg></span><div class="fr-text">${found}</div>`;
   show("setup"); updateFirstPreview(); $("#screen-name").focus(); $("#screen-name").select();
 }
-function nextName() { let n = 1; while (state.devices.some(d => d.name === "PicPak " + n)) n++; return "PicPak " + n; }
+function nextName(prefix = "PicPak") { let n = 1; while (state.devices.some(d => d.name === prefix + " " + n)) n++; return prefix + " " + n; }
 function pick() {
   chosen = null; $(".flow-progress .spin").hidden = false;
   show("pick");
@@ -185,12 +186,13 @@ function updateFirstPreview() {
   const id = assignment?.item_id || playlistById(assignment?.playlist_id)?.design_ids[0];
   const preview = $("#first-preview"); preview.hidden = !id;
   if (id) preview.src = `api/designs/${enc(id)}/preview`;
-  preview.style.borderColor = HOUSINGS[$("#screen-colors input:checked").value].h;
+  preview.style.borderColor = panelById(chosen?.panel).case_colours ? HOUSINGS[$("#screen-colors input:checked").value].h : HOUSINGS.black.h;
 }
 $("#first-content").onchange = updateFirstPreview;
 $("#screen-colors").addEventListener("change", updateFirstPreview);
 $("#screen-back").onclick = pick;
-$("#add-simulated").onclick = () => { chosen = { kind: "simulator" }; setup(nextName(), "<strong>Simulated screen</strong><small>Lives in the browser. Use it to try content and the round button.</small>"); };
+$("#add-simulated").onclick = () => { chosen = { kind: "simulator", panel: "picpak_42" }; setup(nextName(), "<strong>Simulated PicPak 4.2″</strong><small>Lives in the browser. Use it to try content and the round button.</small>"); };
+$("#add-simulated-large").onclick = () => { chosen = { kind: "simulator", panel: "spectra6_133" }; setup(nextName("XIAO"), "<strong>Simulated XIAO 13.3″</strong><small>Spectra 6, 1600 × 1200, six colours. Lives in the browser: your items are drawn again at this size.</small>"); };
 $("#screen-dialog").addEventListener("close", stopScan);
 function openScreenDialog() {
   identities = new Map(); lastRows = []; openIdentify = null;
@@ -208,7 +210,7 @@ $("#screen-form").addEventListener("submit", async e => {
   try {
     const linked = chosen.kind === "c6", first = assignmentFor($("#first-content").value);
     if (linked) $("#screen-status").textContent = "Adding the frame…";
-    const device = await api("devices", json("POST", { kind: chosen.kind, discovery_token: chosen.row?.address, name: $("#screen-name").value.trim(), case_color: $("#screen-colors input:checked").value, area_id: haMode() ? $("#screen-area").value || null : null, assignment: first }));
+    const device = await api("devices", json("POST", { kind: chosen.kind, discovery_token: chosen.row?.address, name: $("#screen-name").value.trim(), case_color: $("#screen-colors input:checked").value, panel: chosen.panel || "picpak_42", area_id: haMode() ? $("#screen-area").value || null : null, assignment: first }));
     state.sel = new Set([device.id]); state.preview = null;
     await refresh("devices", "playlists"); $("#screen-dialog").close();
     $(`[data-screen-id="${CSS.escape(device.id)}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });

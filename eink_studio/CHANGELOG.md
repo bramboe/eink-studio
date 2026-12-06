@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.17
+
+### Added
+- Screen profiles. Every screen now has its own panel profile: size, colours, connection and whether it has a button.
+- A simulated XIAO 13.3″ screen with an E Ink Spectra 6 panel: 1600 × 1200, six colours (black, white, yellow, red, blue, green), Wi-Fi, no button. Add it under Add screen › Without a frame.
+- Items are drawn again for each screen's own panel. Templates are drawn sharp at its resolution, with the same layout. Photos are dithered to its colours.
+- The screen page shows the profile: model, panel size, colours, resolution and connection. Screens without a button have no Button tab.
+
+### Changed
+- New photos keep an original of up to 1600 × 1200 (never larger than the photo itself), so large screens get a sharp picture. Photos added earlier only have their 400 × 300 version and are enlarged on a large screen.
+
 ## 0.1.16
 
 ### Added

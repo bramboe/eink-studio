@@ -84,7 +84,7 @@ def test_desktop_screen(page, app_url):
     page.goto(app_url)
     page.locator(".side-nav [data-page=home]").click()
     page.locator(".add-screen").click()
-    page.get_by_role("button", name="Add simulated screen").click()
+    page.get_by_role("button", name="Add simulated PicPak 4.2″").click()
     page.locator("#screen-name").fill("Browser screen")
     page.get_by_role("button", name="Finish").click()
     card = page.locator("[data-screen-id]").filter(has_text="Browser screen").first
@@ -131,4 +131,26 @@ def test_screen_page(page, app_url):
     expect(form.locator(".btn.pri")).to_be_disabled()
     detail.locator("[data-crumb]").click()
     expect(page.locator("#on-screen")).to_contain_text("On this screen")
+    assert not errors, errors
+
+
+def test_large_screen(page, app_url):
+    """A simulated 13.3″ Spectra 6 screen: six colours, Wi-Fi, no button tab."""
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.set_viewport_size({"width": 1280, "height": 900})
+    page.goto(app_url)
+    expect(page.locator("#greeting")).to_be_visible()
+    page.locator("#dash-screens .mini-add").click()
+    page.locator("#add-simulated-large").click()
+    expect(page.locator("#screen-colors-field")).to_be_hidden()
+    page.locator("#screen-next").click()
+    expect(page.locator("#screen-dialog")).not_to_be_visible()
+    page.locator("#dash-screens .mini", has_text="XIAO 1").click()
+    detail = page.locator("#screen-detail")
+    expect(detail.locator(".sdp-name")).to_contain_text("6 colours")
+    expect(detail.locator(".sdp-meta")).to_contain_text("Wi-Fi")
+    expect(detail.get_by_role("tab", name="Button")).to_have_count(0)
+    detail.get_by_role("tab", name="Display").click()
+    expect(detail.locator(".sdp-inks span")).to_have_count(6)
     assert not errors, errors

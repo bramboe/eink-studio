@@ -40,4 +40,11 @@ const typeOf = item => item.template || item.type || "photo";
 const typeInfo = id => TYPES[id] || { label: id.replace(/_/g, " "), plural: id.replace(/_/g, " "), icon: "image", tone: "ink" };
 const isPhoto = item => typeOf(item) === "photo" || item.type === "photo";
 
-export { $, state, plural, icon, esc, $$, setField, enc, HOUSINGS, touchFirst, TILE_TYPES, typeInfo, typeOf, TYPES, isPhoto, pointer };
+/* A screen's profile (panel size, colours, connections, button), from /api/info. */
+const PICPAK = { id: "picpak_42", name: "PicPak 4.2″", model: "PicPak", size: "4.2″", width: 400, height: 300, colours: ["black", "white", "yellow", "red"], colour_label: "4 colours", connections: ["ble", "ble_wifi"], button: true, case_colours: true };
+const panelById = id => state.info?.panels?.find(p => p.id === (id || "picpak_42")) || PICPAK;
+const panelOf = d => panelById(d?.panel);
+const CONNECTIONS = { ble: "Bluetooth", ble_wifi: "Bluetooth and Wi-Fi", wifi: "Wi-Fi" };
+const INK_HEX = { black: "#17171a", white: "#f4f3ee", red: "#d8342a", yellow: "#f2c230", blue: "#2f5fb3", green: "#2f8a4c" };
+
+export { $, state, plural, icon, esc, $$, setField, enc, HOUSINGS, touchFirst, TILE_TYPES, typeInfo, typeOf, TYPES, isPhoto, pointer, panelOf, panelById, CONNECTIONS, INK_HEX };

@@ -1,13 +1,11 @@
 from __future__ import annotations
 
-import io
 import asyncio
 import re
 from urllib.parse import urlencode
 
 from fastapi import Body, HTTPException
 from fastapi.responses import Response
-from PIL import Image
 
 from eink_studio.config import Settings
 from eink_studio.battery import (
@@ -30,13 +28,13 @@ from eink_studio.immich import (
     request as immich_request,
     save_config as save_immich_config,
 )
-from eink_studio.render import fit_image, render_rgb
+from eink_studio.render import render_rgb
 from eink_studio.schedule import (
     _write as _write_schedule,
 )
 
 from fastapi import APIRouter
-from eink_studio.designs_store import _store_design
+from eink_studio.designs_store import _store_design, photo_pair
 from eink_studio.storage import _read_json
 
 
@@ -191,7 +189,7 @@ def build_router(settings: Settings):
             )
             if not isinstance(data, bytes) or not media_type.startswith("image/"):
                 raise ImmichError("Immich did not return an image preview")
-            original = fit_image(Image.open(io.BytesIO(data)))
+            original, large = photo_pair(data)
             result = render_rgb(original.tobytes())
         except ImmichError as err:
             raise HTTPException(502, str(err)) from err
@@ -205,7 +203,7 @@ def build_router(settings: Settings):
             template_id="photo",
             template_values={"immich_asset_id": asset_id},
             source_image=original,
-            original_image=original,
+            original_image=large,
             design_type="photo",
         )
 

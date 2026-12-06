@@ -1,4 +1,4 @@
-import { state, enc, icon, esc, $, HOUSINGS, touchFirst, plural } from "./state.js";
+import { state, enc, icon, esc, $, HOUSINGS, touchFirst, plural, panelOf } from "./state.js";
 import { playlistById, toast, designById, api, json } from "./api.js";
 import {renderPanel, screenStatus} from "./on-screen.js";
 import { renderAll, refresh } from "./navigation.js";
@@ -62,7 +62,7 @@ function renderScreens() {
   state.devices.forEach(device => {
     const hs = HOUSINGS[device.case_color] || HOUSINGS.black, view = screenView(device), selected = state.sel.has(device.id);
     const el = document.createElement("button"); el.type = "button"; el.className = "device" + (selected ? " sel" : ""); el.setAttribute("aria-pressed", String(selected));
-    el.setAttribute("aria-label", `${device.name}, ${hs.name.toLowerCase()} case${device.current_item ? `, showing ${device.current_item.name}` : ""}`);
+    el.setAttribute("aria-label", `${device.name}, ${panelOf(device).case_colours ? hs.name.toLowerCase() + " case" : panelOf(device).name}${device.current_item ? `, showing ${device.current_item.name}` : ""}`);
     el.innerHTML = `<div class="housing${device.case_color === "white" ? " light" : ""}" style="--h:${hs.h};--lab:${hs.lab}"><div class="panel"><div class="empty">Nothing on this screen yet</div></div>
       <div class="label"><span class="nm">${esc(device.name)}</span><span class="tags"><span class="tag">${esc(screenStatus(device))}</span></span></div></div>`;
     const panel = el.querySelector(".panel");

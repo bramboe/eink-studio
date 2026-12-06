@@ -135,8 +135,8 @@ def unpack(frame: bytes, width: int = WIDTH, height: int = HEIGHT) -> bytearray:
     return codes
 
 
-def fit_image(img: Image.Image, mode: str = "cover") -> Image.Image:
-    """Fit an image to 400×300 RGB. cover fills and crops; contain fits on white."""
+def fit_image(img: Image.Image, mode: str = "cover", size: tuple[int, int] = (WIDTH, HEIGHT)) -> Image.Image:
+    """Fit an image to `size` (400×300 by default) as RGB. cover fills and crops; contain fits on white."""
     img = ImageOps.exif_transpose(img)
     if img.mode in ("RGBA", "LA", "P"):
         img = img.convert("RGBA")
@@ -144,12 +144,15 @@ def fit_image(img: Image.Image, mode: str = "cover") -> Image.Image:
         canvas.alpha_composite(img)
         img = canvas
     img = img.convert("RGB")
+    width, height = size
     if mode == "contain":
-        fitted = ImageOps.contain(img, (WIDTH, HEIGHT), Image.Resampling.LANCZOS)
-        canvas = Image.new("RGB", (WIDTH, HEIGHT), (255, 255, 255))
-        canvas.paste(fitted, ((WIDTH - fitted.width) // 2, (HEIGHT - fitted.height) // 2))
+        fitted = ImageOps.contain(img, size, Image.Resampling.LANCZOS)
+        canvas = Image.new("RGB", size, (255, 255, 255))
+        canvas.paste(fitted, ((width - fitted.width) // 2, (height - fitted.height) // 2))
         return canvas
-    return ImageOps.fit(img, (WIDTH, HEIGHT), Image.Resampling.LANCZOS)
+    if img.size == size:
+        return img
+    return ImageOps.fit(img, size, Image.Resampling.LANCZOS)
 
 
 @dataclass
