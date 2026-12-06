@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.26
+
+### Changed
+- The editor's screen frame turns upright with a portrait preview, hugging the panel, instead of staying landscape around it.
+
 ## 0.1.25
 
 ### Added
