@@ -20,7 +20,7 @@ from eink_studio.designs_store import UI_DIR
 from eink_studio.scheduler import _run_scheduler
 
 
-from .routes import designs, devices, playlists_rules, ha, sources, library
+from .routes import ai as ai_routes, designs, devices, playlists_rules, ha, sources, library
 
 
 def _integration_status(integration, seen: str | None) -> str:
@@ -84,7 +84,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "devices": get_devices(settings),
         }
 
-    for module in (designs, devices, playlists_rules, ha, sources, library):
+    for module in (designs, devices, playlists_rules, ha, sources, library, ai_routes):
         app.include_router(module.build_router(settings))
 
     @app.get("/")

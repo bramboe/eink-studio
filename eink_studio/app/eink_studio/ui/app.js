@@ -11,6 +11,7 @@ import "./rules.js";
 import "./screen-settings.js";
 import "./add-screen.js";
 import "./home.js";
+import "./ask.js";
 import "./screen-page.js";
 import "./add-content.js";
 import { start } from "./settings.js";

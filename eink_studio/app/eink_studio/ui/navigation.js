@@ -8,6 +8,7 @@ import { renderRules } from "./rules.js";
 import { renderDash, syncViewToggles } from "./home.js";
 import { renderSideSources } from "./sources-nav.js";
 import { renderScreenPage } from "./screen-page.js";
+import { loadAiStatus } from "./ask.js";
 
 /* ---------- navigation ----------
    Home is the dashboard; Screens and Library share the workspace (Library scrolls to the content);
@@ -58,6 +59,7 @@ async function loadAll() {
     [state.info, state.devices, state.designs, state.playlists, state.rules, state.templates, state.fonts] = await Promise.all([
       api("info"), api("devices"), api("designs"), api("playlists"), api("rules"), api("templates"), api("fonts").catch(() => ({ families: [], aliases: {} })),
     ]);
+    await loadAiStatus();
     $("#app-status").hidden = true;
     renderTiles(); renderAll(); setPage(state.page || "dash");
   } catch (error) { $("#app-status").textContent = `Could not connect · ${error.message}`; }
