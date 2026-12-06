@@ -1072,3 +1072,6 @@ body[data-page=playlists] .content-head [data-upload],body[data-page=playlists] 
 .panel .mat-window{position:absolute;pointer-events:none;box-shadow:0 0 0 3000px #fff;outline:1px solid #000}
 .panel .mat-window[hidden]{display:none}
 .adjust select.in{width:100%;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--fg);font-size:13.5px}
+/* A portrait preview turns the whole frame upright, hugging the panel (same height as a landscape one). */
+#editor:not(.draw-full) .frame:has(> .panel.portrait){width:calc((100% - 24px) * .5625 + 24px);margin-inline:auto;box-sizing:border-box}
+#editor:not(.draw-full) .frame > .panel.portrait{width:100%}
