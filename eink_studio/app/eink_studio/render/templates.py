@@ -585,6 +585,23 @@ def _ink(values: dict, key: str, background: tuple[int, int, int]) -> tuple[int,
     return _text_on(background, values.get(key, "auto"))
 
 
+def _fit_drawing(source: Image.Image, size: tuple[int, int]) -> Image.Image:
+    """A drawing at `size`. Same shape: scaled. Other shape (a portrait sheet on a landscape screen, or the
+    other way round): the whole drawing, centred on its own background colour, so nothing is cut off."""
+    source = source.convert("RGB")
+    width, height = size
+    if abs(source.width / source.height - width / height) < 0.02:
+        return source.resize(size, Image.Resampling.LANCZOS)
+    # The background: the colour most of the sheet's edge has.
+    w, h = source.width - 1, source.height - 1
+    border = [source.getpixel((w * i // 39, y)) for i in range(40) for y in (0, h)]
+    border += [source.getpixel((x, h * i // 39)) for i in range(40) for x in (0, w)]
+    canvas = Image.new("RGB", size, max(set(border), key=border.count))
+    fitted = ImageOps.contain(source, size, Image.Resampling.LANCZOS)
+    canvas.paste(fitted, ((width - fitted.width) // 2, (height - fitted.height) // 2))
+    return canvas
+
+
 def _create(template_id: str, values: dict[str, Any], source: Image.Image | None) -> Image.Image:
     if template_id not in _SPEC_BY_ID:
         raise ValueError(f"Unknown template: {template_id}")
@@ -592,7 +609,9 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
     W, H = _dims()  # noqa: N806 - the layout size, like W and H
     if spec["needs_image"] and source is None:
         raise ValueError("This template requires an image")
-    if template_id in {"photo", "drawing"}:
+    if template_id == "drawing":
+        return _fit_drawing(source, _size())
+    if template_id == "photo":
         return ImageOps.fit(source.convert("RGB"), _size(), Image.Resampling.LANCZOS)
     if template_id == "photo_clock":
         image = ImageOps.fit(source.convert("RGB"), _size(), Image.Resampling.LANCZOS)

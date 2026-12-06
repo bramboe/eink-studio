@@ -151,6 +151,10 @@ def build_router(settings: Settings):
             design_type=design_type,
         )
         if template_id == "drawing" and file:
+            # The finished picture at full size, so big and portrait screens get it sharp.
+            source.convert("RGB").save(
+                _design_path(settings, stored["id"]) / "full.png", format="PNG", optimize=True
+            )
             layer_data = layer.file.read(MAX_UPLOAD + 1) if layer else b""
             _save_drawing_canvas(
                 _design_path(settings, stored["id"]),
@@ -320,7 +324,8 @@ def build_router(settings: Settings):
                 raw = base64.b64decode(image_data.split(",", 1)[1], validate=True)
                 if len(raw) > MAX_UPLOAD:
                     raise HTTPException(413, "Image exceeds 20 MB")
-                source = fit_image(Image.open(io.BytesIO(raw)))
+                source = photo_pair(raw)[1]
+                source.save(path / "full.png", format="PNG", optimize=True)
                 layer_data = payload.get("layer")
                 layer_raw = (
                     base64.b64decode(layer_data.split(",", 1)[1], validate=True)

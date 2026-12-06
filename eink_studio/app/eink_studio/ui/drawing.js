@@ -1,12 +1,14 @@
-import { $, enc, $$, setField } from "./state.js";
+import { $, enc, $$, setField, state, isPortrait } from "./state.js";
 
 /* ---------- drawing ----------
-   A 400×300 canvas in the panel's own colours, for a finger, a mouse or a pen (HA companion app). */
+   A 400×300 sheet (or 300×400 when turned to portrait) in the panel's own colours, for a finger, a mouse or
+   a pen (HA companion app). */
 /* Drawing. Pen strokes go on a raster layer at 3× the panel's 400×300 (sharp on big screens); lines, arrows,
    rectangles, ellipses and text are objects on top that stay movable, also after saving. All drawing uses
    panel coordinates. Saving sends the finished picture (the app scales it to the panel), the pen layer and
    the objects. */
-const DRAW_SCALE = 3, DW = 400, DH = 300;
+const DRAW_SCALE = 3;
+let DW = 400, DH = 300;
 const draw = { colour: "#121412", size: 6, tool: "pen", filled: false, font: "sans", background: "#e9e9e3", objects: [],
   selected: null, history: [], active: false, start: null, last: null, preview: null, drag: null, moved: false,
   textAt: null, editing: null, shift: false, locked: false };
@@ -161,7 +163,7 @@ const portraitPhone = matchMedia("(orientation: portrait) and (max-width: 820px)
 const coarse = matchMedia("(pointer: coarse)");
 const rotated = () => $("#editor").classList.contains("draw-rotate");
 function updateRotation() {
-  $("#editor").classList.toggle("draw-rotate", $("#editor").classList.contains("draw-full") && portraitPhone.matches && !draw.locked);
+  $("#editor").classList.toggle("draw-rotate", $("#editor").classList.contains("draw-full") && portraitPhone.matches && !draw.locked && DW > DH);
   requestAnimationFrame(positionText);
 }
 portraitPhone.addEventListener("change", updateRotation);
@@ -193,14 +195,25 @@ $("#editor").addEventListener("cancel", e => {
 });
 $("#draw-save").addEventListener("click", () => $("#item-form").requestSubmit());
 
+// The sheet's shape: landscape (400×300) or portrait (300×400), in panel units.
+function setShape(shape) {
+  [DW, DH] = shape === "portrait" ? [300, 400] : [400, 300];
+  layer.width = canvasEl.width = DW * DRAW_SCALE; layer.height = canvasEl.height = DH * DRAW_SCALE;
+  layerCtx.setTransform(1, 0, 0, 1, 0, 0); layerCtx.clearRect(0, 0, layer.width, layer.height); prep(layerCtx);
+  canvasEl.closest(".panel")?.classList.toggle("portrait", shape === "portrait");
+  $$("#draw-shape [data-shape]").forEach(b => b.setAttribute("aria-checked", String(b.dataset.shape === shape)));
+  updateRotation();
+}
+const sheetShape = () => DH > DW ? "portrait" : "landscape";
+// A new drawing starts in the shape most screens hang in.
+const usualShape = () => state.devices.filter(isPortrait).length * 2 > state.devices.length ? "portrait" : "landscape";
 function setupDrawing(item) {
   const on = !!item;
   canvasEl.hidden = !on; $("#draw-tools").hidden = !on; $("#item-preview").hidden = on;
   cancelText();
-  if (!on) { setDrawFull(false); return; }
+  if (!on) { canvasEl.closest(".panel")?.classList.remove("portrait"); setDrawFull(false); return; }
   draw.history = []; draw.objects = []; draw.selected = null; draw.tool = "pen"; draw.background = "#e9e9e3"; syncDrawTools();
-  canvasEl.width = DW * DRAW_SCALE; canvasEl.height = DH * DRAW_SCALE;
-  layerCtx.setTransform(1, 0, 0, 1, 0, 0); layerCtx.clearRect(0, 0, layer.width, layer.height); prep(layerCtx);
+  setShape(item === "new" ? usualShape() : item.config?.shape === "portrait" ? "portrait" : "landscape");
   setDrawFull(false);
   if (item !== "new") {
     try { draw.objects = JSON.parse(item.config?.objects || "[]"); } catch (_) { draw.objects = []; }
@@ -361,13 +374,21 @@ $("#draw-undo").addEventListener("click", () => {
   draw.history.pop(); const last = draw.history[draw.history.length - 1];
   layerCtx.putImageData(last.image, 0, 0); draw.objects = clone(last.objects); draw.background = last.background; draw.selected = null; render(); syncDrawTools();
 });
+// Turning the sheet starts it over, after asking when there is something on it.
+$$("#draw-shape [data-shape]").forEach(button => button.addEventListener("click", () => {
+  const shape = button.dataset.shape;
+  if (shape === sheetShape()) return;
+  if ((draw.history.length > 1 || draw.objects.length) && !confirm(`Turn the sheet to ${shape}? This starts the drawing over.`)) return;
+  cancelText(); draw.objects = []; draw.selected = null; draw.history = [];
+  setShape(shape); paintBackground(draw.background); render(); snapshot();
+}));
 $("#draw-clear").addEventListener("click", () => { cancelText(); draw.objects = []; draw.selected = null; paintBackground(draw.background); render(); snapshot(); });
 // The finished picture, the pen layer on its own, and the objects, for saving.
 async function exportDrawing() {
   commitText(); render(false);
   const toBlob = c => new Promise(res => c.toBlob(res, "image/png"));
   const result = { image: await toBlob(canvasEl), imageUrl: canvasEl.toDataURL("image/png"), layer: await toBlob(layer), layerUrl: layer.toDataURL("image/png"),
-    objects: JSON.stringify(draw.objects.map(({ w, h, ...o }) => o)) };
+    objects: JSON.stringify(draw.objects.map(({ w, h, ...o }) => o)), shape: sheetShape() };
   render(); return result;
 }
 // Keep the text box on the same spot when the canvas changes size (fullscreen, rotating a phone).

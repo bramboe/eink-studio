@@ -1038,3 +1038,10 @@ body[data-page=playlists] .content-head [data-upload],body[data-page=playlists] 
 .act-text strong{font-weight:500;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .act-text small{font-size:12.5px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .act-thumb{width:48px;aspect-ratio:4/3;border-radius:3px;object-fit:cover;image-rendering:pixelated;box-shadow:0 0 0 1px var(--line);background:var(--paper)}
+
+/* Drawing sheet shape */
+.draw-shape button{display:grid;place-items:center;min-width:36px}
+.draw-shape button[aria-checked=true]{background:var(--card);color:var(--primary);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.sheet-ic{display:block;width:16px;height:12px;border:1.6px solid currentColor;border-radius:2px}
+.sheet-ic.tall{width:12px;height:16px}
+#editor.draw-full #draw-stage .frame .panel.portrait{width:min(100cqw,75cqh);margin-inline:0}
