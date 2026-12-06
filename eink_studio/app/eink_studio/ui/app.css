@@ -1002,22 +1002,3 @@ body[data-page=playlists] .content-head [data-upload],body[data-page=playlists] 
 .wl-frame.f1{right:2%;top:0;width:42%;transform:rotate(2.5deg)}
 .wl-frame.f2{right:10%;bottom:0;width:40%;transform:rotate(-1deg);z-index:3}
 @media (max-width:600px){.wl-art{min-height:220px}}
-
-/* Home: say or pick what your screens should show. */
-.ask{padding:14px 16px;display:grid;gap:10px;box-shadow:0 1px 0 var(--line),0 8px 24px -16px rgba(23,23,26,.25)}
-.ask-kinds{display:flex;gap:8px;flex-wrap:wrap}
-.chip-btn{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--fg);font:inherit;font-size:13px;font-weight:500;cursor:pointer}
-.chip-btn svg{width:12px;height:12px}
-.chip-btn.on{background:var(--fg);color:var(--bg);border-color:var(--fg)}
-.chip-btn:disabled{opacity:.55;cursor:default}
-.ask-label{margin:0;font-size:13px;color:var(--mute)}
-.ask-input{border:0;outline:none;background:transparent;font:inherit;font-size:17px;color:var(--fg);padding:2px 0}
-.ask-foot{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.ask-via{font-size:12px}
-.ask-go{width:40px;height:40px;border-radius:20px;border:0;background:var(--fg);color:var(--bg);display:grid;place-items:center;cursor:pointer}
-.ask-go svg{width:16px;height:16px}
-.ask-go.busy{opacity:.5;animation:pulse 1s ease-in-out infinite alternate}
-@keyframes pulse{to{opacity:.25}}
-.ask-try{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:-14px}
-.ask-try .try{border:0;background:var(--t-blue-bg);color:var(--t-blue)}
-.ai-form{display:grid;gap:10px;margin-top:6px}

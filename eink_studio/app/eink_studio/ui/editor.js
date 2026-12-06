@@ -135,8 +135,6 @@ async function fillFromHA(picked) {
     $("#item-status").textContent = "";
   } catch (error) { $("#item-status").textContent = `Home Assistant: ${error.message}`; }
   previewTemplate();
-  // Filled in from a sentence: keep that text; only agendas and sensors still take their data from Home Assistant.
-  if (preset && !['agenda', 'sensor'].includes(spec.id)) return;
 }
 function autoName(values = collectFields()) {
   const t = state.editorTemplate;
@@ -222,7 +220,7 @@ function typefaceSelect() {
 }
 const collectFields = () => ({ ...editor.extra, ...Object.fromEntries($$("#item-fields [name]").filter(i => !i.closest("[hidden]")).map(i => [i.name, i.value])) });
 
-async function openItemEditor(item = null, type = "photo", preset = null) {
+async function openItemEditor(item = null, type = "photo") {
   state.edit = item; state.editorTemplate = item ? (item.template || (item.type === "photo" ? "photo" : item.type)) : type;
   const spec = state.templates.find(t => t.id === state.editorTemplate) || state.templates.find(t => t.type === state.editorTemplate);
   if (!spec) return toast("This item type is not available.");
@@ -235,11 +233,10 @@ async function openItemEditor(item = null, type = "photo", preset = null) {
   if (config.alert_active) editor.extra.alert_active = config.alert_active;
   const sr = item?.source_refresh || {};
   const entityValues = { entity_id: sr.sensor_entity || config.entity_id, calendar_entity_id: sr.calendar_entity || config.calendar_entity_id, todo_entity_id: sr.todo_entity || config.todo_entity_id };
-  fieldsFor(spec.id, { ...config, ...(preset?.values || {}), ...Object.fromEntries(Object.entries(entityValues).filter(([, v]) => v)) });
+  fieldsFor(spec.id, { ...config, ...Object.fromEntries(Object.entries(entityValues).filter(([, v]) => v)) });
   if (config.friendly_name && entityValues.entity_id) editor.entityNames[entityValues.entity_id] = editor.entityNames[entityValues.entity_id] || config.friendly_name;
   $$("#item-fields [data-entity-key]").forEach(fld => { const id = fld.querySelector("input").value; if (id) fld.querySelector("button").textContent = editor.entityNames[id] || id; });
-  setField($("#item-name"), item?.name || preset?.name || autoName());
-  if (preset?.name) editor.nameTouched = true;
+  setField($("#item-name"), item?.name || autoName());
   const photo = spec.id === "photo";
   $("#photo-field").hidden = !spec.needs_image || !!item || spec.id === "drawing"; setField($("#item-photo"), "");
   $("#photo-adjust").hidden = !item || !photo; setOriginal(false); $("#show-original").hidden = !item || !photo;
