@@ -502,8 +502,12 @@ def test_each_page_has_its_own_link(page, app_url):
     page.go_back()
     expect(page.locator("#greeting")).to_be_visible()
 
+    # A screen that is gone: typed into the open app, and as the first page in a new tab.
     page.goto(app_url + "/#/screens/gone")
-    page.reload()
+    expect(page.locator("#toast")).to_contain_text("no longer here")
+    expect(page).to_have_url(app_url + "/#/screens")
+    page.goto("about:blank")
+    page.goto(app_url + "/#/screens/gone")
     expect(page.locator("#toast")).to_contain_text("no longer here")
     expect(page).to_have_url(app_url + "/#/screens")
     assert not errors, errors
@@ -566,4 +570,31 @@ def test_links_inside_home_assistant(page, app_url):
         " n.src = '/'; n.style.cssText = f.style.cssText; f.replaceWith(n); }"
     )
     expect(app.locator("#greeting")).to_be_visible()
+    assert not errors, errors
+
+
+def test_address_of_the_code_can_be_changed(page, app_url):
+    """Settings replaces the address in the codes by the one the app is open at."""
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.set_viewport_size({"width": 1280, "height": 900})
+    _empty_screen(page, app_url)
+    here = "http://studio.example/"
+    page.route(
+        here + "**",
+        lambda route: route.fulfill(
+            response=route.fetch(url=route.request.url.replace(here, app_url + "/", 1))
+        ),
+    )
+    page.goto(here)
+    picture = page.locator("#dash-screens .mini", has_text="Hall").locator("img")
+    expect(picture).to_have_attribute("src", re.compile(r"preview\?start="))
+    before = picture.get_attribute("src")
+    page.locator("#settings-toggle").click()
+    expect(page.locator("#app-address-now")).to_have_text("http://home.example/")
+    page.locator("#app-address-use").click()
+    expect(page.locator("#app-address-now")).to_have_text(here)
+    expect(page.locator("#app-address-use")).to_be_hidden()
+    expect(picture).not_to_have_attribute("src", before)
+    assert page.request.get(app_url + "/api/info").json()["app_address"] == here
     assert not errors, errors
