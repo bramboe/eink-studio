@@ -496,7 +496,7 @@ dialog::backdrop{background:rgba(0,0,0,.34)}
 .picker-head h2{font-size:19px}
 .picker-head .hint{margin:4px 0 0}
 .picker-tabs{margin:4px 20px 8px;align-self:flex-start}
-.picker-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;padding:8px 20px 16px;overflow-y:auto}
+.picker-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));grid-auto-rows:max-content;gap:12px;padding:8px 20px 16px;overflow-y:auto}
 .choice-card{display:grid;gap:4px;padding:0 0 10px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--fg);text-align:left;cursor:pointer;overflow:hidden;font:inherit}
 .choice-card img{width:100%;aspect-ratio:4/3;object-fit:contain;image-rendering:pixelated;background:var(--paper)}
 .picker-grid.portrait .choice-card img{aspect-ratio:3/4}
@@ -1109,3 +1109,7 @@ body[data-page=playlists] .content-head [data-upload],body[data-page=playlists] 
   #editor:has(#draw-tools[hidden]) #draw-stage:has(#photo-adjust:not([hidden])){position:static}
   #editor:has(#draw-tools[hidden]) #draw-stage>#photo-adjust{width:100%;box-sizing:border-box}
 }
+/* Settings: where the code on an empty screen leads. */
+.set-address{margin-top:14px}
+.set-address b{overflow-wrap:anywhere}
+.set-address .btn{margin-top:8px;max-width:100%;height:auto;min-height:36px;white-space:normal;overflow-wrap:anywhere}

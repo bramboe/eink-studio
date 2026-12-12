@@ -1,19 +1,21 @@
 import { $$, $, state } from "./state.js";
-import { api } from "./api.js";
+import { api, json, toast } from "./api.js";
 import { renderScreens } from "./screens.js";
 import { renderPanel } from "./on-screen.js";
-import { renderGallery, renderTiles, renderPhoneQr } from "./library.js";
+import { renderGallery, renderTiles, renderPhoneQr, phoneAddress } from "./library.js";
 import { renderPlaylists } from "./playlists.js";
 import { renderRules } from "./rules.js";
 import { renderDash, syncViewToggles } from "./home.js";
 import { renderSideSources } from "./sources-nav.js";
-import { renderScreenPage } from "./screen-page.js";
+import { openScreenPage, renderScreenPage } from "./screen-page.js";
+import { picker } from "./on-screen.js";
+import { firstRoute, onBack, writeRoute } from "./routes.js";
 
 /* ---------- navigation ----------
    Home is the dashboard; Screens and Library share the workspace (Library scrolls to the content);
    Add content and Rules are their own pages. The sidebar (desktop) and tab bar (phone) both use data-page. */
 const PAGE_EL = { dash: "#page-dash", home: "#page-home", library: "#page-home", playlists: "#page-home", add: "#page-add", rules: "#page-rules", screen: "#page-screen" };
-function setPage(page) {
+function setPage(page, { replace = false } = {}) {
   if (!PAGE_EL[page]) page = "dash";
   if (page !== "add") state.returnTo = null;
   state.page = page;
@@ -28,7 +30,19 @@ function setPage(page) {
   if (page === "dash") renderDash();
   if (page === "screen") { $("#page-screen").scrollTop = 0; renderScreenPage(); }
   if (page === "home" || page === "library" || page === "playlists") renderGallery();
+  // A screen that is gone has sent us on to Screens by now; that page has its address already.
+  if (state.page === page) writeRoute(replace);
 }
+/* Open the page an address stands for, without adding a step to the history. */
+function openRoute(route) {
+  if (route.page !== "screen") { setPage(route.page, { replace: true }); return; }
+  const d = state.devices.find(x => x.id === route.id);
+  if (!d) { setPage("home", { replace: true }); toast("This screen is no longer here."); return; }
+  openScreenPage(d, route.tab === "choose" ? "overview" : route.tab, { replace: true });
+  // From the code on an empty screen: straight to what it should show.
+  if (route.tab === "choose" && !d.current_item && !d.removing) picker([d]);
+}
+onBack(openRoute);
 /* Sidebar: collapse to icons only (desktop); remembered in this browser. */
 export function setSideCollapsed(on) {
   document.body.classList.toggle("side-collapsed", on);
@@ -53,13 +67,23 @@ function setView(view) {
 $$(".content-head .seg button").forEach(b => b.addEventListener("click", () => setPage(b.dataset.view === "playlists" ? "playlists" : "library")));
 $("#search").addEventListener("input", () => { renderGallery(); renderPlaylists(); });
 
+/* The first address a phone can use is remembered for the codes on empty screens; Settings can change it. */
+async function knowAddress() {
+  const address = phoneAddress();
+  if (!address || state.info.app_address) return;
+  try {
+    state.info.app_address = (await api("settings/app-address", json("PUT", { url: address }))).url;
+    state.devices = await api("devices");
+  } catch (_) { /* an address a phone cannot use: empty screens stay empty */ }
+}
 async function loadAll() {
   try {
     [state.info, state.devices, state.designs, state.playlists, state.rules, state.templates, state.fonts] = await Promise.all([
       api("info"), api("devices"), api("designs"), api("playlists"), api("rules"), api("templates"), api("fonts").catch(() => ({ families: [], aliases: {} })),
     ]);
     $("#app-status").hidden = true;
-    renderTiles(); renderAll(); setPage(state.page || "dash");
+    await knowAddress();
+    renderTiles(); renderAll(); if (state.page) setPage(state.page, { replace: true }); else openRoute(firstRoute());
   } catch (error) { $("#app-status").textContent = `Could not connect · ${error.message}`; }
 }
 async function refresh(...keys) {

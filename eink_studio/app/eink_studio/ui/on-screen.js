@@ -1,4 +1,4 @@
-import { $, state, enc, esc, icon, isPhoto, panelOf, isPortrait, itemPreview } from "./state.js";
+import { touchFirst, $, state, enc, esc, icon, isPhoto, panelOf, isPortrait, itemPreview } from "./state.js";
 import { api, json, toast, designById, playlistById, intervalLabel } from "./api.js";
 import { renderAll, refresh, setPage } from "./navigation.js";
 import { renderRules } from "./rules.js";
@@ -67,7 +67,7 @@ export function picker(devices, mode = "content") {
   stopDemo(false);
   const titles = { content: "Change content", temporary: "Show something now", split: "Split a photo" };
   const hints = {
-    content: `Choose what ${devices.length === 1 ? devices[0].name : devices.length + " screens"} should show. Point at a choice to preview it on the screen.`,
+    content: `Choose what ${devices.length === 1 ? devices[0].name : devices.length + " screens"} should show.${touchFirst() ? "" : " Point at a choice to preview it on the screen."}`,
     temporary: "Shown for a while, then the screen goes back to its playlist or item.",
     split: `One photo across ${devices.length} screens, left to right in the order of the screens list.`,
   };

@@ -38,6 +38,7 @@ from eink_studio.devices import (
 )
 from eink_studio.render import render_flat
 from eink_studio.render.identify import identify_image
+from eink_studio.start_screen import app_address, save_app_address, start_screen, start_version
 
 from fastapi import APIRouter
 from eink_studio.designs_store import _design_path, _read_design, _save_simulator_state
@@ -56,7 +57,9 @@ def build_router(settings: Settings):
         positions = _read_json(settings.data_dir / "playback.json", {})
         overrides = _read_json(settings.data_dir / "rule-runtime.json", {}).get("overrides", {})
         playlists = {p["id"]: p for p in list_playlists(settings)}
+        address = app_address(settings)
         for screen in screens:
+            screen["start_image"] = None if screen["current_item"] else start_version(address, screen)
             active = overrides.get(screen["id"])
             screen["override"] = active
             assignment = (active or {}).get("assignment") or screen.get("assignment") or {}
@@ -214,11 +217,16 @@ def build_router(settings: Settings):
         if not device.get("ble_address"):
             raise HTTPException(422, "Choose a linked C6")
         path = device_image_path(settings, device_id, "frame.bin")
-        if not path.is_file():
-            raise HTTPException(409, "Choose content for this screen first")
+        if path.is_file():
+            frame = path.read_bytes()
+        else:
+            start = start_screen(settings, device)
+            if start is None:
+                raise HTTPException(409, "Choose content for this screen first")
+            frame = start.frame
         return await c6_service(
             "contact_c6",
-            {"address": device["ble_address"], "frame": base64.b64encode(path.read_bytes()).decode("ascii")},
+            {"address": device["ble_address"], "frame": base64.b64encode(frame).decode("ascii")},
         )
 
     @router.post("/api/devices", status_code=201)
@@ -506,6 +514,14 @@ def build_router(settings: Settings):
                     raise HTTPException(422, "Choose a Home Assistant script")
                 await ha_client._ha_api_get(settings, "states/" + choice[parameter])
 
+    @router.put("/api/settings/app-address")
+    async def set_app_address(payload: dict = Body(...)) -> dict:
+        """Where a phone finds the app: the QR code on a screen without content leads there."""
+        try:
+            return {"url": save_app_address(settings, payload.get("url"))}
+        except ValueError as err:
+            raise HTTPException(422, str(err)) from err
+
     @router.get("/api/settings/new-screens")
     async def new_screen_defaults() -> dict:
         return default_preferences(settings)
@@ -675,14 +691,20 @@ def build_router(settings: Settings):
     async def device_preview(device_id: str) -> Response:
         path = device_image_path(settings, device_id, "preview.png")
         if not path.is_file():
-            raise HTTPException(404, "This screen has no displayed item yet")
+            start = start_screen(settings, get_device(settings, device_id))
+            if start is None:
+                raise HTTPException(404, "This screen has no displayed item yet")
+            return Response(start.preview, media_type="image/png")
         return FileResponse(path, media_type="image/png")
 
     @router.get("/api/devices/{device_id}/frame")
     async def device_frame(device_id: str) -> Response:
         path = device_image_path(settings, device_id, "frame.bin")
         if not path.is_file():
-            raise HTTPException(404, "This screen has no displayed item yet")
+            start = start_screen(settings, get_device(settings, device_id))
+            if start is None:
+                raise HTTPException(404, "This screen has no displayed item yet")
+            return Response(start.frame, media_type="application/octet-stream")
         return FileResponse(path, media_type="application/octet-stream", filename=f"{device_id}-frame.bin")
 
     @router.post("/api/devices/{device_id}/show")

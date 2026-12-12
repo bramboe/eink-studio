@@ -38,7 +38,7 @@ $$("[data-camera]").forEach(b => b.addEventListener("click", () => $("#camera-up
 
 /* "Photos on your phone?": a QR code with the address this page has in the browser. Inside Home Assistant that
    is the app's panel in Home Assistant (the phone signs in there); a computer-only address gets no code. */
-function phoneAddress() {
+export function phoneAddress() {
   let loc = location;
   try { if (window.top !== window && window.top.location.href) loc = window.top.location; } catch (_) { /* another origin */ }
   if (/^(localhost|127\.|\[::1\]|0\.0\.0\.0)/.test(loc.hostname)) return null;

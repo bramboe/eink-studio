@@ -1,4 +1,4 @@
-import { itemTrouble, upToDate, $, $$, state, esc, enc, plural, icon, HOUSINGS, panelOf, isPortrait, itemOriginal } from "./state.js";
+import { startImage, itemTrouble, upToDate, $, $$, state, esc, enc, plural, icon, HOUSINGS, panelOf, isPortrait, itemOriginal } from "./state.js";
 import { api, toast, designById } from "./api.js";
 import { openSources, setPage, refresh, renderAll } from "./navigation.js";
 import { screenStatus, picker } from "./on-screen.js";
@@ -25,6 +25,7 @@ function untilText(iso) {
 function screenSrc(d) {
   const item = d.current_item && designById(d.current_item.id);
   if (state.showOriginals && item?.has_original) return itemOriginal(item, d);
+  if (!d.current_item && d.start_image) return startImage(d);
   if (!d.current_item && !d.updated_at) return "";
   return `api/devices/${enc(d.id)}/preview?updated=${enc(d.updated_at || "")}`;
 }
@@ -115,7 +116,7 @@ function attentionItems() {
   });
   // The first-run steps already ask for this.
   if (!welcomeShown()) state.devices.filter(d => !d.current_item && !d.pending?.length && !d.removing && d.available !== false).forEach(d =>
-    rows.push({ key: `empty-${d.id}`, tone: "info", text: `${d.name} shows nothing yet`, sub: "Choose an item or a playlist for it.", label: "Choose content", run: () => picker([d]) }));
+    rows.push({ key: `empty-${d.id}`, tone: "info", text: `${d.name} shows nothing yet`, sub: d.start_image ? "Scan the code on it with your phone, or choose here." : "Choose an item or a playlist for it.", label: "Choose content", run: () => picker([d]) }));
   const integration = state.info?.integration || {};
   if (haMode() && ["installed", "updated"].includes(integration.status)) rows.push({ tone: "info", text: "Restart Home Assistant", sub: "This finishes updating the E-Ink Studio integration.", label: "Settings", run: () => $("#settings-toggle").click() });
   return rows.filter(r => !r.key || !isLater(r.key));

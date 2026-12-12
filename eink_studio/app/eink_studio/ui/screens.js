@@ -1,4 +1,4 @@
-import { state, enc, icon, esc, $, HOUSINGS, touchFirst, plural, panelOf, isPortrait, itemPreview, itemOriginal } from "./state.js";
+import { startImage, state, enc, icon, esc, $, HOUSINGS, touchFirst, plural, panelOf, isPortrait, itemPreview, itemOriginal } from "./state.js";
 import { playlistById, toast, designById, api, json } from "./api.js";
 import {renderPanel, screenStatus} from "./on-screen.js";
 import { renderAll, refresh } from "./navigation.js";
@@ -52,6 +52,7 @@ function screenView(device) {
     if (state.preview.split && order.length >= 2 && order.length <= 4) return { src: `api/designs/${enc(item.id)}/preview-slice?index=${index}&count=${order.length}`, key: `p${item.id}/${index}/${order.length}`, tags: `<span class="tag prev">Preview</span><span class="tag">${index + 1}/${order.length}</span>` };
     return { src: itemPreview(item, device), key: `p${item.id}`, tags: '<span class="tag prev">Preview</span>' };
   }
+  if (!device.current_item && device.start_image) return { src: startImage(device), key: `s${device.start_image}` };
   if (!device.current_item && !device.updated_at) return { src: "", key: "" };
   const shown = device.current_item && designById(device.current_item.id);
   if (state.showOriginals && shown?.has_original) return { src: itemOriginal(shown, device), key: `o${shown.id}${shown.updated_at || ""}` };

@@ -470,3 +470,131 @@ def test_phone_preview_stays_and_changes_are_kept(page, app_url):
     expect(page.locator("#editor")).to_be_visible()
     assert len(asked) == 2
     assert not errors, errors
+
+
+def test_each_page_has_its_own_link(page, app_url):
+    """Back, reload and a link work; back closes a dialog before it leaves the page."""
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.set_viewport_size({"width": 1280, "height": 900})
+    page.goto(app_url)
+    expect(page.locator("#greeting")).to_be_visible()
+    page.locator(".side-nav [data-page=library]").click()
+    expect(page).to_have_url(app_url + "/#/library")
+    expect(page).to_have_title("Library · E-Ink Studio")
+    page.locator(".side-nav [data-page=rules]").click()
+    page.go_back()
+    expect(page.locator("#library-items")).to_be_visible()
+    page.locator("#library-items .item .thumb").first.click()
+    expect(page.locator("#editor")).to_be_visible()
+    page.go_back()
+    expect(page.locator("#editor")).not_to_be_visible()
+    expect(page).to_have_url(app_url + "/#/library")
+    page.go_back()
+    expect(page.locator("#greeting")).to_be_visible()
+
+    page.locator("#dash-screens .mini").first.click()
+    detail = page.locator("#screen-detail")
+    detail.get_by_role("tab", name="Display").click()
+    expect(page).to_have_url(re.compile(r"#/screens/simulator/display$"))
+    page.reload()
+    expect(detail.get_by_role("tab", name="Display")).to_have_attribute("aria-selected", "true")
+    page.go_back()
+    expect(page.locator("#greeting")).to_be_visible()
+
+    # A screen that is gone: typed into the open app, and as the first page in a new tab.
+    page.goto(app_url + "/#/screens/gone")
+    expect(page.locator("#toast")).to_contain_text("no longer here")
+    expect(page).to_have_url(app_url + "/#/screens")
+    page.goto("about:blank")
+    page.goto(app_url + "/#/screens/gone")
+    expect(page.locator("#toast")).to_contain_text("no longer here")
+    expect(page).to_have_url(app_url + "/#/screens")
+    assert not errors, errors
+
+
+def _empty_screen(page, app_url):
+    # The first visit puts examples on every screen there is; this one comes after.
+    page.request.get(app_url + "/api/designs")
+    page.request.put(app_url + "/api/settings/app-address", data={"url": "http://home.example/"})
+    return page.request.post(app_url + "/api/devices", data={"name": "Hall"}).json()["id"]
+
+
+def test_code_on_an_empty_screen(page, app_url):
+    """An empty screen shows its code; the link in it asks at once what the screen should show."""
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.set_viewport_size({"width": 375, "height": 812})
+    screen = _empty_screen(page, app_url)
+    page.goto(app_url)
+    expect(page.locator("#dash-screens .mini", has_text="Hall").locator("img")).to_have_attribute(
+        "src", re.compile(r"preview\?start=")
+    )
+    page.goto(f"{app_url}/?open=screens/{screen}/choose")
+    picker = page.get_by_role("dialog").filter(has=page.get_by_role("heading", name="Change content"))
+    first = picker.locator(".choice-card:not(.choice-new)").first
+    # However many choices there are, each tile keeps its picture and its name.
+    card, name = first.bounding_box(), first.locator(".name").bounding_box()
+    assert name["y"] + name["height"] <= card["y"] + card["height"]
+    first.click()
+    picker.get_by_role("button", name="Use", exact=True).click()
+    expect(page).to_have_url(f"{app_url}/#/screens/{screen}")
+    expect(page.locator("#screen-detail h1")).to_have_text("Hall")
+    # The code may stay on the panel for a while: by then it just opens the screen.
+    page.goto(f"{app_url}/?open=screens/{screen}/choose")
+    expect(page.locator("#screen-detail h1")).to_have_text("Hall")
+    expect(page.locator("dialog[open]")).to_have_count(0)
+    assert not errors, errors
+
+
+def test_links_inside_home_assistant(page, app_url):
+    """Home Assistant shows the app in a frame and owns the address bar."""
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.set_viewport_size({"width": 1280, "height": 900})
+    screen = _empty_screen(page, app_url)
+    html = '<!doctype html><iframe src="/" style="width:1240px;height:860px"></iframe>'
+    page.route(re.compile(r"/panel(\?|$)"), lambda route: route.fulfill(content_type="text/html", body=html))
+    page.goto(f"{app_url}/panel?open=screens/{screen}/choose")
+    app = page.frame_locator("iframe")
+    expect(app.locator("#screen-detail h1")).to_have_text("Hall")
+    app.locator("dialog[open]").get_by_role("button", name="Close").first.click()
+    app.locator(".side-nav [data-page=library]").click()
+    expect(app.locator("#library-items")).to_be_visible()
+    page.reload()
+    expect(app.locator("#library-items")).to_be_visible()
+    expect(app.locator("dialog[open]")).to_have_count(0)
+    # Opened again from the Home Assistant sidebar, without a reload: start at Home.
+    page.evaluate(
+        "() => { const f = document.querySelector('iframe'), n = document.createElement('iframe');"
+        " n.src = '/'; n.style.cssText = f.style.cssText; f.replaceWith(n); }"
+    )
+    expect(app.locator("#greeting")).to_be_visible()
+    assert not errors, errors
+
+
+def test_address_of_the_code_can_be_changed(page, app_url):
+    """Settings replaces the address in the codes by the one the app is open at."""
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.set_viewport_size({"width": 1280, "height": 900})
+    _empty_screen(page, app_url)
+    here = "http://studio.example/"
+    page.route(
+        here + "**",
+        lambda route: route.fulfill(
+            response=route.fetch(url=route.request.url.replace(here, app_url + "/", 1))
+        ),
+    )
+    page.goto(here)
+    picture = page.locator("#dash-screens .mini", has_text="Hall").locator("img")
+    expect(picture).to_have_attribute("src", re.compile(r"preview\?start="))
+    before = picture.get_attribute("src")
+    page.locator("#settings-toggle").click()
+    expect(page.locator("#app-address-now")).to_have_text("http://home.example/")
+    page.locator("#app-address-use").click()
+    expect(page.locator("#app-address-now")).to_have_text(here)
+    expect(page.locator("#app-address-use")).to_be_hidden()
+    expect(picture).not_to_have_attribute("src", before)
+    assert page.request.get(app_url + "/api/info").json()["app_address"] == here
+    assert not errors, errors

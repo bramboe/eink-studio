@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.31
+
+### Added
+- Every page has its own link, also each screen and its tabs. The browser's back button, reloading and bookmarks now work, and back closes an open dialog first.
+- A screen without content shows a QR code. Scan it with your phone to choose what that screen shows. A linked frame that you add without content gets the code right away.
+- Settings, under New screens, shows the address the code leads to, and can change it to the address you have open.
+
+### Fixed
+- On a phone, or with many items, the choices under "Change content" no longer collapse into strips without a name.
+
 ## 0.1.30
 
 ### Added

@@ -61,6 +61,8 @@ const usualShape = () => state.devices.filter(isPortrait).length * 2 > state.dev
 /* Where an item is seen: the screen it is on, otherwise a screen in the shape most screens hang in. */
 const itemScreen = item => state.devices.find(d => d.current_item?.id === item?.id || (d.assignment?.type === "item" && d.assignment.item_id === item?.id))
   || { panel: "picpak_42", settings: { orientation: usualShape() } };
+/* A screen without content shows a code that opens it here. */
+const startImage = d => `api/devices/${enc(d.id)}/preview?start=${enc(d.start_image)}`;
 /* "just now", "11 min ago", "14:32 yesterday": short enough for a chip. */
 function ago(iso) {
   const then = new Date(iso), m = Math.round((Date.now() - then) / 60000);
@@ -83,4 +85,4 @@ const upToDate = d => d.available !== false && !d.removing && !d.pending?.length
 const CONNECTIONS = { ble: "Bluetooth", ble_wifi: "Bluetooth and Wi-Fi", wifi: "Wi-Fi" };
 const INK_HEX = { black: "#17171a", white: "#f4f3ee", red: "#d8342a", yellow: "#f2c230", blue: "#2f5fb3", green: "#2f8a4c" };
 
-export { ago, itemTrouble, upToDate, $, state, plural, icon, esc, $$, setField, enc, HOUSINGS, touchFirst, TILE_TYPES, typeInfo, typeOf, TYPES, isPhoto, pointer, panelOf, panelById, isPortrait, ORIENTATIONS, shapeOf, itemPreview, itemOriginal, usualShape, itemScreen, CONNECTIONS, INK_HEX };
+export { startImage, ago, itemTrouble, upToDate, $, state, plural, icon, esc, $$, setField, enc, HOUSINGS, touchFirst, TILE_TYPES, typeInfo, typeOf, TYPES, isPhoto, pointer, panelOf, panelById, isPortrait, ORIENTATIONS, shapeOf, itemPreview, itemOriginal, usualShape, itemScreen, CONNECTIONS, INK_HEX };
