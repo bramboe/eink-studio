@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.1.30
+
+### Added
+- An agenda can read your calendar feed (ICS), also without Home Assistant: choose it under "Events from". No feed yet? "Connect a feed" opens Settings on top of the editor, and the events are filled in when you come back.
+- Library cards of live items say when they were last updated ("Live · 11 min ago").
+- An item whose source has been failing for half an hour says so on the screen: "Not updated since 12 Dec, 14:32".
+- The editor asks before it closes with changes you have not saved.
+
+### Changed
+- Live items only refresh a screen when something changed or a new day began, which saves battery.
+- After a failure the app tries again after one minute, then less and less often, instead of waiting a full interval. Connecting a calendar feed makes the agendas that need it try again right away.
+- Home counts a screen as up to date only when it shows something and that item is being updated. Empty screens and items that cannot be updated are listed under Needs attention, with a button to where you can solve it.
+- The library shows why an item is not updating in words on the card, instead of "Live" next to "Refresh failed".
+- On a phone, the editor keeps a small preview in sight while you scroll, and the + button is the one way to add content.
+- "Show" (next 24 hours, 3 days, week) also applies to the calendar feed, and is hidden for events you type yourself.
+
+### Fixed
+- A weekly menu from a calendar puts each meal on its own day instead of filling the rows from Monday.
+- The weather item shows the weather condition, not only the temperature.
+- An agenda with more events than fit always says how many are missing ("+3 more").
+
 ## 0.1.29
 
 ### Changed
