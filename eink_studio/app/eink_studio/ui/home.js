@@ -1,7 +1,7 @@
-import { $, $$, state, esc, enc, plural, icon, HOUSINGS, panelOf, isPortrait, itemOriginal } from "./state.js";
+import { itemTrouble, upToDate, $, $$, state, esc, enc, plural, icon, HOUSINGS, panelOf, isPortrait, itemOriginal } from "./state.js";
 import { api, toast, designById } from "./api.js";
-import { setPage, refresh, renderAll } from "./navigation.js";
-import { screenStatus } from "./on-screen.js";
+import { openSources, setPage, refresh, renderAll } from "./navigation.js";
+import { screenStatus, picker } from "./on-screen.js";
 import { openScreenDialog } from "./add-screen.js";
 import { openScreenPage } from "./screen-page.js";
 import { openItemEditor } from "./editor.js";
@@ -20,7 +20,6 @@ function untilText(iso) {
   if (m < 60) return `in ${plural(m, "minute", "minutes")}`;
   return `at ${clock(iso)}`;
 }
-const upToDate = d => d.available !== false && !d.removing && !d.pending?.length;
 
 /* The panel image, or the original photo when "Show originals" is on and the screen shows a photo. */
 function screenSrc(d) {
@@ -109,7 +108,14 @@ function attentionItems() {
   const ex = exampleRule();
   if (ex && !welcomeShown()) rows.push({ key: `example-${ex.id}`, tone: "info", text: "Try the example rule", sub: `“${ex.name}” is ready but off. Turn it on and it takes over a screen by itself, then hands it back.`,
     label: "Turn on", done: `“${ex.name}” is on.`, run: async () => { await putJson(`rules/${enc(ex.id)}`, { ...ex, enabled: true }); await refresh("rules"); } });
-  state.designs.filter(it => it.source_refresh_error).forEach(it => rows.push({ tone: "warn", text: `${it.name} could not refresh`, sub: it.source_refresh_error, label: "Edit", run: () => openItemEditor(it) }));
+  state.designs.forEach(it => {
+    const trouble = itemTrouble(it); if (!trouble) return;
+    rows.push({ tone: "warn", text: `${it.name} is not being updated`, sub: trouble.reason,
+      label: trouble.missing ? "Connect feed" : trouble.feed ? "Check feed" : "Open item", run: () => trouble.feed ? openSources() : openItemEditor(it) });
+  });
+  // The first-run steps already ask for this.
+  if (!welcomeShown()) state.devices.filter(d => !d.current_item && !d.pending?.length && !d.removing && d.available !== false).forEach(d =>
+    rows.push({ key: `empty-${d.id}`, tone: "info", text: `${d.name} shows nothing yet`, sub: "Choose an item or a playlist for it.", label: "Choose content", run: () => picker([d]) }));
   const integration = state.info?.integration || {};
   if (haMode() && ["installed", "updated"].includes(integration.status)) rows.push({ tone: "info", text: "Restart Home Assistant", sub: "This finishes updating the E-Ink Studio integration.", label: "Settings", run: () => $("#settings-toggle").click() });
   return rows.filter(r => !r.key || !isLater(r.key));
@@ -117,7 +123,11 @@ function attentionItems() {
 const openScreen = d => openScreenPage(d);
 function renderAttention() {
   const box = $("#dash-attention"), rows = attentionItems(); box.replaceChildren();
-  if (!rows.length) { box.innerHTML = `<div class="att-ok">${icon("check")}<span><b>All good.</b> Every screen is up to date.</span></div>`; return; }
+  if (!rows.length) {
+    const behind = state.devices.filter(d => !upToDate(d)), waiting = behind.filter(d => d.pending?.length).length;
+    const line = !behind.length ? "Every screen is up to date." : waiting === behind.length ? `${plural(waiting, "screen changes", "screens change")} at the next check-in.` : "Nothing needs you right now.";
+    box.innerHTML = `<div class="att-ok">${icon("check")}<span><b>${behind.length ? "Nothing to do." : "All good."}</b> ${line}</span></div>`; return;
+  }
   rows.forEach(r => {
     const row = document.createElement("div"); row.className = "att-row";
     row.innerHTML = `<span class="att-dot ${r.tone}" aria-hidden="true"></span><span class="grow"><b>${esc(r.text)}</b><small>${esc(r.sub)}</small></span>`;

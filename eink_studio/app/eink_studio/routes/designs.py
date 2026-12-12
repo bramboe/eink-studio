@@ -26,6 +26,7 @@ from eink_studio.panels import (
     render_for,
 )
 from eink_studio.ics import load_url as load_ics_url
+from eink_studio.refresh import clear_failure
 from eink_studio.render import HEIGHT, WIDTH, fit_image, render_flat, render_rgb
 from eink_studio.render.templates import TEMPLATE_SPECS, create_template, font_catalog
 from eink_studio.schedule import (
@@ -362,6 +363,10 @@ def build_router(settings: Settings):
             raise HTTPException(422, "Home Assistant entities for refresh are available only in HA app mode")
         if source_refresh and source_refresh.get("ics") and not load_ics_url(settings.data_dir):
             raise HTTPException(422, "Connect an ICS feed before enabling automatic refresh")
+        if source_refresh != metadata.get("source_refresh"):
+            clear_failure(metadata)  # another source, or none: the old one's trouble no longer counts
+        elif metadata.get("source_refresh_error"):
+            metadata.pop("source_refresh_attempt_at", None)  # saved by hand: try again right away
         source_path = path / "source.png"
         source = Image.open(source_path).convert("RGB") if source_path.is_file() else None
         item_type = metadata.get("type", "photo")
@@ -449,7 +454,9 @@ def build_router(settings: Settings):
             adjusted.save(source_path, format="PNG", optimize=True)
         else:
             try:
-                rendered = create_template(template_id, config, source)
+                rendered = create_template(
+                    template_id, config, source, stale_since=metadata.get("stale_since")
+                )
                 result = (
                     render_rgb(rendered.tobytes())
                     if item_type == "photo"

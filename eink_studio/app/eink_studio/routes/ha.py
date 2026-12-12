@@ -12,6 +12,7 @@ from eink_studio.config import Settings
 from fastapi import APIRouter
 from eink_studio.designs_store import _parse_source_refresh
 from eink_studio import ha_client
+from eink_studio.ics import IcsError
 
 
 def build_router(settings: Settings):
@@ -58,14 +59,17 @@ def build_router(settings: Settings):
         refresh = _parse_source_refresh(
             json.dumps({**(payload.get("refresh") or {}), "enabled": True}), template_id
         )
-        return await ha_client._live_values(
-            settings,
-            template_id,
-            {str(k): str(v) for k, v in values.items()},
-            refresh,
-            datetime.now().astimezone(),
-            picked=bool(payload.get("picked", True)),
-        )
+        try:
+            return await ha_client._live_values(
+                settings,
+                template_id,
+                {str(k): str(v) for k, v in values.items()},
+                refresh,
+                datetime.now().astimezone(),
+                picked=bool(payload.get("picked", True)),
+            )
+        except IcsError as err:
+            raise HTTPException(502, str(err)) from err
 
     @router.get("/api/home-assistant/calendars/{entity_id}/events")
     async def home_assistant_calendar_events(entity_id: str, days: int = 1) -> list[dict]:

@@ -61,7 +61,26 @@ const usualShape = () => state.devices.filter(isPortrait).length * 2 > state.dev
 /* Where an item is seen: the screen it is on, otherwise a screen in the shape most screens hang in. */
 const itemScreen = item => state.devices.find(d => d.current_item?.id === item?.id || (d.assignment?.type === "item" && d.assignment.item_id === item?.id))
   || { panel: "picpak_42", settings: { orientation: usualShape() } };
+/* "just now", "11 min ago", "14:32 yesterday": short enough for a chip. */
+function ago(iso) {
+  const then = new Date(iso), m = Math.round((Date.now() - then) / 60000);
+  if (!Number.isFinite(m)) return "";
+  if (m < 1) return "just now";
+  if (m < 60) return `${m} min ago`;
+  if (m < 1440) return `${Math.round(m / 60)} h ago`;
+  return then.toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+/* Why a live item is not being updated, since when, and where to fix that. null when all is well. */
+function itemTrouble(item) {
+  const error = item?.source_refresh?.enabled && item.source_refresh_error;
+  if (!error) return null;
+  const last = item.source_refreshed_at, reason = String(error).replace(/[.\s]+$/, "");
+  return { reason: `${reason}. ${last ? `Last updated ${ago(last)}.` : "Not updated yet."}`, feed: !!item.source_refresh.ics, missing: /no ics feed is connected/i.test(error) };
+}
+/* A screen that shows something, and shows it as it is now. */
+const upToDate = d => d.available !== false && !d.removing && !d.pending?.length && !!d.current_item
+  && !itemTrouble(state.designs.find(it => it.id === d.current_item.id));
 const CONNECTIONS = { ble: "Bluetooth", ble_wifi: "Bluetooth and Wi-Fi", wifi: "Wi-Fi" };
 const INK_HEX = { black: "#17171a", white: "#f4f3ee", red: "#d8342a", yellow: "#f2c230", blue: "#2f5fb3", green: "#2f8a4c" };
 
-export { $, state, plural, icon, esc, $$, setField, enc, HOUSINGS, touchFirst, TILE_TYPES, typeInfo, typeOf, TYPES, isPhoto, pointer, panelOf, panelById, isPortrait, ORIENTATIONS, shapeOf, itemPreview, itemOriginal, usualShape, itemScreen, CONNECTIONS, INK_HEX };
+export { ago, itemTrouble, upToDate, $, state, plural, icon, esc, $$, setField, enc, HOUSINGS, touchFirst, TILE_TYPES, typeInfo, typeOf, TYPES, isPhoto, pointer, panelOf, panelById, isPortrait, ORIENTATIONS, shapeOf, itemPreview, itemOriginal, usualShape, itemScreen, CONNECTIONS, INK_HEX };

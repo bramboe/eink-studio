@@ -8,7 +8,7 @@ The editor reads Home Assistant `weather` entities through `GET /api/states`, us
 
 ## Home Assistant calendar
 
-The user selects a Home Assistant `calendar` entity. E-Ink Studio requests events for the next three days through `GET /api/calendars/{entity_id}?start=…&end=…`. An ICS calendar already configured in Home Assistant is therefore available through HA; Home Assistant handles that calendar integration and recurring events.
+The user selects a Home Assistant `calendar` entity. E-Ink Studio requests events for the period chosen under Show (24 hours, three days or a week) through `GET /api/calendars/{entity_id}?start=…&end=…`. An ICS calendar already configured in Home Assistant is therefore available through HA; Home Assistant handles that calendar integration and recurring events.
 
 ## Home Assistant to-do list
 
@@ -20,7 +20,7 @@ Sensor items can refresh from a selected `sensor` entity. The entity state, frie
 
 ## Direct ICS feed
 
-The editor accepts an `https://`, `http://`, or `webcal://` feed. The `webcal://` scheme is converted to HTTPS. The feed is tested when connected. Users can fetch events manually or opt in to refresh a saved design every 15 minutes to 24 hours. The URL, including any secret query parameter, is stored locally in `ics-source.json` with mode `0600` and is not returned by a status endpoint. Redirects are rejected and responses are limited to 2 MB.
+Connect the feed once in Settings, under Sources; an agenda item then offers it under "Events from", with or without Home Assistant. The feed is an `https://`, `http://`, or `webcal://` address. The `webcal://` scheme is converted to HTTPS. The feed is tested when connected. An agenda item reads the period chosen under Show and can refresh every 15 minutes to 24 hours. The URL, including any secret query parameter, is stored locally in `ics-source.json` with mode `0600` and is not returned by a status endpoint. Redirects are rejected and responses are limited to 2 MB.
 
 The parser reads `VEVENT`, `DTSTART`, and `SUMMARY`, including folded lines, all-day values, `TZID`, and escaped summaries. Daily, weekly, monthly, and yearly `RRULE` recurrence is expanded, including `INTERVAL`, `COUNT`, `UNTIL`, `BYDAY` (including ordinal weekdays), `BYMONTH`, `BYMONTHDAY`, `BYSETPOS`, `WKST`, `EXDATE`, and `RDATE`. Cancelled individual events are skipped. Moved and cancelled exceptions with `RECURRENCE-ID` are handled. Unsupported options such as `BYWEEKNO` and `BYYEARDAY` are rejected explicitly to avoid silently displaying incorrect events; use a Home Assistant calendar for those feeds. Direct feed fetching is on demand, with optional periodic refresh for saved designs.
 

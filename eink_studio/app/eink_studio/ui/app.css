@@ -901,7 +901,7 @@ body[data-page=playlists] .content-head [data-upload],body[data-page=playlists] 
 /* Needs attention: primary action plus Later. */
 .att-acts{display:flex;align-items:center;gap:4px;flex:none}
 #h-attention+.hint{margin-left:10px}
-@media (max-width:600px){.att-row{flex-wrap:wrap}.att-acts{margin-left:44px}}
+@media (max-width:600px){.att-row{flex-wrap:wrap}.att-row>.grow{flex:1 1 calc(100% - 60px)}.att-acts{margin-left:44px}}
 /* Welcome checklist. */
 .welcome{padding:0;margin-bottom:18px;overflow:hidden}
 .wl-head{display:flex;align-items:flex-start;gap:12px;padding:18px 18px 8px}
@@ -1081,3 +1081,31 @@ body[data-page=playlists] .content-head [data-upload],body[data-page=playlists] 
 /* A library card of an item shown upright: the whole portrait picture, centred in the card. */
 .thumb.portrait{background:var(--fill)}
 .thumb.portrait img{object-fit:contain}
+
+/* Library card: why a live item is not being updated, in words. */
+.i-trouble{flex-basis:100%;margin:0;color:var(--bad);font-size:12.5px;line-height:1.35}
+/* Editor: an agenda without a connected calendar feed. */
+.feed-missing{grid-column:1/-1;display:flex;align-items:center;gap:12px;padding:12px;border-radius:var(--radius);background:var(--fill)}
+.feed-missing b,.feed-missing small{display:block}
+.feed-missing small{color:var(--mute);font-size:13px}
+.feed-missing .btn{flex:none}
+.feed-missing[hidden]{display:none}
+/* Nothing to drop on a touch screen. */
+.for-touch{display:none}
+.upload b .for-mouse,.upload b .for-touch{color:inherit;font-size:inherit}
+@media (pointer:coarse){.for-mouse{display:none}.for-touch{display:inline}}
+/* Phone: the + in the tab bar is the one way to add, and its sheet already offers your photos and the camera. */
+@media (max-width:880px){.page-add,#page-add .create{display:none}}
+/* Phone editor: the preview stays in sight, small, while you scroll through the fields. */
+@media (max-width:600px){
+  #editor:not(.draw-full) .sheet-body{display:flex;flex-direction:column;align-items:stretch;padding-top:0}
+  #editor:not(.draw-full) .sheet-body>*{flex:none}
+  #editor:not(.draw-full) .sheet-body>#draw-stage{padding-top:12px}
+  #editor:has(#draw-tools[hidden]) #draw-stage{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-start;position:sticky;top:0;z-index:5;background:var(--card);padding-bottom:10px;margin-bottom:-6px}
+  #editor:has(#draw-tools[hidden]) #draw-stage>.frame{width:min(100% - 56px,24dvh * 1.3333 + 24px);box-sizing:border-box;margin-inline:0}
+  #editor:has(#draw-tools[hidden]) #draw-stage>.frame:has(>.panel.portrait){width:calc(24dvh * .75 + 24px)}
+  #editor:has(#draw-tools[hidden]) .preview-tools{flex-direction:column;margin-top:0}
+  #editor:has(#draw-tools[hidden]) .preview-shape{flex-direction:column}
+  #editor:has(#draw-tools[hidden]) #draw-stage:has(#photo-adjust:not([hidden])){position:static}
+  #editor:has(#draw-tools[hidden]) #draw-stage>#photo-adjust{width:100%;box-sizing:border-box}
+}

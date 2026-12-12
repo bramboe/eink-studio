@@ -1,7 +1,7 @@
-import { state, plural, $, $$, esc, setField, typeInfo, enc, isPhoto, usualShape, panelOf, itemScreen, shapeOf } from "./state.js";
+import { ago, itemTrouble, state, plural, $, $$, esc, setField, typeInfo, enc, isPhoto, usualShape, panelOf, itemScreen, shapeOf } from "./state.js";
 import { api, json, toast, designById, photoFile } from "./api.js";
 import { openMenu, closeMenu, trackMenu } from "./menu.js";
-import { refresh, renderAll } from "./navigation.js";
+import { openSources, refresh, renderAll } from "./navigation.js";
 import { haMode, HA_ONLY } from "./library.js";
 import { setupDrawing, setDrawFull, exportDrawing } from "./drawing.js";
 import { openPlace } from "./add-content.js";
@@ -11,12 +11,15 @@ import { openPlace } from "./add-content.js";
    have it (the most useful sensor, your first calendar, your shopping list) and with a sample
    otherwise, so the panel preview always shows something you can react to. */
 const CHOICES = { weight: ["regular", "bold"], scale: ["S", "M", "L"], header_case: ["upper", "as typed"], size: ["S", "M", "L", "XL"], alignment: ["left", "center", "right"], show: ["today", "3 days", "week"], source: ["manual", "Home Assistant todo", "Home Assistant calendar"], highlight_today: ["true", "false"], alert: ["auto", "false", "true"], show_max: ["3", "4", "5", "6", "7", "8"] };
-const CHOICE_LABELS = { regular: "Regular", bold: "Bold", S: "Small", M: "Medium", L: "Large", XL: "Extra large", upper: "UPPERCASE", "as typed": "As typed", auto: "Automatic", false: "No", true: "Yes", "Home Assistant todo": "Home Assistant to-do list", "Home Assistant calendar": "Home Assistant calendar", manual: "Type it myself" };
+const CHOICE_LABELS = { today: "Next 24 hours", regular: "Regular", bold: "Bold", S: "Small", M: "Medium", L: "Large", XL: "Extra large", upper: "UPPERCASE", "as typed": "As typed", auto: "Automatic", false: "No", true: "Yes", "Home Assistant todo": "Home Assistant to-do list", "Home Assistant calendar": "Home Assistant calendar", manual: "Type it myself", "ICS feed": "Calendar feed (ICS)" };
+const HA_CALENDAR = "Home Assistant calendar", ICS_FEED = "ICS feed";
+/* Where an agenda gets its events. Standalone has no Home Assistant, but a calendar feed works everywhere. */
+const choicesFor = key => key === "source" && state.editorTemplate === "agenda" ? [...(haMode() ? [HA_CALENDAR] : []), ICS_FEED, "manual"] : CHOICES[key];
 const ENTITY_FIELDS = { entity_id: "sensor", calendar_entity_id: "calendar", todo_entity_id: "todo" };
 const ENTITY_LABELS = { sensor: "Sensor", calendar: "Calendar", todo: "To-do list" };
 const LIVE_FIELDS = { sensor: ["value", "unit"], agenda: ["events"], reminders: ["items"] };
 const prettyChoice = v => CHOICE_LABELS[v] || (v.charAt(0).toUpperCase() + v.slice(1)).replace(/-/g, " / ");
-const editor = { extra: {}, nameTouched: false, entityNames: {}, previewSeq: 0, shape: "landscape", crop: {}, mat: null };
+const editor = { extra: {}, nameTouched: false, entityNames: {}, previewSeq: 0, shape: "landscape", crop: {}, mat: null, dirty: false, feed: null, opened: 0 };
 
 async function loadEntities(domain) {
   state.ha = state.ha || {};
@@ -42,11 +45,15 @@ const entityLine = e => [e.area, e.value !== "" && e.value != null ? `${e.value}
 
 function entityFieldVisible(key) {
   if (!haMode()) return false;
-  if (state.editorTemplate !== "weekly_menu") return true;
   const source = $('#item-fields [name="source"]')?.value;
+  if (state.editorTemplate === "agenda") return source === HA_CALENDAR;
+  if (state.editorTemplate !== "weekly_menu") return true;
   return key === "todo_entity_id" ? source === "Home Assistant todo" : key === "calendar_entity_id" ? source === "Home Assistant calendar" : true;
 }
-function activeEntity() {
+const wantsFeed = () => state.editorTemplate === "agenda" && $('#item-fields [name="source"]')?.value === ICS_FEED;
+/* The source the item is filled from: a Home Assistant entity, or the calendar feed once it is connected. */
+function activeSource() {
+  if (wantsFeed()) return editor.feed ? { domain: "ics", id: ICS_FEED } : null;
   for (const [key, domain] of Object.entries(ENTITY_FIELDS)) {
     const input = $(`#item-fields [name="${key}"]`);
     if (input && input.value && entityFieldVisible(key)) return { key, domain, id: input.value };
@@ -55,17 +62,24 @@ function activeEntity() {
 }
 function syncEditorFields() {
   $$("#item-fields [data-entity-key]").forEach(fld => { fld.hidden = !entityFieldVisible(fld.dataset.entityKey); });
-  const entity = activeEntity(), liveKeys = entity ? LIVE_FIELDS[state.editorTemplate] || [] : [];
+  const entity = activeSource(), liveKeys = entity ? LIVE_FIELDS[state.editorTemplate] || [] : [];
   $$("#item-fields [name]").forEach(input => {
     if (input.type === "hidden") return;
     const live = liveKeys.includes(input.name); input.readOnly = live; input.closest(".fld")?.classList.toggle("live", live);
   });
   if (state.editorTemplate === "weekly_menu") { const manual = $('#item-fields [name="source"]')?.value === "manual" || !entity; const days = $('#item-fields [name="days"]'); if (days) { days.readOnly = !manual; days.closest(".fld").classList.toggle("live", !manual); } }
   const spec = state.templates.find(t => t.id === state.editorTemplate);
-  const canLive = !!spec?.live && haMode();
-  $("#live-options").hidden = !canLive;
-  $("#live-refresh").disabled = !entity; if (!entity) $("#live-refresh").checked = false;
-  $("#live-hint").textContent = entity ? `Updates from ${editor.entityNames[entity.id] || entity.id}. If Home Assistant is unreachable, the last image stays on the screen.` : `Choose a ${ENTITY_LABELS[ENTITY_FIELDS[Object.keys(ENTITY_FIELDS).find(k => $(`#item-fields [name="${k}"]`) && entityFieldVisible(k))] || "sensor"]?.toLowerCase() || "source"} above to keep this item up to date.`;
+  const typed = state.editorTemplate === "agenda" && $('#item-fields [name="source"]')?.value === "manual";
+  // Typed events are shown as they are; the period only says what to read from a calendar.
+  const show = $('#item-fields [name="show"]')?.closest(".fld"); if (show) show.hidden = typed;
+  // Right under the choice it belongs to.
+  const missing = $("#feed-missing"); missing.hidden = !wantsFeed() || editor.feed !== false;
+  $("#feed-until").textContent = state.edit ? "Until then this agenda keeps the events it has." : "Until then this agenda shows sample events.";
+  if (!missing.hidden) $('#item-fields [name="source"]').closest(".fld").after(missing);
+  $("#live-options").hidden = !spec?.live || typed || (wantsFeed() ? !editor.feed : !haMode());
+  $("#live-refresh").disabled = !entity; if (!entity && !(wantsFeed() && editor.feed === null)) $("#live-refresh").checked = false;
+  const feed = entity?.domain === "ics", trouble = itemTrouble(state.edit), last = state.edit?.source_refreshed_at;
+  $("#live-hint").textContent = entity ? `${trouble ? `${trouble.reason} ` : last && state.edit.source_refresh?.enabled ? `Last updated ${ago(last)}. ` : ""}Updates from ${feed ? "your calendar feed" : editor.entityNames[entity.id] || entity.id}. If ${feed ? "it" : "Home Assistant"} cannot be reached, the last image stays on the screen. After half an hour it says since when it was not updated.` : `Choose a ${ENTITY_LABELS[ENTITY_FIELDS[Object.keys(ENTITY_FIELDS).find(k => $(`#item-fields [name="${k}"]`) && entityFieldVisible(k))] || "sensor"]?.toLowerCase() || "source"} above to keep this item up to date.`;
 }
 
 function entityField(field, value) {
@@ -119,22 +133,31 @@ async function openEntityMenu(domain, fld, btn, input) {
 async function pickEntity(domain, entity, input, btn, userPicked) {
   setField(input, entity.entity_id); editor.entityNames[entity.entity_id] = entity.name; btn.textContent = entity.name;
   syncEditorFields();
-  await fillFromHA(userPicked);
+  await fillFromSource(userPicked);
 }
-async function fillFromHA(picked) {
-  const entity = activeEntity(); if (!entity) return previewTemplate();
-  const seq = ++editor.previewSeq;
-  $("#item-status").textContent = "Getting data from Home Assistant…";
+const refreshFrom = source => source.domain === "ics" ? { ics: true } : { [`${source.domain}_entity`]: source.id };
+async function fillFromSource(picked, keepLive = false) {
+  const entity = activeSource(); if (!entity) return previewTemplate();
+  const seq = ++editor.previewSeq, from = entity.domain === "ics" ? "Calendar feed" : "Home Assistant";
+  $("#item-status").textContent = entity.domain === "ics" ? "Reading your calendar feed…" : "Getting data from Home Assistant…";
   try {
-    const values = await api("home-assistant/fill", json("POST", { template_id: state.editorTemplate, values: collectFields(), refresh: { [`${entity.domain}_entity`]: entity.id }, picked }));
+    const values = await api("home-assistant/fill", json("POST", { template_id: state.editorTemplate, values: collectFields(), refresh: refreshFrom(entity), picked }));
     if (seq !== editor.previewSeq) return;
     Object.entries(values).forEach(([k, v]) => { const input = $(`#item-fields [name="${k}"]`); if (input && !ENTITY_FIELDS[k]) setField(input, v); else if (!input) editor.extra[k] = v; });
     if (!editor.nameTouched) setField($("#item-name"), autoName(values));
-    $("#live-refresh").checked = true;
+    if (!keepLive) $("#live-refresh").checked = true;
     if (state.editorTemplate === "sensor" && !state.edit) setField($("#live-interval"), "15");
     $("#item-status").textContent = "";
-  } catch (error) { $("#item-status").textContent = `Home Assistant: ${error.message}`; }
+  } catch (error) { if (seq === editor.previewSeq) $("#item-status").textContent = `${from}: ${error.message}`; }
   previewTemplate();
+}
+/* Is a calendar feed connected? Asked when the editor opens and again after Settings closes. */
+async function checkFeed() {
+  const opened = editor.opened;
+  let connected = null;
+  try { connected = !!(await api("sources/ics/status")).connected; } catch (_) { /* unknown */ }
+  if (opened !== editor.opened || !$("#editor").open) return false;
+  editor.feed = connected; return true;
 }
 function autoName(values = collectFields()) {
   const t = state.editorTemplate;
@@ -179,9 +202,10 @@ function colourField(field, value) {
 }
 
 function fieldsFor(templateId, values = {}) {
-  const spec = state.templates.find(t => t.id === templateId), wrap = $("#item-fields"); wrap.replaceChildren(); if (!spec) return;
+  const spec = state.templates.find(t => t.id === templateId), wrap = $("#item-fields"); wrap.after($("#feed-missing")); wrap.replaceChildren(); if (!spec) return;
   // Source pickers first: they decide what the rest of the form shows. Style comes last, in its own section.
-  const ordered = [...spec.fields].sort((a, b) => (ENTITY_FIELDS[b.key] ? 1 : 0) - (ENTITY_FIELDS[a.key] ? 1 : 0));
+  const rank = key => key === "source" ? 2 : ENTITY_FIELDS[key] ? 1 : 0;
+  const ordered = [...spec.fields].sort((a, b) => rank(b.key) - rank(a.key));
   const styleFields = ordered.filter(f => f.style), contentFields = ordered.filter(f => !f.style);
   const build = (field, into) => {
     if (ENTITY_FIELDS[field.key]) { if (haMode()) into.append(entityField(field, values[field.key] ?? "")); return; }
@@ -191,7 +215,7 @@ function fieldsFor(templateId, values = {}) {
     let input;
     if (field.multiline) { input = document.createElement("textarea"); input.rows = 3; label.classList.add("wide"); }
     else if (field.key === "typeface") { input = typefaceSelect(); }
-    else if (CHOICES[field.key]) { input = document.createElement("select"); CHOICES[field.key].forEach(v => { const o = document.createElement("option"); setField(o, v); o.textContent = prettyChoice(v); input.append(o); }); }
+    else if (CHOICES[field.key]) { input = document.createElement("select"); choicesFor(field.key).forEach(v => { const o = document.createElement("option"); setField(o, v); o.textContent = prettyChoice(v); input.append(o); }); }
     else { input = document.createElement("input"); input.type = "text"; }
     input.className = "in"; input.name = field.key;
     let value = values[field.key] ?? field.default ?? "";
@@ -233,7 +257,10 @@ async function openItemEditor(item = null, type = "photo") {
   if (config.alert_active) editor.extra.alert_active = config.alert_active;
   const sr = item?.source_refresh || {};
   const entityValues = { entity_id: sr.sensor_entity || config.entity_id, calendar_entity_id: sr.calendar_entity || config.calendar_entity_id, todo_entity_id: sr.todo_entity || config.todo_entity_id };
-  fieldsFor(spec.id, { ...config, ...Object.fromEntries(Object.entries(entityValues).filter(([, v]) => v)) });
+  // Agendas made before there was a choice have no source of their own: their live settings tell.
+  const source = spec.id !== "agenda" ? {} : { source: sr.ics ? ICS_FEED : entityValues.calendar_entity_id && config.source !== "manual" && config.source !== ICS_FEED ? HA_CALENDAR : config.source || (item || !haMode() ? "manual" : HA_CALENDAR) };
+  editor.feed = null; editor.opened++;
+  fieldsFor(spec.id, { ...config, ...source, ...Object.fromEntries(Object.entries(entityValues).filter(([, v]) => v)) });
   if (config.friendly_name && entityValues.entity_id) editor.entityNames[entityValues.entity_id] = editor.entityNames[entityValues.entity_id] || config.friendly_name;
   $$("#item-fields [data-entity-key]").forEach(fld => { const id = fld.querySelector("input").value; if (id) fld.querySelector("button").textContent = editor.entityNames[id] || id; });
   setField($("#item-name"), item?.name || autoName());
@@ -253,17 +280,25 @@ async function openItemEditor(item = null, type = "photo") {
   if (spec.id !== "drawing") setPreviewShape(item ? shapeOf(itemScreen(item)) : usualShape());
   if (item && photo) setOriginal(true);
   if (item) showSaved();
-  $("#item-status").textContent = ""; $("#editor").showModal();
-  if (item) return;
+  $("#item-status").textContent = ""; editor.dirty = false; $("#editor").showModal(); $("#editor .sheet-body").scrollTop = 0;
+  const feedKnown = spec.id === "agenda" ? checkFeed() : null;
+  if (item) { if (await feedKnown) syncEditorFields(); return; }
   if (photo) { $("#item-photo").click(); return; }
   if (spec.id === "drawing") return;
   previewTemplate();
+  // Without Home Assistant, a connected calendar feed is the best start for an agenda.
+  const useFeed = async () => {
+    if (!feedKnown || !await feedKnown || !editor.feed || editor.dirty) return;
+    setField($('#item-fields [name="source"]'), ICS_FEED); syncEditorFields(); await fillFromSource(true);
+  };
+  if (feedKnown && !haMode()) { await useFeed(); return; }
   // Never an empty canvas: pick the most useful Home Assistant source and fill the item from it.
   const keys = Object.keys(ENTITY_FIELDS).filter(k => $(`#item-fields [data-entity-key="${k}"]`) && entityFieldVisible(k));
   if (!keys.length) return;
   const key = keys[0], domain = ENTITY_FIELDS[key], seq = editor.previewSeq;
   try {
     const best = bestEntity(domain, await loadEntities(domain));
+    if (!best) { await useFeed(); return; }
     if (!best || seq !== editor.previewSeq || !$("#editor").open) return;
     const fld = $(`#item-fields [data-entity-key="${key}"]`);
     await pickEntity(domain, best, fld.querySelector("input"), fld.querySelector("button"), true);
@@ -466,7 +501,21 @@ async function previewTemplate() {
   }
 }
 const closeEditor = () => { editor.previewSeq++; setDrawFull(false); $("#item-preview").style.cssText = ""; $(".mat-window")?.setAttribute("hidden", ""); $("#item-preview").closest(".panel").classList.remove("framing"); $("#editor").close(); };
-$("#close-editor").addEventListener("click", closeEditor); $("#cancel-editor").addEventListener("click", closeEditor);
+/* Closing without saving asks first, but only when you changed something yourself. */
+const leaveEditor = () => { if (!editor.dirty || confirm("Close without saving your changes?")) closeEditor(); };
+$("#close-editor").addEventListener("click", leaveEditor); $("#cancel-editor").addEventListener("click", leaveEditor);
+$("#editor").addEventListener("cancel", e => { if (e.target !== e.currentTarget) return; e.preventDefault(); leaveEditor(); });
+// Photo settings (framing, passe-partout, light) are saved as you change them, so they do not count.
+["input", "change"].forEach(type => $("#item-form").addEventListener(type, e => { if (e.isTrusted && !e.target.closest("#photo-adjust, .menu")) editor.dirty = true; }));
+$("#item-fields").addEventListener("click", e => { if (e.isTrusted && e.target.closest(".swatch, .entity-menu .mi")) editor.dirty = true; });
+$("#draw-canvas").addEventListener("pointerdown", () => { editor.dirty = true; });
+$("#feed-connect").addEventListener("click", () => openSources());
+$("#settings-dialog").addEventListener("close", async () => {
+  if (!$("#editor").open || !wantsFeed()) return;
+  const before = editor.feed;
+  if (!await checkFeed()) return;
+  syncEditorFields(); if (editor.feed && !before) await fillFromSource(true);
+});
 $("#item-name").addEventListener("input", () => { editor.nameTouched = true; });
 // The picked photo, copied once into memory so preview and save always upload it (see photoFile).
 let pickedPhoto = null;
@@ -477,10 +526,11 @@ $("#item-fields").addEventListener("input", e => {
   clearTimeout(state.previewTimer); state.previewTimer = setTimeout(previewTemplate, 300);
 });
 $("#item-fields").addEventListener("change", e => {
+  if (e.target.name === "show") { if (activeSource()) { clearTimeout(state.previewTimer); fillFromSource(false, true); } return; }
   if (e.target.name !== "source") return;
-  syncEditorFields();
-  const entity = activeEntity();
-  if (entity) { fillFromHA(false); return; }
+  clearTimeout(state.previewTimer); syncEditorFields();
+  if (activeSource()) { fillFromSource(false); return; }
+  if (wantsFeed() || e.target.value === "manual") { previewTemplate(); return; }
   const key = e.target.value === "Home Assistant todo" ? "todo_entity_id" : e.target.value === "Home Assistant calendar" ? "calendar_entity_id" : null;
   if (key) $(`#item-fields [data-entity-key="${key}"]`)?.click(); else previewTemplate();
 });
@@ -499,9 +549,10 @@ let adjustTimer = null;
     .then(() => { setOriginal(false); showSaved(); }).catch(error => toast(error.message)), 200);
 }));
 function liveRefreshConfig() {
-  const entity = activeEntity();
-  if (!$("#live-refresh").checked || !entity) return { enabled: false };
-  return { enabled: true, interval_minutes: Number($("#live-interval").value), [`${entity.domain}_entity`]: entity.id };
+  // The feed's status is not known (yet): keep the item's own setting.
+  const source = activeSource() || (wantsFeed() && state.edit?.source_refresh?.ics && editor.feed === null ? { domain: "ics" } : null);
+  if (!$("#live-refresh").checked || !source) return { enabled: false };
+  return { enabled: true, interval_minutes: Number($("#live-interval").value), ...refreshFrom(source) };
 }
 $("#item-form").addEventListener("submit", async e => {
   e.preventDefault(); const name = $("#item-name").value.trim() || autoName(); $("#item-status").textContent = "Saving…";

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from contextvars import ContextVar
 from functools import lru_cache
 from pathlib import Path
@@ -132,6 +133,7 @@ TEMPLATE_SPECS = (
         "type": "agenda",
         "live": True,
         "fields": [
+            _f("source", "Events from", "manual"),
             _f("calendar", "Calendar title", "Agenda"),
             _f("calendar_entity_id", "Calendar entity ID", ""),
             _f("show", "Show", "today"),
@@ -560,8 +562,11 @@ def create_template(
     *,
     resolution: int = 1,
     portrait: bool = False,
+    stale_since: str | None = None,
 ) -> Image.Image:
-    """Return a 400×300 RGB canvas (times `resolution`) for the content type, in the item's own typeface and colours."""
+    """Return a 400×300 RGB canvas (times `resolution`) for the content type, in the item's own typeface and colours.
+
+    `stale_since` (ISO time of the last update) makes room for a strip that says the content is old."""
     values = values or {}
     scale = {"S": 0.86, "M": 1.0, "L": 1.16}.get(str(values.get("scale", "M")).upper(), 1.0)
     token = _STYLE.set(
@@ -572,13 +577,43 @@ def create_template(
         }
     )
     res = _RES.set(max(1, int(resolution)))
-    dims = _DIMS.set((HEIGHT, WIDTH) if portrait else (WIDTH, HEIGHT))
+    width, height = (HEIGHT, WIDTH) if portrait else (WIDTH, HEIGHT)
+    dims = _DIMS.set((width, height - _STALE_HEIGHT if stale_since else height))
     try:
-        return _create(template_id, values, source)
+        if not stale_since:
+            return _create(template_id, values, source)
+        content = _create(template_id, {**values, "stale": True}, source)
+        _DIMS.set((width, height))
+        return _with_stale_strip(content, stale_since)
     finally:
         _DIMS.reset(dims)
         _RES.reset(res)
         _STYLE.reset(token)
+
+
+_STALE_HEIGHT = 22  # px of the 400×300 layout
+
+
+def _with_stale_strip(content: Image.Image, since: str) -> Image.Image:
+    """The content with a black strip below it: "Not updated since 12 Dec, 14:32"."""
+    width, height = _dims()
+    canvas = _new(_BLACK)
+    canvas.paste(content, (0, 0))
+    draw = _draw(canvas)
+    # White line: keeps the strip apart from black content.
+    draw.rectangle((0, height - _STALE_HEIGHT, width, height - _STALE_HEIGHT), fill=_WHITE)
+    moment = datetime.fromisoformat(since).astimezone()
+    _fit(
+        draw,
+        f"Not updated since {moment.day} {moment.strftime('%b, %H:%M')}",
+        (8, height - _STALE_HEIGHT + 1, width - 8, height),
+        size=14,
+        min_size=11,
+        fill=_WHITE,
+        align="center",
+        valign="middle",
+    )
+    return canvas
 
 
 def _ink(values: dict, key: str, background: tuple[int, int, int]) -> tuple[int, int, int]:
@@ -652,8 +687,12 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
     if template_id in {"agenda", "weather_calendar"}:
         draw.rectangle((0, 0, W, 56), fill=header)
         if template_id == "weather_calendar":
-            title = f"{_safe(values.get('location', 'Home'), 80)} · {_safe(values.get('temperature', '18 °C'), 12)}"
-            _header(draw, title, size=21, fill=header_ink)
+            parts = (
+                _safe(values.get("location", "Home"), 80),
+                _safe(values.get("temperature", "18 °C"), 12),
+                _condition(values.get("condition", "Cloudy")),
+            )
+            _header(draw, " · ".join(part for part in parts if part), size=21, fill=header_ink)
         else:
             _header(
                 draw,
@@ -663,17 +702,27 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
         divider = values.get("divider_colour", "none")
         divider_fill = None if divider in (None, "", "none") else _colour(divider, ink)
         events = [line for line in str(values.get("events", "")).splitlines() if line.strip()]
-        y = 66
+        # The source may already have left events out; its last line then says how many.
+        left_out = re.fullmatch(r"\+(\d+) more", events[-1].strip()) if events else None
+        if left_out:
+            events.pop()
+        hidden = int(left_out[1]) if left_out else 0
         row = dict(size=18, single_min=18, wrap_size=15, min_size=13, max_lines=2, fill=ink)
-        for index, event in enumerate(events[: 8 if H <= 300 else 12]):
-            height = _fit(draw, event, (18, y, W - 18, H), measure=True, **row) - y
-            if y + height > H - 6:
-                _text(draw, (18, H - 22), f"+{len(events) - index} more", size=14, fill=ink)
-                break
-            _fit(draw, event, (18, y, W - 18, y + height), **row)
-            y += height + 6
-            if divider_fill and index < len(events) - 1:
-                draw.line((18, y - 3, W - 18, y - 3), fill=divider_fill, width=1)
+        boxes, y = [], 66
+        for event in events:
+            bottom = _fit(draw, event, (18, y, W - 18, H), measure=True, **row)
+            boxes.append((y, bottom))
+            y = bottom + 6
+        if hidden or (boxes and boxes[-1][1] > H - 6):
+            # Not everything fits: keep the last line free to say how many are missing.
+            fitting = [box for box in boxes if box[1] <= H - 26]
+            hidden += len(boxes) - len(fitting)
+            boxes = fitting
+            _text(draw, (18, H - 22), f"+{hidden} more", size=14, fill=ink)
+        for index, (event, (top, bottom)) in enumerate(zip(events, boxes)):
+            if divider_fill and index:
+                draw.line((18, top - 3, W - 18, top - 3), fill=divider_fill, width=1)
+            _fit(draw, event, (18, top, W - 18, bottom), **row)
         return canvas
 
     if template_id == "weekly_menu":
@@ -829,7 +878,8 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
             fill=value_ink,
         )
         _fit(draw, values.get("subline", ""), (22, 230 + dy, W - 20, 260 + dy), size=18, min_size=12, fill=fg)
-        _text(draw, (22, 270 + dy), f"Updated {datetime.now().strftime('%H:%M')}", size=14, fill=fg)
+        if not values.get("stale"):  # the strip below gives the time
+            _text(draw, (22, 270 + dy), f"Updated {datetime.now().strftime('%H:%M')}", size=14, fill=fg)
         return canvas
 
     if template_id == "notification":
@@ -859,6 +909,26 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
         return canvas
 
     raise ValueError(f"Template not implemented yet: {template_id}")
+
+
+# Home Assistant's weather states that do not read as words.
+_CONDITIONS = {
+    "clear-night": "Clear",
+    "exceptional": "Severe weather",
+    "lightning": "Thunderstorm",
+    "lightning-rainy": "Thunderstorm",
+    "partlycloudy": "Partly cloudy",
+    "pouring": "Heavy rain",
+    "snowy-rainy": "Sleet",
+    "windy-variant": "Windy",
+    "unavailable": "",
+    "unknown": "",
+}
+
+
+def _condition(value: Any) -> str:
+    text = _safe(value, 40).strip()
+    return _CONDITIONS.get(text.lower(), text[:1].upper() + text[1:])
 
 
 def _positive_number(value: Any, label: str) -> float:

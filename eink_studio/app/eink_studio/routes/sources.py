@@ -28,6 +28,7 @@ from eink_studio.immich import (
     request as immich_request,
     save_config as save_immich_config,
 )
+from eink_studio.refresh import retry_feed_items
 from eink_studio.render import render_rgb
 from eink_studio.schedule import (
     _write as _write_schedule,
@@ -57,6 +58,7 @@ def build_router(settings: Settings):
         except IcsError as err:
             raise HTTPException(502, str(err)) from err
         await asyncio.to_thread(save_ics_url, settings.data_dir, url)
+        retry_feed_items(settings)
         return {"connected": True, "upcoming_events": len(events)}
 
     @router.get("/api/sources/ics/status")
