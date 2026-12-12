@@ -2,6 +2,7 @@ import { $, state, enc, esc, icon, HOUSINGS, panelOf, isPortrait, ORIENTATIONS, 
 import { api, json, toast, designById, playlistById, intervalLabel } from "./api.js";
 import { renderAll, refresh, setPage } from "./navigation.js";
 import { renderRules } from "./rules.js";
+import { writeRoute } from "./routes.js";
 import { screenView, showIdentify } from "./screens.js";
 import { showMenu } from "./menu.js";
 import { screenStatus, picker, command } from "./on-screen.js";
@@ -24,15 +25,15 @@ const minutesLabel = n => n >= 60 ? (n === 60 ? "Every hour" : `Every ${n / 60} 
 const modelOf = d => d.ble_address ? "PicPak 4.2″ (C6 test board)" : "Simulated " + panelOf(d).name;
 const statusChip = s => /Rule|Temporary/.test(s) ? "chip bad" : /Out of reach|Battery|Waiting|Removing/.test(s) ? "chip warn" : /^▶|Linked/.test(s) ? "chip ok" : "chip";
 
-export function openScreenPage(d, tab = "overview") {
+export function openScreenPage(d, tab = "overview", options) {
   state.screenId = d.id; state.screenTab = tab; state.sel = new Set([d.id]); state.preview = null;
-  setPage("screen");
+  setPage("screen", options);
 }
 
 export function renderScreenPage() {
   const box = $("#screen-detail"); if (!box || state.page !== "screen") return;
   const d = current();
-  if (!d) { setPage("home"); return; }
+  if (!d) { setPage("home", { replace: true }); return; }
   if (!tabsFor(d).some(([id]) => id === state.screenTab)) state.screenTab = "overview";
   const keep = box.dataset.for === d.id + "/" + state.screenTab && box.querySelector("form[data-dirty='true']");
   if (keep) { renderHead(d); return; }
@@ -69,7 +70,7 @@ function renderHead(d) {
     b.onclick = () => {
       const dirty = $("#screen-detail form[data-dirty='true']");
       if (dirty && !confirm("Discard unsaved changes?")) return;
-      state.screenTab = id; renderScreenPage();
+      state.screenTab = id; renderScreenPage(); writeRoute(true);
     };
     tabs.append(b);
   }
@@ -160,7 +161,7 @@ function overview(d, body) {
   ck.innerHTML = `<h2>Check-in</h2><div class="sdp-big">${esc(minutesLabel(m))}</div>
     <div class="sdp-bar" role="img" aria-label="Battery life compared with the default"><i style="width:${Math.round(Math.min(1, ratio / 3) * 100)}%"></i></div>
     <p class="hint">${esc(impact.line)}</p>`;
-  const edit = el("button", "link-btn", "Change in Display"); edit.type = "button"; edit.onclick = () => { state.screenTab = "display"; renderScreenPage(); };
+  const edit = el("button", "link-btn", "Change in Display"); edit.type = "button"; edit.onclick = () => { state.screenTab = "display"; renderScreenPage(); writeRoute(true); };
   ck.append(edit); aside.append(ck);
 }
 

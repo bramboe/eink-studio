@@ -5,7 +5,7 @@ import { renderScreens } from "./screens.js";
 import {renderPanel} from "./on-screen.js";
 import {loadEntities} from "./editor.js";
 import {json} from "./api.js";
-import { haMode } from "./library.js";
+import { haMode, phoneAddress } from "./library.js";
 import { actionLabels,gestureLabels,options,actionPairs,batteryImpact } from "./screen-settings.js";
 
 /* Settings: everything that applies to the whole app, in cards. Each card says what it is for;
@@ -115,8 +115,19 @@ $("#settings-toggle").onclick = () => {
   $("#integration-status").textContent = haMode() ? "E-Ink Studio integration " + (integration.bundled_version || "unknown") : "Running without Home Assistant. Sensors, calendars and lists from Home Assistant are not available.";
   $("#restart-banner").hidden = !(haMode() && needsRestart);
   $("#reload-entities").disabled = !haMode();
+  addressRow();
   defaultsForm().catch(e => toast(e.message)); sources().catch(e => toast(e.message));
 };
+/* The address in the codes on empty screens, with a way to use the one this page is opened at. */
+function addressRow() {
+  const now = state.info.app_address, here = phoneAddress();
+  $("#app-address").hidden = !now; $("#app-address-now").textContent = now || "";
+  const use = $("#app-address-use"); use.hidden = !now || !here || here === now; use.textContent = `Use ${here} instead`;
+  use.onclick = async () => {
+    try { state.info.app_address = (await api("settings/app-address", json("PUT", { url: here }))).url; await refresh("devices"); addressRow(); toast("Empty screens now use this address."); }
+    catch (e) { toast(e.message); }
+  };
+}
 $$(".set-nav a").forEach(a => a.onclick = e => { e.preventDefault(); $(a.getAttribute("href")).scrollIntoView({ behavior: "smooth", block: "start" }); });
 $("#reload-entities").onclick = async () => { try { state.ha = {}; await Promise.all(["sensor", "todo", "calendar", "script"].map(loadEntities)); toast("Lists refreshed."); } catch (e) { toast(e.message); } };
 $$(".close-settings").forEach(el => el.onclick = () => $("#settings-dialog").close());

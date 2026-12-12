@@ -222,6 +222,10 @@ $("#screen-form").addEventListener("submit", async e => {
       toast("Screen added. Sending the first image…");
       try { await api("devices/" + enc(device.id) + "/send-frame", { method: "POST" }); toast("The frame shows its first image."); }
       catch (error) { toast("Screen added. Send the image again from Screen settings. " + error.message); }
+    } else if (linked && state.devices.find(d => d.id === device.id)?.start_image) {
+      toast("Screen added. Sending it a code to scan…");
+      try { await api("devices/" + enc(device.id) + "/send-frame", { method: "POST" }); toast("Scan the code on the frame to choose what it shows."); }
+      catch (error) { toast("Screen added. Choose its content here. " + error.message); }
     } else toast("Screen added.");
   } catch (error) { $("#screen-status").textContent = error.message; }
   finally { $("#screen-next").disabled = false; }
