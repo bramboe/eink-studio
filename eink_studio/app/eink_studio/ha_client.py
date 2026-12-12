@@ -108,6 +108,43 @@ def _calendar_text(events: list[dict], limit: int = 4) -> str:
     return "\n".join(lines) or "No events"
 
 
+def _event_time(value) -> datetime | None:
+    """A Home Assistant event's start or end in local time; a date without a time is that day's midnight."""
+    if isinstance(value, dict):
+        value = value.get("dateTime") or value.get("date")
+    try:
+        moment = datetime.fromisoformat(str(value or "").replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return moment.astimezone()
+
+
+def _menu_week(current: datetime) -> tuple[datetime, datetime]:
+    """Monday 00:00 of the current local week, and the Monday after it."""
+    today = current.astimezone().date()
+    monday = today - timedelta(days=today.weekday())
+    return tuple(
+        datetime(day.year, day.month, day.day).astimezone() for day in (monday, monday + timedelta(days=7))
+    )
+
+
+def _calendar_menu(events: list[dict], monday: date) -> str:
+    """Seven lines, Monday to Sunday: each meal on the day it is planned, "—" for a day without one."""
+    days: list[list[str]] = [[] for _ in range(7)]
+    for event in events:
+        start = _event_time(event.get("start"))
+        if start is None:
+            continue
+        end = _event_time(event.get("end")) or start
+        first = (start.date() - monday).days
+        # The end is exclusive: an all-day event on Monday ends on Tuesday 00:00.
+        last = max(first, ((end - timedelta(microseconds=1)).date() - monday).days)
+        summary = " ".join(str(event.get("summary") or "Event").split())[:120]
+        for index in range(max(first, 0), min(last, 6) + 1):
+            days[index].append(summary)
+    return "\n".join(", ".join(meals) or "—" for meals in days)
+
+
 _ALERT_CLASSES = {
     "problem",
     "smoke",
@@ -332,9 +369,7 @@ async def _live_values(
         values["location"] = attrs.get("friendly_name", weather_entity)
         unit = attrs.get("temperature_unit") or attrs.get("unit_of_measurement") or "°C"
         values["temperature"] = (
-            f"{attrs['temperature']} {unit}"
-            if attrs.get("temperature") is not None
-            else state.get("state", "")
+            f"{attrs['temperature']} {unit}" if attrs.get("temperature") is not None else ""
         )
         values["condition"] = state.get("state", "Unknown")
 
@@ -343,6 +378,8 @@ async def _live_values(
         days = {"today": 1, "3 days": 3, "week": 7}.get(str(values.get("show", "")), 3)
         start = current.astimezone(timezone.utc)
         end = start + timedelta(days=days)
+        if template_id == "weekly_menu":
+            start, end = _menu_week(current)
         events = await _ha_api_get(
             settings,
             f"calendars/{quote(calendar_entity, safe='.')}",
@@ -351,7 +388,7 @@ async def _live_values(
         values["events"] = _calendar_text(events, limit=6)
         values["calendar_entity_id"] = calendar_entity
         if template_id == "weekly_menu":
-            values["days"] = _calendar_text(events, limit=7)
+            values["days"] = _calendar_menu(events, start.date())
         if picked and template_id == "agenda":
             state = await _ha_api_get(settings, f"states/{quote(calendar_entity, safe='.')}")
             values["calendar"] = (state.get("attributes") or {}).get("friendly_name", calendar_entity)

@@ -3,8 +3,8 @@ from __future__ import annotations
 import io
 import json
 import logging
-from datetime import datetime, timezone
-
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from .config import Settings
 from .render import render_flat, render_rgb
@@ -21,8 +21,90 @@ from eink_studio.storage import _atomic_bytes, _read_json
 _LOGGER = logging.getLogger(__name__)
 
 
+# After a failure: try again after a minute, then 2, 4, 8 … minutes, at most the item's own interval.
+RETRY = timedelta(minutes=1)
+# "Too many requests": leave the source alone for a while.
+RATE_LIMIT_PAUSE = timedelta(minutes=30)
+# Failing this long: say so on the image. Short hiccups, such as a Home Assistant restart, cost no refresh.
+STALE_AFTER = timedelta(minutes=30)
+
+_FAILURE_KEYS = ("source_refresh_failures", "source_refresh_failing_since", "source_refresh_retry_at")
+
+
+def clear_failure(metadata: dict) -> None:
+    """Forget that the item's source was failing."""
+    for key in (*_FAILURE_KEYS, "stale_since"):
+        metadata.pop(key, None)
+    metadata["source_refresh_error"] = None
+
+
+def _moment(value) -> datetime | None:
+    try:
+        return datetime.fromisoformat(value).astimezone()
+    except (ValueError, TypeError):
+        return None
+
+
+def _is_due(metadata: dict, interval: timedelta, current: datetime) -> bool:
+    attempt = _moment(metadata.get("source_refresh_attempt_at"))
+    if attempt is None:
+        return True
+    retry = _moment(metadata.get("source_refresh_retry_at"))
+    return current >= (retry or attempt + interval)
+
+
+def _note_failure(metadata: dict, err: Exception, interval: timedelta, current: datetime) -> None:
+    failures = int(metadata.get("source_refresh_failures") or 0) + 1
+    codes = {getattr(err, "status_code", None), getattr(err.__cause__, "code", None)}
+    # The exponent is capped: the interval, at most a day, is reached long before.
+    pause = RATE_LIMIT_PAUSE if 429 in codes else min(RETRY * 2 ** min(failures - 1, 12), interval)
+    metadata["source_refresh_attempt_at"] = current.isoformat()
+    metadata["source_refresh_error"] = str(err)[:200]
+    metadata["source_refresh_failures"] = failures
+    metadata["source_refresh_retry_at"] = (current + pause).isoformat()
+    metadata.setdefault("source_refresh_failing_since", current.isoformat())
+
+
+def _write_metadata(folder: Path, metadata: dict) -> None:
+    _atomic_bytes(folder / "design.json", json.dumps(metadata, ensure_ascii=False, indent=2).encode())
+
+
+def _render_item(
+    settings: Settings, folder: Path, metadata: dict, values: dict, current: datetime, stale_since: str | None
+) -> None:
+    """Draw the item again, save it and put it on the screens that show it."""
+    image = create_template(metadata["template"], values, stale_since=stale_since)
+    photo = metadata.get("type") == "photo"
+    result = (render_rgb if photo else render_flat)(image.tobytes())
+    metadata["template_values"] = values
+    metadata["config"] = values
+    metadata["updated_at"] = current.astimezone(timezone.utc).isoformat()
+    if stale_since:
+        metadata["stale_since"] = stale_since
+    _atomic_bytes(folder / "frame.bin", result.frame)
+    _atomic_bytes(folder / "preview.png", result.preview_png())
+    if not photo:
+        clean = io.BytesIO()
+        image.save(clean, format="PNG", optimize=True)
+        _atomic_bytes(folder / "source.png", clean.getvalue())
+    _write_metadata(folder, metadata)
+    for device in get_devices(settings):
+        state = get_device_state(settings, device["id"])
+        current_item = state.get("current_item") or state.get("current_design") or {}
+        if current_item.get("id") == metadata.get("id"):
+            assignment = device.get("assignment") or {"type": "item", "item_id": metadata["id"]}
+            display_item(
+                settings,
+                device["id"],
+                metadata,
+                assignment=assignment,
+                slice_info=assignment.get("slice"),
+            )
+
+
 async def _refresh_dynamic_designs(settings: Settings, now: datetime | None = None) -> None:
-    """Refresh live items from HA or ICS, keeping their last good frame on errors."""
+    """Refresh live items from HA or ICS. Screens are only touched when the content changed, a new day began
+    (dates and the highlighted day) or the source has been failing for STALE_AFTER."""
     root = settings.data_dir / "designs"
     if not root.is_dir():
         return
@@ -30,19 +112,14 @@ async def _refresh_dynamic_designs(settings: Settings, now: datetime | None = No
     for folder in root.iterdir():
         if not folder.is_dir():
             continue
-        metadata_path = folder / "design.json"
-        metadata = _read_json(metadata_path, None)
+        metadata = _read_json(folder / "design.json", None)
         if not isinstance(metadata, dict):
             continue
         refresh = metadata.get("source_refresh")
         if not isinstance(refresh, dict) or not refresh.get("enabled"):
             continue
-        attempt = metadata.get("source_refresh_attempt_at")
-        try:
-            elapsed = (current - datetime.fromisoformat(attempt)).total_seconds() if attempt else float("inf")
-        except (ValueError, TypeError):
-            elapsed = float("inf")
-        if elapsed < int(refresh.get("interval_minutes", 60)) * 60:
+        interval = timedelta(minutes=int(refresh.get("interval_minutes", 60)))
+        if not _is_due(metadata, interval, current):
             continue
 
         template_id = metadata.get("template")
@@ -50,41 +127,29 @@ async def _refresh_dynamic_designs(settings: Settings, now: datetime | None = No
             item["id"] == template_id and item.get("live") for item in TEMPLATE_SPECS
         ):
             continue
-        values = dict(metadata.get("config") or metadata.get("template_values") or {})
+        shown = dict(metadata.get("config") or metadata.get("template_values") or {})
+        drawn_at = _moment(metadata.get("updated_at"))
         try:
-            values = await ha_client._live_values(settings, template_id, values, refresh, current)
-            image = create_template(template_id, values)
-            result = (
-                render_rgb(image.tobytes())
-                if metadata.get("type") == "photo"
-                else render_flat(image.tobytes())
-            )
-            metadata["template_values"] = values
-            metadata["config"] = values
-            metadata["updated_at"] = current.astimezone(timezone.utc).isoformat()
-            metadata["source_refresh_attempt_at"] = current.isoformat()
-            metadata["source_refresh_error"] = None
-            _atomic_bytes(folder / "frame.bin", result.frame)
-            _atomic_bytes(folder / "preview.png", result.preview_png())
-            if metadata.get("type") != "photo":
-                clean = io.BytesIO()
-                image.save(clean, format="PNG", optimize=True)
-                _atomic_bytes(folder / "source.png", clean.getvalue())
-            _atomic_bytes(metadata_path, json.dumps(metadata, ensure_ascii=False, indent=2).encode())
-            for device in get_devices(settings):
-                state = get_device_state(settings, device["id"])
-                current_item = state.get("current_item") or state.get("current_design") or {}
-                if current_item.get("id") == metadata.get("id"):
-                    assignment = device.get("assignment") or {"type": "item", "item_id": metadata["id"]}
-                    display_item(
-                        settings,
-                        device["id"],
-                        metadata,
-                        assignment=assignment,
-                        slice_info=assignment.get("slice"),
-                    )
+            values = await ha_client._live_values(settings, template_id, dict(shown), refresh, current)
+            new_day = drawn_at is None or drawn_at.date() != current.astimezone().date()
+            changed = values != shown or new_day or bool(metadata.get("stale_since"))
+            updated = dict(metadata)
+            clear_failure(updated)
+            updated["source_refresh_attempt_at"] = current.isoformat()
+            updated["source_refreshed_at"] = current.isoformat()
+            if changed:
+                _render_item(settings, folder, updated, values, current, None)
+            else:
+                _write_metadata(folder, updated)
         except Exception as err:  # noqa: BLE001 - preserve current design if one data source fails
-            metadata["source_refresh_attempt_at"] = current.isoformat()
-            metadata["source_refresh_error"] = str(err)[:200]
-            _atomic_bytes(metadata_path, json.dumps(metadata, ensure_ascii=False, indent=2).encode())
             _LOGGER.warning("Source refresh failed for design %s: %s", metadata.get("id"), err)
+            _note_failure(metadata, err, interval, current)
+            _write_metadata(folder, metadata)
+            failing_since = _moment(metadata["source_refresh_failing_since"]) or current
+            since = metadata.get("source_refreshed_at") or metadata.get("updated_at")
+            if metadata.get("stale_since") or not since or current - failing_since < STALE_AFTER:
+                continue
+            try:
+                _render_item(settings, folder, metadata, shown, current, since)
+            except Exception:  # noqa: BLE001 - the last good image stays
+                _LOGGER.exception("Could not mark design %s as not updated", metadata.get("id"))

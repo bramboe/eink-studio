@@ -345,6 +345,7 @@ def design_image(folder: Path, design: dict, panel: dict, portrait: bool = False
                 source,
                 resolution=scale,
                 portrait=portrait,
+                stale_since=design.get("stale_since"),
             )
             return (image if image.size == size else fit_image(image, size=size)), photo
         except ValueError:

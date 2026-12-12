@@ -560,8 +560,11 @@ def create_template(
     *,
     resolution: int = 1,
     portrait: bool = False,
+    stale_since: str | None = None,
 ) -> Image.Image:
-    """Return a 400×300 RGB canvas (times `resolution`) for the content type, in the item's own typeface and colours."""
+    """Return a 400×300 RGB canvas (times `resolution`) for the content type, in the item's own typeface and colours.
+
+    `stale_since` (ISO time of the last update) makes room for a strip that says the content is old."""
     values = values or {}
     scale = {"S": 0.86, "M": 1.0, "L": 1.16}.get(str(values.get("scale", "M")).upper(), 1.0)
     token = _STYLE.set(
@@ -572,13 +575,43 @@ def create_template(
         }
     )
     res = _RES.set(max(1, int(resolution)))
-    dims = _DIMS.set((HEIGHT, WIDTH) if portrait else (WIDTH, HEIGHT))
+    width, height = (HEIGHT, WIDTH) if portrait else (WIDTH, HEIGHT)
+    dims = _DIMS.set((width, height - _STALE_HEIGHT if stale_since else height))
     try:
-        return _create(template_id, values, source)
+        if not stale_since:
+            return _create(template_id, values, source)
+        content = _create(template_id, {**values, "stale": True}, source)
+        _DIMS.set((width, height))
+        return _with_stale_strip(content, stale_since)
     finally:
         _DIMS.reset(dims)
         _RES.reset(res)
         _STYLE.reset(token)
+
+
+_STALE_HEIGHT = 22  # px of the 400×300 layout
+
+
+def _with_stale_strip(content: Image.Image, since: str) -> Image.Image:
+    """The content with a black strip below it: "Not updated since 12 Dec, 14:32"."""
+    width, height = _dims()
+    canvas = _new(_BLACK)
+    canvas.paste(content, (0, 0))
+    draw = _draw(canvas)
+    # White line: keeps the strip apart from black content.
+    draw.rectangle((0, height - _STALE_HEIGHT, width, height - _STALE_HEIGHT), fill=_WHITE)
+    moment = datetime.fromisoformat(since).astimezone()
+    _fit(
+        draw,
+        f"Not updated since {moment.day} {moment.strftime('%b, %H:%M')}",
+        (8, height - _STALE_HEIGHT + 1, width - 8, height),
+        size=14,
+        min_size=11,
+        fill=_WHITE,
+        align="center",
+        valign="middle",
+    )
+    return canvas
 
 
 def _ink(values: dict, key: str, background: tuple[int, int, int]) -> tuple[int, int, int]:
@@ -652,8 +685,12 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
     if template_id in {"agenda", "weather_calendar"}:
         draw.rectangle((0, 0, W, 56), fill=header)
         if template_id == "weather_calendar":
-            title = f"{_safe(values.get('location', 'Home'), 80)} · {_safe(values.get('temperature', '18 °C'), 12)}"
-            _header(draw, title, size=21, fill=header_ink)
+            parts = (
+                _safe(values.get("location", "Home"), 80),
+                _safe(values.get("temperature", "18 °C"), 12),
+                _condition(values.get("condition", "Cloudy")),
+            )
+            _header(draw, " · ".join(part for part in parts if part), size=21, fill=header_ink)
         else:
             _header(
                 draw,
@@ -829,7 +866,8 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
             fill=value_ink,
         )
         _fit(draw, values.get("subline", ""), (22, 230 + dy, W - 20, 260 + dy), size=18, min_size=12, fill=fg)
-        _text(draw, (22, 270 + dy), f"Updated {datetime.now().strftime('%H:%M')}", size=14, fill=fg)
+        if not values.get("stale"):  # the strip below gives the time
+            _text(draw, (22, 270 + dy), f"Updated {datetime.now().strftime('%H:%M')}", size=14, fill=fg)
         return canvas
 
     if template_id == "notification":
@@ -859,6 +897,26 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
         return canvas
 
     raise ValueError(f"Template not implemented yet: {template_id}")
+
+
+# Home Assistant's weather states that do not read as words.
+_CONDITIONS = {
+    "clear-night": "Clear",
+    "exceptional": "Severe weather",
+    "lightning": "Thunderstorm",
+    "lightning-rainy": "Thunderstorm",
+    "partlycloudy": "Partly cloudy",
+    "pouring": "Heavy rain",
+    "snowy-rainy": "Sleet",
+    "windy-variant": "Windy",
+    "unavailable": "",
+    "unknown": "",
+}
+
+
+def _condition(value: Any) -> str:
+    text = _safe(value, 40).strip()
+    return _CONDITIONS.get(text.lower(), text[:1].upper() + text[1:])
 
 
 def _positive_number(value: Any, label: str) -> float:

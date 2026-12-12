@@ -65,7 +65,7 @@ function syncEditorFields() {
   const canLive = !!spec?.live && haMode();
   $("#live-options").hidden = !canLive;
   $("#live-refresh").disabled = !entity; if (!entity) $("#live-refresh").checked = false;
-  $("#live-hint").textContent = entity ? `Updates from ${editor.entityNames[entity.id] || entity.id}. If Home Assistant is unreachable, the last image stays on the screen.` : `Choose a ${ENTITY_LABELS[ENTITY_FIELDS[Object.keys(ENTITY_FIELDS).find(k => $(`#item-fields [name="${k}"]`) && entityFieldVisible(k))] || "sensor"]?.toLowerCase() || "source"} above to keep this item up to date.`;
+  $("#live-hint").textContent = entity ? `Updates from ${editor.entityNames[entity.id] || entity.id}. If Home Assistant is unreachable, the last image stays on the screen. After half an hour it says since when it was not updated.` : `Choose a ${ENTITY_LABELS[ENTITY_FIELDS[Object.keys(ENTITY_FIELDS).find(k => $(`#item-fields [name="${k}"]`) && entityFieldVisible(k))] || "sensor"]?.toLowerCase() || "source"} above to keep this item up to date.`;
 }
 
 function entityField(field, value) {
