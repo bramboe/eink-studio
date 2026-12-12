@@ -1,4 +1,4 @@
-import { state, TILE_TYPES, $, typeInfo, icon, esc, setField, typeOf, TYPES, $$, isPhoto, enc, plural, touchFirst, isPortrait, itemPreview, itemOriginal, itemScreen } from "./state.js";
+import { ago, itemTrouble, state, TILE_TYPES, $, typeInfo, icon, esc, setField, typeOf, TYPES, $$, isPhoto, enc, plural, touchFirst, isPortrait, itemPreview, itemOriginal, itemScreen } from "./state.js";
 import { toast, api, intervalLabel, playlistById, json, photoFile } from "./api.js";
 import { openMenu, closeMenu, showMenu } from "./menu.js";
 import { renderAll, refresh } from "./navigation.js";
@@ -93,7 +93,7 @@ function renderGallery() {
     const inLists = state.playlists.filter(pl => pl.design_ids.includes(it.id));
     const fixed = state.devices.filter(d => d.assignment?.type === "item" && d.assignment.item_id === it.id && !d.assignment.rule_id).length;
     const usedRules = state.rules.filter(r => r.design_id === it.id).length;
-    const live = it.source_refresh?.enabled;
+    const live = it.source_refresh?.enabled, trouble = itemTrouble(it);
     // Shown the way a screen shows it: the screen it is on, otherwise the shape most screens hang in.
     const where = itemScreen(it);
     const src = orig ? itemOriginal(it, where) : itemPreview(it, where);
@@ -101,7 +101,7 @@ function renderGallery() {
     const targets=state.page==="library"?[]:state.devices.filter(d=>state.sel.has(d.id));
     const label=editing?(editing.design_ids.includes(it.id)?"In "+editing.name:"Add to "+editing.name):targets.length===1?"Show on "+targets[0].name:targets.length?"Show on "+targets.length+" screens":"Edit";
     c.innerHTML = `<button class="thumb${isPortrait(where)?" portrait":""}" type="button" aria-label="Edit ${esc(it.name)}"><img loading="lazy" alt="" class="${orig?"orig":""}" src="${src}"></button>
-      <div class="i-head"><h3>${esc(it.name)}</h3></div><div class="i-chips"><span class="chip type-chip" data-tone="${info.tone}">${esc(info.label)}</span>${live?'<span class="chip ok">Live</span>':""}${inLists.map(p=>`<span class="chip accent">${esc(p.name)}</span>`).join("")}</div>
+      <div class="i-head"><h3>${esc(it.name)}</h3></div><div class="i-chips"><span class="chip type-chip" data-tone="${info.tone}">${esc(info.label)}</span>${trouble?'<span class="chip bad">Not updating</span>':live?`<span class="chip ok">Live${it.source_refreshed_at?` · ${esc(ago(it.source_refreshed_at))}`:""}</span>`:""}${inLists.map(p=>`<span class="chip accent">${esc(p.name)}</span>`).join("")}${trouble?`<p class="i-trouble">${esc(trouble.reason)}</p>`:""}</div>
       <div class="i-foot"><button class="btn tint primary-action">${esc(label)}</button><button class="btn more" aria-label="More actions for ${esc(it.name)}" aria-haspopup="menu">⋯</button></div>`;
     $(".thumb",c).onclick=()=>openItemEditor(it);
     $(".primary-action",c).disabled=!!editing?.design_ids.includes(it.id);
@@ -125,10 +125,6 @@ function renderGallery() {
       ...(photo && targets.length>=2 && targets.length<=4?[{label:"Split across screens",run:()=>assign({type:"item",item_id:it.id,slice:{count:targets.length}},targets).catch(e=>toast(e.message))}]:[]),
       {label:"Duplicate",run:async()=>{try{await api("designs/"+enc(it.id)+"/duplicate",{method:"POST"});await refresh("designs");}catch(e){toast(e.message);}}},
       {label:"Delete",run:()=>deleteItem(it)}]);
-    if (it.source_refresh_error) {
-      const warning = document.createElement("small"); warning.className="tag alert";
-      warning.textContent="Refresh failed"; warning.title=it.source_refresh_error; c.append(warning);
-    }
     g.append(c);
   });
 }

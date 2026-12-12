@@ -8,4 +8,7 @@
 
 6. **2 December 2026.** Selecting a screen opens its playback panel. Content changes apply immediately with ten seconds to undo. Temporary items return to the underlying assignment. Appearance, shared sources and new-screen defaults belong in Settings. Linked C6 screens retain explicit transfer.
 
+7. **12 December 2026.** Live items only touch a screen when their content changed. An item whose source keeps failing says on the screen since when it was not updated, and a screen showing it does not count as up to date. Every problem is shown with its reason and a button to where it can be solved.
+8. **12 December 2026.** Sources are connected once, in Settings. An agenda chooses between a Home Assistant calendar, the calendar feed and typed events; the feed also works without Home Assistant.
+
 See the [screen handover](Screens%20and%20button%20handover.md) for the intended hardware behaviour and the [changelog](../eink_studio/CHANGELOG.md) for shipped features.

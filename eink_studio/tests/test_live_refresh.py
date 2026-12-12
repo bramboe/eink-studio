@@ -7,7 +7,7 @@ import json
 import sys
 import tempfile
 import unittest
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
@@ -22,6 +22,7 @@ from eink_studio.config import Settings  # noqa: E402
 from eink_studio.ics import IcsError  # noqa: E402
 from eink_studio.main import create_app  # noqa: E402
 from eink_studio.refresh import _note_failure, _refresh_dynamic_designs  # noqa: E402
+from eink_studio.render import templates  # noqa: E402
 from eink_studio.render.templates import create_template  # noqa: E402
 
 START = datetime(2026, 12, 9, 12, 0).astimezone()  # a Wednesday
@@ -146,6 +147,24 @@ class RefreshTests(unittest.TestCase):
         self.assertNotIn("stale_since", self.design())
         self.assertIsNone(self.design()["source_refresh_error"])
 
+    def test_connecting_a_feed_retries_the_items_that_need_it(self):
+        feed = b"BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n"
+        answer = self.client.post(
+            "/api/home-assistant/fill", json={"template_id": "agenda", "refresh": {"ics": True}}
+        )
+        self.assertEqual((answer.status_code, answer.json()["detail"]), (502, "No ICS feed is connected"))
+        design = {**self.design(), "source_refresh": {"enabled": True, "ics": True}}
+        _note_failure(design, IcsError("No ICS feed is connected"), timedelta(hours=1), START)
+        (self.folder / "design.json").write_text(json.dumps(design))
+        with patch("eink_studio.routes.sources.fetch_ics", return_value=feed):
+            self.client.post("/api/sources/ics/connect", json={"url": "https://calendar.example/a.ics"})
+        self.assertNotIn("source_refresh_attempt_at", self.design())
+
+    def test_reason_is_the_message_without_the_status_code(self):
+        metadata = {}
+        _note_failure(metadata, HTTPException(502, "No answer"), timedelta(hours=1), START)
+        self.assertEqual(metadata["source_refresh_error"], "No answer")
+
 
 class ContentTests(unittest.TestCase):
     def live(self, template, refresh, answer, current=START):
@@ -173,6 +192,51 @@ class ContentTests(unittest.TestCase):
         window = get.await_args.args[2]
         self.assertEqual(datetime.fromisoformat(window["start"]), datetime(2026, 12, 7).astimezone())
         self.assertEqual(datetime.fromisoformat(window["end"]), datetime(2026, 12, 14).astimezone())
+
+    def test_events_that_do_not_fit_are_counted(self):
+        def events(count, summary):
+            return [{"start": {"date": "2026-12-09"}, "summary": summary} for _ in range(count)]
+
+        self.assertNotIn("more", ha_client._calendar_text(events(12, "Walk")))
+        self.assertTrue(ha_client._calendar_text(events(15, "Walk")).endswith("\n+3 more"))
+        long = ha_client._calendar_text(events(15, "x" * 120))
+        self.assertLessEqual(len(long), 1000)  # more than that cannot be saved from the editor
+        self.assertTrue(long.endswith(f"\n+{15 - (len(long.splitlines()) - 1)} more"))
+
+    def test_agenda_says_how_many_events_are_missing(self):
+        def drawn(lines, **options):
+            with patch.object(templates, "_text", wraps=templates._text) as text:
+                create_template("agenda", {"events": "\n".join(lines)}, **options)
+            return [call.args[2] for call in text.call_args_list if str(call.args[2]).endswith(" more")]
+
+        lines = [f"{hour:02}:00  Event" for hour in range(20)]
+        self.assertEqual(drawn(lines[:9]), [])
+        self.assertEqual(drawn(lines[:10]), ["+2 more"])
+        self.assertEqual(drawn([*lines[:12], "+3 more"]), ["+7 more"])
+        self.assertEqual(drawn([*lines[:2], "+3 more"]), ["+3 more"])
+        self.assertEqual(drawn(lines[:11], portrait=True), [])
+        self.assertEqual(len(drawn(["word " * 40] * 12)), 1)
+
+    def test_feed_follows_the_chosen_period(self):
+        feed = b"BEGIN:VCALENDAR\r\n" + b"".join(
+            b"BEGIN:VEVENT\r\nUID:%d\r\nDTSTART:202612%02dT120000Z\r\nSUMMARY:Day %d\r\nEND:VEVENT\r\n"
+            % (day, day, day)
+            for day in range(9, 20)
+        )
+        feed += b"END:VCALENDAR\r\n"
+        morning = datetime(2026, 12, 9, 6, tzinfo=timezone.utc).astimezone()
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(ha_client, "load_ics_url", return_value="https://calendar.example/feed.ics"),
+            patch.object(ha_client, "fetch_ics", return_value=feed),
+        ):
+            for show, count in (("today", 1), ("3 days", 3), ("week", 7), (None, 3)):
+                values = asyncio.run(
+                    ha_client._live_values(
+                        _settings(folder), "agenda", {"show": show}, {"ics": True}, morning
+                    )
+                )
+                self.assertEqual(len(values["events"].splitlines()), count, show)
 
     def test_weather_condition_is_drawn(self):
         def draw(condition):

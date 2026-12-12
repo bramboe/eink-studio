@@ -86,9 +86,15 @@ async def _ha_api_post(
     return await asyncio.to_thread(fetch)
 
 
-def _calendar_text(events: list[dict], limit: int = 4) -> str:
+# What an item's text field may hold, see designs_store._parse_values.
+_TEXT_LIMIT = 1000
+_SHOW_DAYS = {"today": 1, "3 days": 3, "week": 7}
+
+
+def _calendar_text(events: list[dict], limit: int = 12) -> str:
+    """One line per event. What does not fit is counted on a last line, "+3 more"."""
     lines = []
-    for event in events[:limit]:
+    for event in events:
         start_data = event.get("start") or {}
         if isinstance(start_data, dict):
             start = start_data.get("dateTime") or start_data.get("date") or ""
@@ -105,7 +111,12 @@ def _calendar_text(events: list[dict], limit: int = 4) -> str:
             label = ""
         summary = str(event.get("summary") or "Event").replace("\n", " ")[:120]
         lines.append(f"{label}  {summary}".strip())
-    return "\n".join(lines) or "No events"
+    shown = lines[:limit]
+    while len("\n".join(shown)) > _TEXT_LIMIT - 12:
+        shown.pop()
+    if len(shown) < len(lines):
+        shown.append(f"+{len(lines) - len(shown)} more")
+    return "\n".join(shown) or "No events"
 
 
 def _event_time(value) -> datetime | None:
@@ -362,6 +373,7 @@ async def _live_values(
 ) -> dict:
     """Fill an item's values from its live sources. picked=True also sets titles from the source."""
     values = dict(values)
+    days = _SHOW_DAYS.get(str(values.get("show", "")), 3)
     weather_entity = refresh.get("weather_entity")
     if weather_entity:
         state = await _ha_api_get(settings, f"states/{quote(weather_entity, safe='.')}")
@@ -375,7 +387,6 @@ async def _live_values(
 
     calendar_entity = refresh.get("calendar_entity")
     if calendar_entity:
-        days = {"today": 1, "3 days": 3, "week": 7}.get(str(values.get("show", "")), 3)
         start = current.astimezone(timezone.utc)
         end = start + timedelta(days=days)
         if template_id == "weekly_menu":
@@ -385,7 +396,7 @@ async def _live_values(
             f"calendars/{quote(calendar_entity, safe='.')}",
             {"start": start.isoformat(), "end": end.isoformat()},
         )
-        values["events"] = _calendar_text(events, limit=6)
+        values["events"] = _calendar_text(events)
         values["calendar_entity_id"] = calendar_entity
         if template_id == "weekly_menu":
             values["days"] = _calendar_menu(events, start.date())
@@ -398,7 +409,7 @@ async def _live_values(
         if not ics_url:
             raise IcsError("No ICS feed is connected")
         payload = await asyncio.to_thread(fetch_ics, ics_url)
-        values["events"] = _calendar_text(parse_ics_events(payload, days=3, now=current))
+        values["events"] = _calendar_text(parse_ics_events(payload, days=days, now=current))
 
     if refresh.get("sensor_entity"):
         entity_id = refresh["sensor_entity"]

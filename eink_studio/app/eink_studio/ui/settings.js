@@ -118,7 +118,6 @@ $("#settings-toggle").onclick = () => {
   defaultsForm().catch(e => toast(e.message)); sources().catch(e => toast(e.message));
 };
 $$(".set-nav a").forEach(a => a.onclick = e => { e.preventDefault(); $(a.getAttribute("href")).scrollIntoView({ behavior: "smooth", block: "start" }); });
-$("#editor-sources").onclick = () => { $("#settings-toggle").click(); $("#set-sources").scrollIntoView({ block: "start" }); };
 $("#reload-entities").onclick = async () => { try { state.ha = {}; await Promise.all(["sensor", "todo", "calendar", "script"].map(loadEntities)); toast("Lists refreshed."); } catch (e) { toast(e.message); } };
 $$(".close-settings").forEach(el => el.onclick = () => $("#settings-dialog").close());
 function syncScreenHint() {

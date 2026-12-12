@@ -79,4 +79,10 @@ function renderAll() {
   $("#nav-playlists").textContent = state.playlists.length || ""; renderSideSources();
 }
 
-export { setPage, renderAll, refresh, setView, loadAll };
+/* Settings, opened at the sources (or another card). From the editor it opens on top, so nothing typed is lost. */
+function openSources(card = "#set-sources") {
+  $("#settings-toggle").click();
+  requestAnimationFrame(() => $(card)?.scrollIntoView({ block: "start" }));
+}
+
+export { openSources, setPage, renderAll, refresh, setView, loadAll };

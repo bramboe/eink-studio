@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from contextvars import ContextVar
 from functools import lru_cache
 from pathlib import Path
@@ -132,6 +133,7 @@ TEMPLATE_SPECS = (
         "type": "agenda",
         "live": True,
         "fields": [
+            _f("source", "Events from", "manual"),
             _f("calendar", "Calendar title", "Agenda"),
             _f("calendar_entity_id", "Calendar entity ID", ""),
             _f("show", "Show", "today"),
@@ -700,17 +702,27 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
         divider = values.get("divider_colour", "none")
         divider_fill = None if divider in (None, "", "none") else _colour(divider, ink)
         events = [line for line in str(values.get("events", "")).splitlines() if line.strip()]
-        y = 66
+        # The source may already have left events out; its last line then says how many.
+        left_out = re.fullmatch(r"\+(\d+) more", events[-1].strip()) if events else None
+        if left_out:
+            events.pop()
+        hidden = int(left_out[1]) if left_out else 0
         row = dict(size=18, single_min=18, wrap_size=15, min_size=13, max_lines=2, fill=ink)
-        for index, event in enumerate(events[: 8 if H <= 300 else 12]):
-            height = _fit(draw, event, (18, y, W - 18, H), measure=True, **row) - y
-            if y + height > H - 6:
-                _text(draw, (18, H - 22), f"+{len(events) - index} more", size=14, fill=ink)
-                break
-            _fit(draw, event, (18, y, W - 18, y + height), **row)
-            y += height + 6
-            if divider_fill and index < len(events) - 1:
-                draw.line((18, y - 3, W - 18, y - 3), fill=divider_fill, width=1)
+        boxes, y = [], 66
+        for event in events:
+            bottom = _fit(draw, event, (18, y, W - 18, H), measure=True, **row)
+            boxes.append((y, bottom))
+            y = bottom + 6
+        if hidden or (boxes and boxes[-1][1] > H - 6):
+            # Not everything fits: keep the last line free to say how many are missing.
+            fitting = [box for box in boxes if box[1] <= H - 26]
+            hidden += len(boxes) - len(fitting)
+            boxes = fitting
+            _text(draw, (18, H - 22), f"+{hidden} more", size=14, fill=ink)
+        for index, (event, (top, bottom)) in enumerate(zip(events, boxes)):
+            if divider_fill and index:
+                draw.line((18, top - 3, W - 18, top - 3), fill=divider_fill, width=1)
+            _fit(draw, event, (18, top, W - 18, bottom), **row)
         return canvas
 
     if template_id == "weekly_menu":

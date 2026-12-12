@@ -5,7 +5,11 @@ import re
 import socket
 import subprocess
 import sys
+import threading
 import time
+from datetime import datetime, timedelta
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.request import urlopen
 
@@ -53,6 +57,8 @@ def test_phone_editor(page, app_url):
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     page.locator(".tabbar .tab-add").click()
     page.locator("#add-sheet").get_by_role("button", name="Make something").click()
+    # The sheet already offered photos and the camera.
+    expect(page.locator("#drop")).to_be_hidden()
     tiles = page.locator("#create-tiles")
     tiles.get_by_role("button", name="Text", exact=False).click()
     assert len(tiles.evaluate("el => getComputedStyle(el).gridTemplateColumns.split(' ')")) == 2
@@ -343,4 +349,124 @@ def test_photo_framing(page, app_url):
         """async id => !(await (await fetch('/api/designs')).json()).find(d => d.id === id).crop?.portrait""",
         arg=item["id"],
     )
+    assert not errors, errors
+
+
+@pytest.fixture
+def feed_url(tmp_path):
+    """A calendar feed on this computer, with ten events from an hour from now on."""
+    folder = tmp_path / "feed"
+    folder.mkdir()
+    start = datetime.now().replace(second=0, microsecond=0)
+    events = "".join(
+        f"BEGIN:VEVENT\r\nUID:{i}\r\nDTSTART:{start + timedelta(hours=1 + i):%Y%m%dT%H%M%S}\r\n"
+        f"SUMMARY:Sample {i + 1}\r\nEND:VEVENT\r\n"
+        for i in range(10)
+    )
+    (folder / "cal.ics").write_bytes(f"BEGIN:VCALENDAR\r\n{events}END:VCALENDAR\r\n".encode())
+    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory=str(folder)))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_port}/cal.ics"
+    server.shutdown()
+    server.server_close()
+
+
+def _open_editor(page, template):
+    page.evaluate(
+        """async t => { const { state } = await import('/ui/state.js');
+          while (!state.templates?.length) await new Promise(r => setTimeout(r, 50));
+          await (await import('/ui/editor.js')).openItemEditor(null, t); }""",
+        template,
+    )
+
+
+def test_agenda_from_a_calendar_feed(page, app_url, feed_url):
+    """Without Home Assistant: choose the feed, connect it without leaving the editor, and keep it on save."""
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.set_viewport_size({"width": 1280, "height": 900})
+    page.goto(app_url)
+    expect(page.locator("#greeting")).to_be_visible()
+    _open_editor(page, "agenda")
+    source, events = page.locator("#item-fields [name=source]"), page.locator("#item-fields [name=events]")
+    expect(source).to_have_value("manual")
+    expect(page.locator("#item-fields [name=show]")).to_be_hidden()
+    expect(page.locator("#live-options")).to_be_hidden()
+    source.select_option("ICS feed", force=True)
+    page.get_by_role("button", name="Connect a feed").click()
+    row = page.locator("#source-settings .source-row").filter(has_text="Calendar feed")
+    row.get_by_role("button", name="Connect…").click()
+    row.locator("input[type=url]").fill(feed_url)
+    row.get_by_role("button", name="Connect", exact=True).click()
+    expect(row.locator(".source-state")).to_have_text("Connected")
+    page.get_by_role("button", name="Close settings").click()
+    expect(events).to_have_value(re.compile("Sample 1"))
+    expect(page.locator("#feed-missing")).to_be_hidden()
+    expect(page.locator("#live-refresh")).to_be_checked()
+    page.locator("#item-name").fill("Feed agenda")
+    page.locator("#editor button[type=submit]").click()
+    page.locator("#place-dialog").get_by_role("button", name="Keep in library").click()
+    read = "async () => (await (await fetch('/api/designs')).json()).find(d => d.name === 'Feed agenda')"
+    assert page.evaluate(read)["source_refresh"]["ics"] is True
+    # Opening and saving it again keeps the feed.
+    page.evaluate(f"async () => (await import('/ui/editor.js')).openItemEditor(await ({read})())")
+    expect(source).to_have_value("ICS feed")
+    expect(page.locator("#live-options")).to_be_visible()
+    page.locator("#editor button[type=submit]").click()
+    expect(page.locator("#editor")).not_to_be_visible()
+    assert page.evaluate(read)["source_refresh"]["ics"] is True
+    assert not errors, errors
+
+
+def test_status_is_honest(page, app_url):
+    """A screen with an item that is not being updated does not count as up to date, and the reason is in sight."""
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.set_viewport_size({"width": 1280, "height": 900})
+
+    def failing(route):
+        items = route.fetch().json()
+        shown = page.request.get(app_url + "/api/devices").json()[0]["current_item"]["id"]
+        for item in items:
+            if item["id"] == shown:
+                item["source_refresh"] = {"enabled": True, "interval_minutes": 60, "ics": True}
+                item["source_refresh_error"] = "No ICS feed is connected"
+        route.fulfill(json=items)
+
+    page.route("**/api/designs", failing)
+    page.goto(app_url)
+    count = len(page.request.get(app_url + "/api/devices").json())
+    expect(page.locator("#dash-stats .stat").first).not_to_contain_text(f"{count} of {count}")
+    page.locator("#dash-attention").get_by_role("button", name="Connect feed").click()
+    expect(page.locator("#set-sources")).to_be_in_viewport()
+    page.get_by_role("button", name="Close settings").click()
+    page.locator(".side-nav [data-page=library]").click()
+    card = page.locator("#library-items .item").filter(has_text="Not updating")
+    expect(card).to_contain_text("No ICS feed is connected")
+    expect(card.locator(".chip.ok")).to_have_count(0)
+    assert not errors, errors
+
+
+def test_phone_preview_stays_and_changes_are_kept(page, app_url):
+    """On a phone the preview stays in sight while scrolling; closing asks before dropping what you typed."""
+    errors, asked = [], []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("dialog", lambda dialog: (asked.append(dialog.message), dialog.dismiss()))
+    page.set_viewport_size({"width": 375, "height": 667})
+    page.goto(app_url)
+    expect(page.locator("#greeting")).to_be_visible()
+    _open_editor(page, "text")
+    page.locator("#editor .sheet-body").evaluate("el => { el.scrollTop = el.scrollHeight; }")
+    expect(page.locator("#item-preview")).to_be_in_viewport(ratio=0.99)
+    assert page.locator("#item-preview").bounding_box()["height"] < 667 / 3
+    page.locator("#cancel-editor").click()
+    expect(page.locator("#editor")).not_to_be_visible()
+    assert not asked
+    _open_editor(page, "text")
+    page.locator("#item-fields [name=text]").fill("Do not lose this")
+    page.locator("#cancel-editor").click()
+    expect(page.locator("#editor")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.locator("#editor")).to_be_visible()
+    assert len(asked) == 2
     assert not errors, errors

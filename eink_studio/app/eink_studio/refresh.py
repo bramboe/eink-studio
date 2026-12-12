@@ -38,6 +38,17 @@ def clear_failure(metadata: dict) -> None:
     metadata["source_refresh_error"] = None
 
 
+def retry_feed_items(settings: Settings) -> None:
+    """A calendar feed was connected: items that were failing on it need not wait for their next attempt."""
+    for path in (settings.data_dir / "designs").glob("*/design.json"):
+        metadata = _read_json(path, None)
+        if not isinstance(metadata, dict) or not metadata.get("source_refresh_error"):
+            continue
+        if (metadata.get("source_refresh") or {}).get("ics"):
+            metadata.pop("source_refresh_attempt_at", None)
+            _write_metadata(path.parent, metadata)
+
+
 def _moment(value) -> datetime | None:
     try:
         return datetime.fromisoformat(value).astimezone()
@@ -59,7 +70,7 @@ def _note_failure(metadata: dict, err: Exception, interval: timedelta, current: 
     # The exponent is capped: the interval, at most a day, is reached long before.
     pause = RATE_LIMIT_PAUSE if 429 in codes else min(RETRY * 2 ** min(failures - 1, 12), interval)
     metadata["source_refresh_attempt_at"] = current.isoformat()
-    metadata["source_refresh_error"] = str(err)[:200]
+    metadata["source_refresh_error"] = str(getattr(err, "detail", None) or err or "Unknown error")[:200]
     metadata["source_refresh_failures"] = failures
     metadata["source_refresh_retry_at"] = (current + pause).isoformat()
     metadata.setdefault("source_refresh_failing_since", current.isoformat())

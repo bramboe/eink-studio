@@ -70,7 +70,7 @@
       <div class="dash">
         <div class="dash-hero">
           <div class="grow"><h1 id="greeting">Hello</h1><p class="lead" id="dash-sub"></p></div>
-          <button class="btn pri" type="button" data-go="add"><svg class="i"><use href="#i-plus"/></svg>Add content</button>
+          <button class="btn pri page-add" type="button" data-go="add"><svg class="i"><use href="#i-plus"/></svg>Add content</button>
         </div>
         <section class="card welcome" id="dash-welcome" aria-labelledby="h-welcome" hidden></section>
         <div class="stats" id="dash-stats"></div>
@@ -79,7 +79,7 @@
           <div class="mini-screens" id="dash-screens"></div>
         </section>
         <section class="dash-sec" aria-labelledby="h-attention">
-          <div class="section-head"><h2 id="h-attention">Needs attention</h2><span class="hint">From your screens and rules</span></div>
+          <div class="section-head"><h2 id="h-attention">Needs attention</h2><span class="hint">From your screens, items and rules</span></div>
           <div class="card attention" id="dash-attention"></div>
         </section>
       </div>
@@ -92,7 +92,7 @@
           <label class="card upload" id="drop">
             <input type="file" accept="image/*" hidden id="quick-upload">
             <span class="ic" data-tone="blue" aria-hidden="true"><svg class="i"><use href="#i-upload"/></svg></span>
-            <span><b>Drop a photo here</b><span>It is converted to the colours of your screen.</span></span>
+            <span><b><span class="for-mouse">Drop a photo here</span><span class="for-touch">Add a photo</span></b><span>It is converted to the colours of your screen.</span></span>
             <span class="btn pri" aria-hidden="true">Choose photo</span>
           </label>
           <input type="file" accept="image/*" capture="environment" hidden id="camera-upload">
@@ -107,7 +107,7 @@
           <div class="ha-cards" id="ha-cards"></div>
         </section>
         <section class="add-sec">
-          <div class="section-head"><h2 id="h-make">Or make something</h2></div>
+          <div class="section-head"><h2 id="h-make">Make something</h2></div>
           <div class="tiles" id="create-tiles" role="group" aria-labelledby="h-make"></div>
         </section>
       </div>
@@ -128,7 +128,7 @@
           <h2 id="h-content">Library</h2><span class="grow"></span>
           <label class="search"><svg class="i"><use href="#i-search"/></svg><input id="search" type="search" placeholder="Search" aria-label="Search the library"></label>
           <button class="btn tint" type="button" data-upload><svg class="i"><use href="#i-upload"/></svg>Upload</button>
-          <button class="btn pri" type="button" data-go="add"><svg class="i"><use href="#i-plus"/></svg>New item</button>
+          <button class="btn pri page-add" type="button" data-go="add"><svg class="i"><use href="#i-plus"/></svg>New item</button>
           <div class="seg" role="tablist" aria-label="View">
             <button class="on" data-view="items" role="tab" aria-selected="true">Library</button>
             <button data-view="playlists" role="tab" aria-selected="false">Playlists <span id="pl-count"></span></button>
@@ -276,11 +276,12 @@
         <label class="fld"><span class="lbl">Name</span><input class="in" id="item-name" maxlength="80" required placeholder="Give this item a name"></label>
         <label id="photo-field" class="group" hidden><span class="lbl">Photo</span><input id="item-photo" type="file" accept="image/*"><small class="hint">Photos fill every screen, landscape or portrait, in its own colours. Once saved, open the photo to move and zoom it per shape.</small></label>
         <div id="item-fields" class="item-fields"></div>
+        <section id="feed-missing" class="feed-missing" hidden><span class="grow"><b>No calendar feed yet</b><small>Connect a calendar link from Google, Outlook or iCloud once. <span id="feed-until"></span></small></span><button type="button" class="btn pri" id="feed-connect">Connect a feed</button></section>
         <section id="live-options" class="live-options" hidden>
-          <label class="check"><input id="live-refresh" type="checkbox" class="sw"> Refresh this item from Home Assistant</label>
+          <label class="check"><input id="live-refresh" type="checkbox" class="sw"> Keep this item up to date</label>
 
           <label class="fld"><span class="lbl">Refresh interval</span><select class="in" id="live-interval"><option value="15">Every 15 minutes</option><option value="30">Every 30 minutes</option><option value="60" selected>Every hour</option><option value="180">Every 3 hours</option><option value="1440">Daily</option></select></label>
-          <small class="hint" id="live-hint"></small><button type="button" class="btn text" id="editor-sources">Source settings</button>
+          <small class="hint" id="live-hint"></small>
         </section>
       </div>
       <div class="sheet-foot"><span id="item-status" role="status" class="muted grow"></span><button class="btn text" type="button" id="cancel-editor">Cancel</button><button class="btn pri" type="submit">Save</button></div>
