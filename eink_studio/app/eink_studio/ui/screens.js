@@ -1,4 +1,4 @@
-import { startImage, state, enc, icon, esc, $, HOUSINGS, touchFirst, plural, panelOf, isPortrait, itemPreview, itemOriginal } from "./state.js";
+import { startImage, state, enc, icon, esc, $, HOUSINGS, touchFirst, plural, panelOf, isPortrait, itemPreview, itemOriginal, previewV } from "./state.js";
 import { playlistById, toast, designById, api, json } from "./api.js";
 import {renderPanel, screenStatus} from "./on-screen.js";
 import { renderAll, refresh } from "./navigation.js";
@@ -44,7 +44,7 @@ function screenView(device) {
     return { src: `api/identify-image?number=${ident.number}&colour=${enc(ident.colour || "")}`, key: `id${ident.number}`, tags: `<span class="tag prev">Identify ${ident.number}</span>` };
   if (state.demo && state.demo.deviceIds.includes(device.id)) {
     const { playlist, index } = state.demo, id = playlist.design_ids[index], item = designById(id);
-    return { src: `api/designs/${enc(id)}/preview?v=${enc(item?.updated_at || "")}`, key: `demo${id}`,
+    return { src: `api/designs/${enc(id)}/preview?v=${previewV(item)}`, key: `demo${id}`,
       tags: `<span class="tag prev">${icon("play")}Demo ${index + 1}/${playlist.design_ids.length}</span>` };
   }
   if (state.preview && state.sel.has(device.id)) {

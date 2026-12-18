@@ -1,4 +1,4 @@
-import { $, $$, state, esc, enc, plural, icon, typeInfo, HOUSINGS } from "./state.js";
+import { $, $$, state, esc, enc, plural, icon, typeInfo, HOUSINGS, previewV } from "./state.js";
 import { api, toast, json, playlistById } from "./api.js";
 import { refresh, setPage } from "./navigation.js";
 import { openScreenDialog } from "./add-screen.js";
@@ -29,7 +29,7 @@ export function openPlace(item) {
   const sel = state.devices.filter(d => state.sel.has(d.id));
   place.ids = new Set((sel.length ? sel : state.devices.slice(0, 1)).map(d => d.id));
   $("#place-item").textContent = item.name;
-  $("#place-thumb").src = `api/designs/${enc(item.id)}/preview?v=${enc(item.updated_at || "")}`;
+  $("#place-thumb").src = `api/designs/${enc(item.id)}/preview?v=${previewV(item)}`;
   $("#place-body").hidden = false; $("#place-done").hidden = true; $("#place-done").replaceChildren();
   $("#place-later").hidden = false; $("#place-status").textContent = "";
   renderModes(); renderExtra(); renderScreensPick(); summary();

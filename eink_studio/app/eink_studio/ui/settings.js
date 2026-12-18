@@ -71,6 +71,35 @@ async function defaultsForm() {
     finally { save.disabled = false; }
   };
 }
+// Photos: the app-wide photo style. Changing it renders the library again on the server.
+async function photoStyle() {
+  const status = $("#photo-style-status"), buttons = $$("[data-photo-style]");
+  const sides = $$("[data-photo-pick]");
+  const show = style => {
+    buttons.forEach(b => { const on = b.dataset.photoStyle === style; b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); });
+    sides.forEach(s => s.classList.toggle("on", s.dataset.photoPick === style));
+  };
+  // Before and after: the newest photo in the library (or a sample), as the panel shows it in each style.
+  const stamp = Date.now();
+  $$("[data-compare]").forEach(img => { img.src = `api/settings/photos/compare/${img.dataset.compare}?v=${stamp}`; });
+  sides.forEach(s => s.onclick = () => buttons.find(b => b.dataset.photoStyle === s.dataset.photoPick)?.click());
+  const wait = async () => {
+    status.textContent = "Updating the photos in your library…";
+    while ((await api("settings/photos")).updating) await new Promise(r => setTimeout(r, 1500));
+    status.textContent = "Photos updated. A screen gets the new picture the next time it is sent one.";
+    await refresh("designs");
+  };
+  const now = await api("settings/photos"); show(now.style); status.textContent = "";
+  if (now.updating) wait().catch(e => { status.textContent = e.message; });
+  buttons.forEach(b => b.onclick = async () => {
+    const before = buttons.find(x => x.classList.contains("on"))?.dataset.photoStyle;
+    if (b.dataset.photoStyle === before) return;
+    show(b.dataset.photoStyle); buttons.forEach(x => x.disabled = true);
+    try { const r = await api("settings/photos", json("PUT", { style: b.dataset.photoStyle })); if (r.updating) await wait(); }
+    catch (err) { show(before); status.textContent = err.message; }
+    finally { buttons.forEach(x => x.disabled = false); }
+  });
+}
 $("#settings-dialog").addEventListener("close", () => $("#source-settings").replaceChildren());
 
 // Sources: one row per source with its status; the form opens only when you connect.
@@ -116,7 +145,7 @@ $("#settings-toggle").onclick = () => {
   $("#restart-banner").hidden = !(haMode() && needsRestart);
   $("#reload-entities").disabled = !haMode();
   addressRow();
-  defaultsForm().catch(e => toast(e.message)); sources().catch(e => toast(e.message));
+  photoStyle().catch(e => toast(e.message)); defaultsForm().catch(e => toast(e.message)); sources().catch(e => toast(e.message));
 };
 /* The address in the codes on empty screens, with a way to use the one this page is opened at. */
 function addressRow() {
