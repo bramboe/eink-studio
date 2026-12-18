@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 import time
 import uuid
@@ -36,7 +37,8 @@ from eink_studio.devices import (
     name_from_serial,
     set_assignments,
 )
-from eink_studio.render import render_flat
+from eink_studio.panels import rerender_photos, save_photo_style
+from eink_studio.render import PHOTO_STYLES, photo_style, render_flat
 from eink_studio.render.identify import identify_image
 from eink_studio.start_screen import app_address, save_app_address, start_screen, start_version
 
@@ -49,6 +51,7 @@ from eink_studio.scheduler import _detach_devices_from_playlists, _test_rule
 
 def build_router(settings: Settings):
     router = APIRouter()
+    _photo_jobs: set[asyncio.Task] = set()  # library re-renders after a photo style change
 
     @router.get("/api/devices")
     async def list_devices() -> list[dict]:
@@ -521,6 +524,23 @@ def build_router(settings: Settings):
             return {"url": save_app_address(settings, payload.get("url"))}
         except ValueError as err:
             raise HTTPException(422, str(err)) from err
+
+    @router.get("/api/settings/photos")
+    async def get_photo_style() -> dict:
+        return {"style": photo_style(), "updating": bool(_photo_jobs)}
+
+    @router.put("/api/settings/photos")
+    async def set_photo_style(payload: dict = Body(...)) -> dict:
+        """Choose how photos are dithered; every photo in the library is rendered again in the background."""
+        style = payload.get("style")
+        if style not in PHOTO_STYLES:
+            raise HTTPException(422, "Choose classic or better")
+        if style != photo_style():
+            save_photo_style(settings, style)
+            job = asyncio.create_task(asyncio.to_thread(rerender_photos, settings))
+            _photo_jobs.add(job)
+            job.add_done_callback(_photo_jobs.discard)
+        return {"style": style, "updating": bool(_photo_jobs)}
 
     @router.get("/api/settings/new-screens")
     async def new_screen_defaults() -> dict:

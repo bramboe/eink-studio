@@ -51,7 +51,7 @@ const shapeOf = d => isPortrait(d) ? "portrait" : "landscape";
 const itemPreview = (item, d) => {
   const id = typeof item === "string" ? item : item?.id, q = new URLSearchParams();
   if (d && (isPortrait(d) || (d.panel && d.panel !== "picpak_42"))) { q.set("shape", shapeOf(d)); q.set("panel", d.panel || "picpak_42"); }
-  if (typeof item === "object" && item?.updated_at) q.set("v", item.updated_at);
+  if (typeof item === "object" && item?.updated_at) q.set("v", item.updated_at + (item.rendered_at ? "~" + item.rendered_at : ""));
   return `api/designs/${enc(id)}/preview${[...q].length ? "?" + q : ""}`;
 };
 /* An item before dithering, laid out the way screen d shows it (a photo: framed the way it is for that shape). */
@@ -85,4 +85,7 @@ const upToDate = d => d.available !== false && !d.removing && !d.pending?.length
 const CONNECTIONS = { ble: "Bluetooth", ble_wifi: "Bluetooth and Wi-Fi", wifi: "Wi-Fi" };
 const INK_HEX = { black: "#17171a", white: "#f4f3ee", red: "#d8342a", yellow: "#f2c230", blue: "#2f5fb3", green: "#2f8a4c" };
 
-export { startImage, ago, itemTrouble, upToDate, $, state, plural, icon, esc, $$, setField, enc, HOUSINGS, touchFirst, TILE_TYPES, typeInfo, typeOf, TYPES, isPhoto, pointer, panelOf, panelById, isPortrait, ORIENTATIONS, shapeOf, itemPreview, itemOriginal, usualShape, itemScreen, CONNECTIONS, INK_HEX };
+export { startImage, ago, itemTrouble, upToDate, $, state, plural, icon, esc, $$, setField, enc, HOUSINGS, touchFirst, TILE_TYPES, typeInfo, typeOf, TYPES, isPhoto, pointer, panelOf, panelById, isPortrait, ORIENTATIONS, shapeOf, itemPreview, previewV, itemOriginal, usualShape, itemScreen, CONNECTIONS, INK_HEX };
+
+/* The version in an item's preview address: it changes when the item changes or is rendered again. */
+const previewV = item => encodeURIComponent((item?.updated_at || "") + (item?.rendered_at ? "~" + item.rendered_at : ""));

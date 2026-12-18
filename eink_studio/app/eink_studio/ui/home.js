@@ -1,4 +1,4 @@
-import { startImage, itemTrouble, upToDate, $, $$, state, esc, enc, plural, icon, HOUSINGS, panelOf, isPortrait, itemOriginal } from "./state.js";
+import { startImage, itemTrouble, upToDate, $, $$, state, esc, enc, plural, icon, HOUSINGS, panelOf, isPortrait, itemOriginal, previewV } from "./state.js";
 import { api, toast, designById } from "./api.js";
 import { openSources, setPage, refresh, renderAll } from "./navigation.js";
 import { screenStatus, picker } from "./on-screen.js";
@@ -175,7 +175,7 @@ function renderWelcome() {
   const art = state.devices.length ? [] : welcomeArt();
   box.classList.toggle("has-art", art.length > 0);
   box.innerHTML = `<div class="wl-main"><div class="wl-head"><div class="grow"><h2 id="h-welcome">${state.devices.length ? "Almost there" : "Welcome. Let's put something on a screen."}</h2><p class="hint">Three steps. Everything starts filled in from your home, so you only change what you want.</p></div><button type="button" class="hbtn" aria-label="Hide these steps">${icon("x")}</button></div><ol class="wl-steps"></ol>${state.devices.length ? "" : '<button type="button" class="link-btn wl-sim">No frame yet? Start with a simulated screen →</button>'}</div>` +
-    (art.length ? `<div class="wl-art" aria-hidden="true">${art.map(([it, colour], i) => `<span class="wl-frame f${i}${colour === "white" ? " light" : ""}" style="--h:${(HOUSINGS[colour] || HOUSINGS.black).h}"><img alt="" loading="lazy" src="api/designs/${enc(it.id)}/preview?v=${enc(it.updated_at || "")}"></span>`).join("")}</div>` : "");
+    (art.length ? `<div class="wl-art" aria-hidden="true">${art.map(([it, colour], i) => `<span class="wl-frame f${i}${colour === "white" ? " light" : ""}" style="--h:${(HOUSINGS[colour] || HOUSINGS.black).h}"><img alt="" loading="lazy" src="api/designs/${enc(it.id)}/preview?v=${previewV(it)}"></span>`).join("")}</div>` : "");
   $(".wl-head .hbtn", box).onclick = () => { saveWelcome({ hidden: true }); renderDash(); };
   $(".wl-sim", box)?.addEventListener("click", () => openScreenDialog());
   steps.forEach((s, i) => {

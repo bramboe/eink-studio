@@ -1,4 +1,4 @@
-import { $, state, setField, $$, plural, icon, esc, enc, HOUSINGS } from "./state.js";
+import { $, state, setField, $$, plural, icon, esc, enc, HOUSINGS, previewV } from "./state.js";
 import { toast, api, json, designById } from "./api.js";
 import { refresh } from "./navigation.js";
 import { selectedOrder } from "./screens.js";
@@ -91,7 +91,7 @@ function renderRules() {
     c.innerHTML = `<div class="r-head"><span class="r-ic">${icon(time ? "cal" : "bell")}</span><div class="grow"><h3>${esc(rule.name)}${rule.example ? ' <span class="chip accent">Example</span>' : ""}</h3>
         <div class="r-sub">${on ? "On" : "Off"} · ${time ? "Time of day" : "Home Assistant"}</div></div><input type="checkbox" class="sw" aria-label="Rule on"${on ? " checked" : ""}></div>
       ${rule.example && !on ? '<p class="banner r-note">This example is off, so it never takes over a screen by itself. Press Test now to see it, change it with Edit, or switch it on.</p>' : ""}
-      <div class="r-body">${item ? `<img alt="" loading="lazy" src="api/designs/${enc(item.id)}/preview?v=${enc(item.updated_at || "")}">` : "<div></div>"}
+      <div class="r-body">${item ? `<img alt="" loading="lazy" src="api/designs/${enc(item.id)}/preview?v=${previewV(item)}">` : "<div></div>"}
         <ol class="r-flow">
           <li><span class="k">When</span><span>${whenText(rule.trigger)}</span></li>
           <li><span class="k">Show</span><span><b>${esc(item?.name || "Missing item")}</b> ${esc(durationLabel(rule.duration))}</span></li>

@@ -171,8 +171,31 @@ class RenderResult:
         return buf.getvalue()
 
 
-def render_rgb(rgb: bytes) -> RenderResult:
-    codes = quantize_dither(rgb)
+# How photos are dithered, for the whole app. classic: the PicPak app's own render, byte for byte.
+# better: against the panel's measured colours (render/photo.py).
+PHOTO_STYLES = ("classic", "better")
+_photo_style = "classic"
+
+
+def photo_style() -> str:
+    return _photo_style
+
+
+def set_photo_style(style: str) -> None:
+    global _photo_style
+    if style not in PHOTO_STYLES:
+        raise ValueError(f"unknown photo style {style!r}")
+    _photo_style = style
+
+
+def render_rgb(rgb: bytes, style: str | None = None) -> RenderResult:
+    """Render a photo, dithered in the app's photo style (or the style given)."""
+    if (style or _photo_style) == "better":
+        from .photo import quantize_photo
+
+        codes = quantize_photo(rgb)
+    else:
+        codes = quantize_dither(rgb)
     return RenderResult(codes, pack(codes))
 
 

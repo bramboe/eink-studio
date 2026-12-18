@@ -346,7 +346,7 @@
   <dialog id="settings-dialog" class="sheet-dialog" aria-labelledby="settings-heading">
     <div class="sheet settings-sheet"><header class="sheet-head"><div class="grow"><p class="eyebrow">E-Ink Studio</p><h2 id="settings-heading">Settings</h2></div><button class="hbtn close-settings" aria-label="Close settings"><svg class="i"><use href="#i-x"/></svg></button></header>
     <nav class="set-nav" aria-label="Settings sections">
-      <a href="#set-appearance">Appearance</a><a href="#set-defaults">New screens</a><a href="#set-ha">Home Assistant</a><a href="#set-sources">Sources</a><a href="#set-library">Library</a><a href="#set-about">About</a>
+      <a href="#set-appearance">Appearance</a><a href="#set-photos">Photos</a><a href="#set-defaults">New screens</a><a href="#set-ha">Home Assistant</a><a href="#set-sources">Sources</a><a href="#set-library">Library</a><a href="#set-about">About</a>
     </nav>
     <div class="sheet-body settings-body">
       <section class="set-card" id="set-appearance">
@@ -360,6 +360,15 @@
           <button type="button" role="radio" data-side-choice="full">Full</button><button type="button" role="radio" data-side-choice="icons">Icons only</button>
         </div>
         <p class="hint">On wide screens. You can also switch with the menu button at the top of the sidebar.</p>
+      </section>
+      <section class="set-card" id="set-photos">
+        <header><h3>Photos</h3><p>How photos are turned into the panel's four colours. Text and graphics stay crisp either way.</p></header>
+        <div class="seg theme-seg" role="radiogroup" aria-label="Photo colours">
+          <button type="button" role="radio" data-photo-style="classic">As in the PicPak app</button><button type="button" role="radio" data-photo-style="better">Richer colours <span class="chip warn">Experimental</span></button>
+        </div>
+        <p class="hint"><b>As in the PicPak app:</b> exactly the picture the PicPak app would send. <b>Richer colours:</b> uses the colours a real PicPak panel shows, measured on other PicPak frames by the PAPERBOI project. Shadows and bright parts keep their detail, there are fewer loose yellow and red specks and browns stay brown; photos look calmer than in the PicPak app.</p>
+        <p class="hint" id="photo-style-note"><b>Experimental.</b> The colours are worked out from measurements of other frames, so yours may look a little different, and preparing a photo takes a few seconds longer. It is safe for your frame: both styles send the same normal four-colour picture and the frame refreshes as it always does. Switching back gives every photo its PicPak-app look again.</p>
+        <p class="hint" id="photo-style-status" role="status"></p>
       </section>
       <section class="set-card" id="set-defaults">
         <header><h3>Defaults for new screens</h3><p>Every screen you add starts with these. Change one screen in its Screen settings.</p></header>
