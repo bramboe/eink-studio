@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .config import Settings
-from .render import render_flat, render_rgb
+from .render import item_colour_style, render_flat, render_rgb
 from .render.templates import TEMPLATE_SPECS, create_template
 from .devices import (
     display_item,
@@ -86,7 +86,7 @@ def _render_item(
     """Draw the item again, save it and put it on the screens that show it."""
     image = create_template(metadata["template"], values, stale_since=stale_since)
     photo = metadata.get("type") == "photo"
-    result = (render_rgb if photo else render_flat)(image.tobytes())
+    result = (render_rgb if photo else render_flat)(image.tobytes(), item_colour_style(metadata))
     metadata["template_values"] = values
     metadata["config"] = values
     metadata["updated_at"] = current.astimezone(timezone.utc).isoformat()

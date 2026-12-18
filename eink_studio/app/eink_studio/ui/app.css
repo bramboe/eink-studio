@@ -1118,3 +1118,7 @@ body[data-page=playlists] .content-head [data-upload],body[data-page=playlists] 
 .set-address{margin-top:14px}
 .set-address b{overflow-wrap:anywhere}
 .set-address .btn{margin-top:8px;max-width:100%;height:auto;min-height:36px;white-space:normal;overflow-wrap:anywhere}
+/* A photo's own colours, under the editor preview. */
+.photo-colours{display:grid;gap:6px;justify-items:start;margin:10px 0 2px}
+.photo-colours[hidden]{display:none}
+.photo-colours .seg .chip{margin-left:6px;padding:0 8px;font-size:11px}

@@ -27,7 +27,15 @@ from eink_studio.panels import (
 )
 from eink_studio.ics import load_url as load_ics_url
 from eink_studio.refresh import clear_failure
-from eink_studio.render import HEIGHT, WIDTH, fit_image, render_flat, render_rgb
+from eink_studio.render import (
+    HEIGHT,
+    COLOUR_STYLES,
+    WIDTH,
+    fit_image,
+    item_colour_style,
+    render_flat,
+    render_rgb,
+)
 from eink_studio.render.templates import TEMPLATE_SPECS, create_template, font_catalog
 from eink_studio.schedule import (
     _write as _write_schedule,
@@ -393,6 +401,10 @@ def build_router(settings: Settings):
                 raise
             except Exception as err:  # noqa: BLE001 - bad image data
                 raise HTTPException(400, f"Could not read the drawing: {err}") from err
+        if "colour_style" in payload:
+            if payload["colour_style"] not in COLOUR_STYLES:
+                raise HTTPException(422, "Choose classic or better")
+            metadata["colour_style"] = payload["colour_style"]
         if item_type == "photo":
             original_path = path / "original.png"
             if not original_path.is_file():
@@ -448,7 +460,7 @@ def build_router(settings: Settings):
                     raise HTTPException(422, str(err)) from err
                 metadata["template_values"] = config
                 metadata["config"] = config
-            result = render_rgb(adjusted.tobytes())
+            result = render_rgb(adjusted.tobytes(), item_colour_style(metadata))
             metadata["adjust"] = {"brightness": brightness, "contrast": contrast}
             metadata["source_filename"] = metadata.get("source_filename")
             adjusted.save(source_path, format="PNG", optimize=True)
@@ -458,9 +470,9 @@ def build_router(settings: Settings):
                     template_id, config, source, stale_since=metadata.get("stale_since")
                 )
                 result = (
-                    render_rgb(rendered.tobytes())
+                    render_rgb(rendered.tobytes(), item_colour_style(metadata))
                     if item_type == "photo"
-                    else render_flat(rendered.tobytes())
+                    else render_flat(rendered.tobytes(), item_colour_style(metadata))
                 )
             except ValueError as err:
                 raise HTTPException(422, str(err)) from err

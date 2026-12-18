@@ -267,6 +267,7 @@ async function openItemEditor(item = null, type = "photo") {
   const photo = spec.id === "photo";
   $("#photo-field").hidden = !spec.needs_image || !!item || spec.id === "drawing"; setField($("#item-photo"), "");
   $("#photo-adjust").hidden = !item || !photo; setOriginal(false); $("#show-original").hidden = !item || !photo;
+  showItemStyle(item || null);
   $("#live-refresh").checked = !!sr.enabled; setField($("#live-interval"), String(sr.interval_minutes || 60));
   syncEditorFields();
   setupDrawing(spec.id === "drawing" ? (item || "new") : null);
@@ -542,6 +543,30 @@ function setOriginal(on) {
 $("#show-original").addEventListener("click", () => {
   const on = $("#show-original").getAttribute("aria-pressed") !== "true"; setOriginal(on); showSaved();
 });
+/* ---------- colours: each item has its own style ---------- */
+const ITEM_STYLE_HINT = {
+  classic: () => "Exactly the picture the PicPak app would send.",
+  better: item => isPhoto(item)
+    ? "Dithered against the colours a real PicPak panel shows: cleaner shadows, fewer loose specks, browns stay brown. Measured on other frames, so yours may differ a little."
+    : "Each colour becomes the ink that looks nearest on a real PicPak panel, so in-between colours such as orange or grey pick a better ink. Letters stay crisp: nothing is dithered.",
+};
+function showItemStyle(item) {
+  $("#photo-colours").hidden = !item; if (!item) return;
+  const style = item.colour_style === "better" ? "better" : "classic";
+  $$("[data-item-style]").forEach(b => { const on = b.dataset.itemStyle === style; b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); });
+  $("#photo-colours-hint").textContent = ITEM_STYLE_HINT[style](item);
+}
+$$("[data-item-style]").forEach(b => b.addEventListener("click", async () => {
+  const it = state.edit; if (!it || b.classList.contains("on")) return;
+  const before = it.colour_style || "classic", buttons = $$("[data-item-style]");
+  showItemStyle({ ...it, colour_style: b.dataset.itemStyle }); buttons.forEach(x => x.disabled = true);
+  try {
+    const saved = await api(`designs/${it.id}`, json("PUT", { colour_style: b.dataset.itemStyle }));
+    if (state.edit?.id === saved.id) { state.edit = saved; if (isPhoto(saved)) setOriginal(false); showSaved(); }
+    refresh("designs").catch(() => {});
+  } catch (error) { showItemStyle({ ...it, colour_style: before }); toast(error.message); }
+  finally { buttons.forEach(x => x.disabled = false); }
+}));
 let adjustTimer = null;
 ["#photo-brightness", "#photo-contrast"].forEach(s => $(s).addEventListener("input", () => {
   if (!state.edit) return; clearTimeout(adjustTimer);

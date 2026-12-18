@@ -11,7 +11,7 @@ from . import __version__
 from .config import Settings, load_settings
 from .ha_installer import bundled_version, ensure_integration
 from .move import import_moved_data
-from .panels import load_photo_style, public_panels
+from .panels import give_items_their_style, public_panels
 from .render import FRAME_BYTES, HEIGHT, WIDTH
 from .start_screen import app_address
 from .devices import (
@@ -36,7 +36,7 @@ def _integration_status(integration, seen: str | None) -> str:
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or load_settings()
     import_moved_data(settings)
-    load_photo_style(settings)
+    give_items_their_style(settings)
 
     @asynccontextmanager
     async def lifespan(app):

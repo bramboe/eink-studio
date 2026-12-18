@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.33
+
+### Changed
+- Every item has its own colour style, whatever its type: photos, text, agendas, lists and drawings. Choose "As in the PicPak app" or "Richer colours" (experimental) under the preview when you open an item. Changing one item leaves the others as they are.
+- In text and graphics nothing is dithered, so letters stay crisp. With "Richer colours" each colour takes the ink that looks nearest on a real PicPak panel. A dark red, a pink or a brown becomes red instead of black or white.
+- Settings now calls this section Colours. It picks the style new items start with. Items you already have keep their own.
+- After the update, photos keep the style that applied to the whole app in 0.1.32, so none of them changes how it looks.
+
 ## 0.1.32
 
 ### Added

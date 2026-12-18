@@ -339,3 +339,19 @@ def quantize_photo(rgb: bytes, width: int = WIDTH, height: int = HEIGHT) -> byte
         target[exact] = INK_LAB[code]
     codes = _dbs(_diffuse(target, allow), target, allow)
     return bytearray(codes.tobytes())
+
+
+# ---------- text and graphics: no dithering, the nearest real ink ----------
+def quantize_flat_inks(rgb: bytes, width: int = WIDTH, height: int = HEIGHT) -> bytearray:
+    """Each pixel to the ink that looks nearest on a real panel, without dithering, so letters stay crisp. The
+    four logical inks stay themselves; in-between colours (an orange, a grey, a soft edge) pick their ink by
+    what the panel really shows instead of by pure-RGB maths."""
+    n = width * height
+    if len(rgb) != n * 3:
+        raise ValueError(f"expected {n * 3} RGB bytes, got {len(rgb)}")
+    pixels = np.frombuffer(rgb, dtype=np.uint8).reshape(n, 3)
+    target = fit_to_panel(srgb_to_lab(pixels))
+    codes = np.argmin(((target[:, None, :] - INK_LAB[None, :, :]) ** 2).sum(-1), axis=1).astype(np.uint8)
+    for code, colour in enumerate(PALETTE):
+        codes[np.all(pixels == colour, axis=-1)] = code
+    return bytearray(codes.tobytes())
