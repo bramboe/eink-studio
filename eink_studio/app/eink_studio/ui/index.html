@@ -241,7 +241,8 @@
               <button type="button" data-shape="portrait" role="radio" title="On a portrait screen" aria-label="Portrait screen"><i class="sheet-ic tall"></i></button>
             </div><button type="button" id="show-original" class="btn icon view-btn" aria-pressed="false" title="Show original" aria-label="Show original" hidden><svg class="i"><use href="#i-panel"/></svg></button></div>
           <div id="photo-colours" class="photo-colours" hidden>
-            <div class="seg" role="radiogroup" aria-label="Colours">
+            <span class="lbl">Colours on a PicPak</span>
+            <div class="seg" role="radiogroup" aria-label="Colours on a PicPak">
               <button type="button" role="radio" data-item-style="classic">As in the PicPak app</button><button type="button" role="radio" data-item-style="better">Richer colours <span class="chip warn">Experimental</span></button>
             </div>
             <small class="hint" id="photo-colours-hint"></small>
@@ -352,7 +353,7 @@
   <dialog id="settings-dialog" class="sheet-dialog" aria-labelledby="settings-heading">
     <div class="sheet settings-sheet"><header class="sheet-head"><div class="grow"><p class="eyebrow">E-Ink Studio</p><h2 id="settings-heading">Settings</h2></div><button class="hbtn close-settings" aria-label="Close settings"><svg class="i"><use href="#i-x"/></svg></button></header>
     <nav class="set-nav" aria-label="Settings sections">
-      <a href="#set-appearance">Appearance</a><a href="#set-photos">Colours</a><a href="#set-defaults">New screens</a><a href="#set-ha">Home Assistant</a><a href="#set-sources">Sources</a><a href="#set-library">Library</a><a href="#set-about">About</a>
+      <a href="#set-appearance">Appearance</a><a href="#set-photos" id="set-photos-link">PicPak colours</a><a href="#set-defaults">New screens</a><a href="#set-ha">Home Assistant</a><a href="#set-sources">Sources</a><a href="#set-library">Library</a><a href="#set-about">About</a>
     </nav>
     <div class="sheet-body settings-body">
       <section class="set-card" id="set-appearance">
@@ -368,9 +369,9 @@
         <p class="hint">On wide screens. You can also switch with the menu button at the top of the sidebar.</p>
       </section>
       <section class="set-card" id="set-photos">
-        <header><h3>Colours</h3><p>How new items are turned into the panel's four colours. Each item can have its own: open it and choose under the preview. Text and graphics stay crisp either way.</p></header>
+        <header><h3>PicPak colours</h3><p>How new items are turned into the four colours of a PicPak panel. Each item can have its own: open it and choose under the preview. Text and graphics stay crisp either way. Other kinds of screen are not affected: their colours have not been measured.</p></header>
         <h4 class="set-sub">New items start with</h4>
-        <div class="seg theme-seg" role="radiogroup" aria-label="Photo colours">
+        <div class="seg theme-seg" role="radiogroup" aria-label="PicPak colours for new items">
           <button type="button" role="radio" data-photo-style="classic">As in the PicPak app</button><button type="button" role="radio" data-photo-style="better">Richer colours <span class="chip warn">Experimental</span></button>
         </div>
         <div class="photo-compare" id="photo-compare">

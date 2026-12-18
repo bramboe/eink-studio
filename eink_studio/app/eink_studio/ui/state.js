@@ -44,6 +44,9 @@ const isPhoto = item => typeOf(item) === "photo" || item.type === "photo";
 const PICPAK = { id: "picpak_42", name: "PicPak 4.2″", model: "PicPak", size: "4.2″", width: 400, height: 300, colours: ["black", "white", "yellow", "red"], colour_label: "4 colours", connections: ["ble", "ble_wifi"], button: true, case_colours: true };
 const panelById = id => state.info?.panels?.find(p => p.id === (id || "picpak_42")) || PICPAK;
 const panelOf = d => panelById(d?.panel);
+/* The colour style is measured for PicPak panels only: it matters while you have a PicPak, or no screen yet. */
+const hasPicPak = () => !state.devices.length || state.devices.some(d => panelOf(d).id === "picpak_42");
+const hasOtherPanel = () => state.devices.some(d => panelOf(d).id !== "picpak_42");
 const isPortrait = d => d?.settings?.orientation === "portrait";
 const ORIENTATIONS = [["landscape", "Landscape"], ["portrait", "Portrait"]];
 const shapeOf = d => isPortrait(d) ? "portrait" : "landscape";
@@ -85,7 +88,7 @@ const upToDate = d => d.available !== false && !d.removing && !d.pending?.length
 const CONNECTIONS = { ble: "Bluetooth", ble_wifi: "Bluetooth and Wi-Fi", wifi: "Wi-Fi" };
 const INK_HEX = { black: "#17171a", white: "#f4f3ee", red: "#d8342a", yellow: "#f2c230", blue: "#2f5fb3", green: "#2f8a4c" };
 
-export { startImage, ago, itemTrouble, upToDate, $, state, plural, icon, esc, $$, setField, enc, HOUSINGS, touchFirst, TILE_TYPES, typeInfo, typeOf, TYPES, isPhoto, pointer, panelOf, panelById, isPortrait, ORIENTATIONS, shapeOf, itemPreview, previewV, itemOriginal, usualShape, itemScreen, CONNECTIONS, INK_HEX };
+export { startImage, ago, itemTrouble, upToDate, $, state, plural, icon, esc, $$, setField, enc, HOUSINGS, touchFirst, TILE_TYPES, typeInfo, typeOf, TYPES, isPhoto, pointer, panelOf, panelById, hasPicPak, hasOtherPanel, isPortrait, ORIENTATIONS, shapeOf, itemPreview, previewV, itemOriginal, usualShape, itemScreen, CONNECTIONS, INK_HEX };
 
 /* The version in an item's preview address: it changes when the item changes or is rendered again. */
 const previewV = item => encodeURIComponent((item?.updated_at || "") + (item?.rendered_at ? "~" + item.rendered_at : ""));

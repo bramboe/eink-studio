@@ -1,4 +1,4 @@
-import { $, $$, touchFirst, pointer, plural, state, esc } from "./state.js";
+import { $, $$, touchFirst, pointer, plural, state, esc, hasPicPak } from "./state.js";
 import { api, toast } from "./api.js";
 import { refresh, loadAll, setSideCollapsed } from "./navigation.js";
 import { renderScreens } from "./screens.js";
@@ -73,6 +73,8 @@ async function defaultsForm() {
 }
 // Colours: the style new items start with. Items you have keep theirs; each one changes in its editor.
 async function photoStyle() {
+  // Only while you have a PicPak (or no screen yet): other screens render one way.
+  $("#set-photos").hidden = $("#set-photos-link").hidden = !hasPicPak(); if (!hasPicPak()) return;
   const status = $("#photo-style-status"), buttons = $$("[data-photo-style]");
   const sides = $$("[data-photo-pick]");
   const show = style => {

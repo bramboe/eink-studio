@@ -1,4 +1,4 @@
-import { ago, itemTrouble, state, plural, $, $$, esc, setField, typeInfo, enc, isPhoto, usualShape, panelOf, itemScreen, shapeOf } from "./state.js";
+import { ago, itemTrouble, state, plural, $, $$, esc, setField, typeInfo, enc, isPhoto, usualShape, panelOf, hasPicPak, hasOtherPanel, itemScreen, shapeOf } from "./state.js";
 import { api, json, toast, designById, photoFile } from "./api.js";
 import { openMenu, closeMenu, trackMenu } from "./menu.js";
 import { openSources, refresh, renderAll } from "./navigation.js";
@@ -550,11 +550,12 @@ const ITEM_STYLE_HINT = {
     ? "Dithered against the colours a real PicPak panel shows: cleaner shadows, fewer loose specks, browns stay brown. Measured on other frames, so yours may differ a little."
     : "Each colour becomes the ink that looks nearest on a real PicPak panel, so in-between colours such as orange or grey pick a better ink. Letters stay crisp: nothing is dithered.",
 };
+// Only for PicPak panels: the inks of other screens have not been measured, so they always render one way.
 function showItemStyle(item) {
-  $("#photo-colours").hidden = !item; if (!item) return;
+  $("#photo-colours").hidden = !item || !hasPicPak(); if ($("#photo-colours").hidden) return;
   const style = item.colour_style === "better" ? "better" : "classic";
   $$("[data-item-style]").forEach(b => { const on = b.dataset.itemStyle === style; b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); });
-  $("#photo-colours-hint").textContent = ITEM_STYLE_HINT[style](item);
+  $("#photo-colours-hint").textContent = ITEM_STYLE_HINT[style](item) + (hasOtherPanel() ? " Other kinds of screen show this item as they always do." : "");
 }
 $$("[data-item-style]").forEach(b => b.addEventListener("click", async () => {
   const it = state.edit; if (!it || b.classList.contains("on")) return;

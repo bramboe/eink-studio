@@ -178,6 +178,15 @@ class ApiTests(unittest.TestCase):
         self.client.put(f"/api/designs/{one['id']}", json={"colour_style": "classic"})
         self.assertEqual(self._frame(one), self._frame(two))
 
+    def test_other_panels_ignore_the_style(self):
+        """Only PicPak inks are measured: a Spectra 6 screen renders an item the same in either style."""
+        item = self._photo()
+        spectra = self.client.get(f"/api/designs/{item['id']}/preview?panel=spectra6_133").content
+        self.client.put(f"/api/designs/{item['id']}", json={"colour_style": "better"})
+        self.assertEqual(
+            self.client.get(f"/api/designs/{item['id']}/preview?panel=spectra6_133").content, spectra
+        )
+
     def test_text_items_have_a_style_too(self):
         item = self._reminders()
         before = self._frame(item)

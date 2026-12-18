@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.34
+
+### Changed
+- The colour style only applies to PicPak screens, because only PicPak panels have been measured. In an item it is now called "Colours on a PicPak", and in Settings "PicPak colours". Other kinds of screen, such as the Spectra 6, show every item as they always did.
+- Without a PicPak among your screens, the choice is not shown. With no screens yet, it is, because new screens are PicPaks unless you choose otherwise.
+
 ## 0.1.33
 
 ### Changed
