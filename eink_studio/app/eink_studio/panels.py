@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import io
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
@@ -23,13 +22,12 @@ from PIL import Image, ImageDraw, ImageEnhance
 
 from .render import (
     HEIGHT,
-    PHOTO_STYLES,
+    COLOUR_STYLES,
     WIDTH,
     fit_image,
-    photo_style,
+    item_colour_style,
     render_flat,
     render_rgb,
-    set_photo_style,
 )
 from .render.templates import create_template
 from .storage import _read_json, write_json
@@ -104,24 +102,28 @@ def _palette_image(colours) -> Image.Image:
 ORIENTATIONS = ("landscape", "portrait")
 
 
-def render_for(panel: dict, image: Image.Image, photo: bool, portrait: bool = False) -> PanelRender:
+def render_for(
+    panel: dict, image: Image.Image, photo: bool, portrait: bool = False, style: str = "classic"
+) -> PanelRender:
     """Turn an RGB picture into this panel's frame bytes and preview. Photos are dithered; text stays crisp.
 
     A portrait screen hangs turned a quarter clockwise: the picture is upright (3:4), the frame is that picture
-    turned back to the panel's own landscape rows, and the preview stays upright."""
+    turned back to the panel's own landscape rows, and the preview stays upright. `style` is the item's colour
+    style on a PicPak (other panels have one way)."""
     if not portrait:
-        return _render_native(panel, image, photo)
-    native = _render_native(panel, image.convert("RGB").rotate(90, expand=True), photo)
+        return _render_native(panel, image, photo, style)
+    native = _render_native(panel, image.convert("RGB").rotate(90, expand=True), photo, style)
     upright = Image.open(io.BytesIO(native.preview)).rotate(-90, expand=True)
     buffer = io.BytesIO()
     upright.save(buffer, format="PNG", optimize=True)
     return PanelRender(native.frame, buffer.getvalue())
 
 
-def _render_native(panel: dict, image: Image.Image, photo: bool) -> PanelRender:
+def _render_native(panel: dict, image: Image.Image, photo: bool, style: str = "classic") -> PanelRender:
     if panel["id"] == "picpak_42":
         small = image if image.size == (WIDTH, HEIGHT) else fit_image(image)
-        result = (render_rgb if photo else render_flat)(small.convert("RGB").tobytes())
+        rgb = small.convert("RGB").tobytes()
+        result = render_rgb(rgb, style) if photo else render_flat(rgb, style)
         return PanelRender(result.frame, result.preview_png())
     size = (panel["width"], panel["height"])
     rgb = image.convert("RGB")
@@ -376,16 +378,15 @@ def design_render(folder: Path, design: dict, panel: dict, orientation: str = "l
     if (
         isinstance(stamp, dict)
         and stamp.get("updated_at") == design.get("updated_at")
-        and stamp.get("photo_style", "classic") == photo_style()
         and frame_path.is_file()
         and preview_path.is_file()
     ):
         return PanelRender(frame_path.read_bytes(), preview_path.read_bytes())
     image, photo = design_image(folder, design, panel, portrait)
-    result = render_for(panel, image, photo, portrait)
+    result = render_for(panel, image, photo, portrait, item_colour_style(design))
     frame_path.write_bytes(result.frame)
     preview_path.write_bytes(result.preview)
-    write_json(stamp_path, {"updated_at": design.get("updated_at"), "photo_style": photo_style()})
+    write_json(stamp_path, {"updated_at": design.get("updated_at")})
     return result
 
 
@@ -397,55 +398,45 @@ def design_slice(
     image, photo = design_image(folder, design, panel, portrait)
     left, right = image.width * index // count, image.width * (index + 1) // count
     sliced = image.crop((left, 0, right, image.height)).resize(image.size, Image.Resampling.LANCZOS)
-    return render_for(panel, sliced, photo, portrait)
+    return render_for(panel, sliced, photo, portrait, item_colour_style(design))
 
 
-# ---------- photo style: how photos are dithered, for the whole app ----------
+# ---------- colour style: each item has its own; Settings picks the one new items start with ----------
 def _photo_style_file(settings) -> Path:
     return settings.data_dir / "photos.json"
 
 
-def load_photo_style(settings) -> str:
-    """Apply the saved photo style (classic when none was saved)."""
+def default_colour_style(settings) -> str:
+    """The colour style a new item starts with (classic when none was chosen)."""
     saved = _read_json(_photo_style_file(settings), {})
     style = saved.get("style") if isinstance(saved, dict) else None
-    set_photo_style(style if style in PHOTO_STYLES else "classic")
-    return photo_style()
+    return style if style in COLOUR_STYLES else "classic"
 
 
-def save_photo_style(settings, style: str) -> None:
-    if style not in PHOTO_STYLES:
+def save_default_colour_style(settings, style: str) -> None:
+    if style not in COLOUR_STYLES:
         raise ValueError("Choose classic or better")
-    write_json(_photo_style_file(settings), {"style": style})
-    set_photo_style(style)
+    saved = _read_json(_photo_style_file(settings), {})
+    write_json(_photo_style_file(settings), {**(saved if isinstance(saved, dict) else {}), "style": style})
 
 
-def rerender_photos(settings) -> int:
-    """Render every photo in the library again in the current photo style. Returns how many changed.
-    Screens get the new picture the next time they are sent one."""
-    root = settings.data_dir / "designs"
-    panel = PANELS[DEFAULT_PANEL]
+def give_items_their_style(settings) -> int:
+    """Once: version 0.1.32 had one photo style for the whole app, and other items were always classic. Every
+    photo without a style of its own gets that one, so nothing changes how it looks. Returns how many got one."""
+    saved = _read_json(_photo_style_file(settings), {})
+    if not isinstance(saved, dict) or saved.get("per_item"):
+        return 0
+    style = default_colour_style(settings)
     count = 0
+    root = settings.data_dir / "designs"
     for folder in sorted(root.iterdir()) if root.is_dir() else []:
         design = _read_json(folder / "design.json", None)
-        if not isinstance(design, dict) or design.get("type", "photo") != "photo":
+        if not isinstance(design, dict) or design.get("type", "photo") != "photo" or "colour_style" in design:
             continue
-        if not any((folder / name).is_file() for name in ("original.png", "source.png")):
-            continue  # only its dithered preview is left: dithering that again would blur it
-        try:
-            image, photo = design_image(folder, design, panel)
-            if not photo:
-                continue
-            result = render_for(panel, image, True)
-        except (OSError, ValueError):
-            continue  # an item without a readable picture keeps what it has
-        (folder / "frame.bin").write_bytes(result.frame)
-        (folder / "preview.png").write_bytes(result.preview)
-        # Not updated_at: the item itself did not change (the library is sorted by it). Pages use this to
-        # fetch the new preview.
-        design["rendered_at"] = datetime.now(timezone.utc).isoformat()
+        design["colour_style"] = style
         write_json(folder / "design.json", design)
         count += 1
+    write_json(_photo_style_file(settings), {"style": style, "per_item": True})
     return count
 
 
@@ -501,16 +492,27 @@ def _latest_photo(settings) -> tuple[str, Image.Image] | None:
     return None
 
 
-def photo_style_compare(settings, style: str) -> bytes:
-    """How one photo looks on the panel in a photo style: the newest photo in the library (or a built-in sample),
+def _one_photo(settings, design_id: str) -> tuple[str, Image.Image] | None:
+    """One photo item as it is laid out on a landscape PicPak, with a key that changes when the item does."""
+    folder = settings.data_dir / "designs" / design_id
+    design = _read_json(folder / "design.json", None)
+    if not isinstance(design, dict) or design.get("type", "photo") != "photo":
+        return None
+    image, photo = design_image(folder, design, PANELS[DEFAULT_PANEL])
+    return (f"{design_id}:{design.get('updated_at')}", image) if photo else None
+
+
+def photo_style_compare(settings, style: str, design_id: str | None = None) -> bytes:
+    """How one photo looks on the panel in a photo style: that item, or else the newest photo in the library (or a
+    built-in sample),
     dithered in that style and shown in the colours the panel really has, so the two styles can be compared
     fairly. 400x300 PNG; a page shows it smaller, which mixes the dots much as the eye does at arm's length."""
     from .render import quantize_dither
     from .render.photo import INK_LINEAR, quantize_photo
 
-    if style not in PHOTO_STYLES:
+    if style not in COLOUR_STYLES:
         raise ValueError("Choose classic or better")
-    latest = _latest_photo(settings)
+    latest = _one_photo(settings, design_id) if design_id else _latest_photo(settings)
     key, image = latest if latest else ("sample", _sample_picture())
     if (key, style) in _compare_cache:
         return _compare_cache[(key, style)]

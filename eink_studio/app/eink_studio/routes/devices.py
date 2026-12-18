@@ -37,8 +37,8 @@ from eink_studio.devices import (
     name_from_serial,
     set_assignments,
 )
-from eink_studio.panels import photo_style_compare, rerender_photos, save_photo_style
-from eink_studio.render import PHOTO_STYLES, photo_style, render_flat
+from eink_studio.panels import default_colour_style, photo_style_compare, save_default_colour_style
+from eink_studio.render import COLOUR_STYLES, render_flat
 from eink_studio.render.identify import identify_image
 from eink_studio.start_screen import app_address, save_app_address, start_screen, start_version
 
@@ -51,7 +51,6 @@ from eink_studio.scheduler import _detach_devices_from_playlists, _test_rule
 
 def build_router(settings: Settings):
     router = APIRouter()
-    _photo_jobs: set[asyncio.Task] = set()  # library re-renders after a photo style change
 
     @router.get("/api/devices")
     async def list_devices() -> list[dict]:
@@ -525,30 +524,29 @@ def build_router(settings: Settings):
         except ValueError as err:
             raise HTTPException(422, str(err)) from err
 
-    @router.get("/api/settings/photos")
+    @router.get("/api/settings/colours")
     async def get_photo_style() -> dict:
-        return {"style": photo_style(), "updating": bool(_photo_jobs)}
+        """The photo style new photos start with. Each photo has its own, chosen in its editor."""
+        return {"style": default_colour_style(settings)}
 
-    @router.get("/api/settings/photos/compare/{style}")
-    async def photo_compare(style: str) -> Response:
-        """One photo from the library (or a built-in sample) as the panel shows it in this style."""
-        if style not in PHOTO_STYLES:
+    @router.get("/api/settings/colours/compare/{style}")
+    async def photo_compare(style: str, item: str | None = None) -> Response:
+        """A photo as the panel shows it in this style: item `item`, else the newest photo (or a sample)."""
+        if style not in COLOUR_STYLES:
             raise HTTPException(404, "Unknown photo style")
-        png = await asyncio.to_thread(photo_style_compare, settings, style)
+        if item is not None and not re.fullmatch(r"[0-9a-f]{32}", item):
+            raise HTTPException(404, "Item not found")
+        png = await asyncio.to_thread(photo_style_compare, settings, style, item)
         return Response(png, media_type="image/png", headers={"Cache-Control": "no-store"})
 
-    @router.put("/api/settings/photos")
+    @router.put("/api/settings/colours")
     async def set_photo_style(payload: dict = Body(...)) -> dict:
-        """Choose how photos are dithered; every photo in the library is rendered again in the background."""
+        """Choose the photo style new photos start with; photos you already have keep theirs."""
         style = payload.get("style")
-        if style not in PHOTO_STYLES:
+        if style not in COLOUR_STYLES:
             raise HTTPException(422, "Choose classic or better")
-        if style != photo_style():
-            save_photo_style(settings, style)
-            job = asyncio.create_task(asyncio.to_thread(rerender_photos, settings))
-            _photo_jobs.add(job)
-            job.add_done_callback(_photo_jobs.discard)
-        return {"style": style, "updating": bool(_photo_jobs)}
+        save_default_colour_style(settings, style)
+        return {"style": style}
 
     @router.get("/api/settings/new-screens")
     async def new_screen_defaults() -> dict:

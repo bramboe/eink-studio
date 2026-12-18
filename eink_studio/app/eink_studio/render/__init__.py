@@ -171,26 +171,21 @@ class RenderResult:
         return buf.getvalue()
 
 
-# How photos are dithered, for the whole app. classic: the PicPak app's own render, byte for byte.
-# better: against the panel's measured colours (render/photo.py).
-PHOTO_STYLES = ("classic", "better")
-_photo_style = "classic"
+# How an item's colours become the panel's four inks; each item has its own. classic: the PicPak app's own
+# render, byte for byte. better: against the colours a real panel shows (render/photo.py); photos are
+# dithered, text and graphics stay crisp.
+COLOUR_STYLES = ("classic", "better")
 
 
-def photo_style() -> str:
-    return _photo_style
+def item_colour_style(item: dict | None) -> str:
+    """The photo style of an item: its own choice, else classic."""
+    style = (item or {}).get("colour_style")
+    return style if style in COLOUR_STYLES else "classic"
 
 
-def set_photo_style(style: str) -> None:
-    global _photo_style
-    if style not in PHOTO_STYLES:
-        raise ValueError(f"unknown photo style {style!r}")
-    _photo_style = style
-
-
-def render_rgb(rgb: bytes, style: str | None = None) -> RenderResult:
-    """Render a photo, dithered in the app's photo style (or the style given)."""
-    if (style or _photo_style) == "better":
+def render_rgb(rgb: bytes, style: str = "classic") -> RenderResult:
+    """Render a photo, dithered in this photo style."""
+    if style == "better":
         from .photo import quantize_photo
 
         codes = quantize_photo(rgb)
@@ -199,9 +194,14 @@ def render_rgb(rgb: bytes, style: str | None = None) -> RenderResult:
     return RenderResult(codes, pack(codes))
 
 
-def render_flat(rgb: bytes) -> RenderResult:
-    """Render crisp text and graphics without error diffusion."""
-    codes = quantize_flat(rgb)
+def render_flat(rgb: bytes, style: str = "classic") -> RenderResult:
+    """Render crisp text and graphics without error diffusion, in this colour style."""
+    if style == "better":
+        from .photo import quantize_flat_inks
+
+        codes = quantize_flat_inks(rgb)
+    else:
+        codes = quantize_flat(rgb)
     return RenderResult(codes, pack(codes))
 
 

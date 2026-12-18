@@ -12,7 +12,8 @@ from fastapi import HTTPException
 from PIL import Image, ImageOps
 
 from .config import Settings
-from .render import HEIGHT, WIDTH, fit_image
+from .panels import default_colour_style
+from .render import HEIGHT, WIDTH, fit_image, render_flat, render_rgb
 from .render.templates import TEMPLATE_SPECS
 from .devices import (
     display_item,
@@ -140,6 +141,13 @@ def _store_design(
     design_type: str | None = None,
     adjust: dict | None = None,
 ) -> dict:
+    type_by_template = {item["id"]: item.get("type", "photo") for item in TEMPLATE_SPECS}
+    resolved_type = design_type or type_by_template.get(template_id or "", "photo")
+    style = default_colour_style(settings)
+    if style != "classic" and source_image is not None:
+        # The callers render the classic way; a new item starts in the chosen style.
+        renderer = render_rgb if resolved_type == "photo" else render_flat
+        result = renderer(fit_image(source_image).tobytes(), style)
     design_id = uuid.uuid4().hex
     root = settings.data_dir / "designs" / design_id
     root.mkdir(parents=True, exist_ok=False)
@@ -149,8 +157,6 @@ def _store_design(
         source_image.convert("RGB").save(root / "source.png", format="PNG", optimize=True)
     if original_image is not None:
         original_image.convert("RGB").save(root / "original.png", format="PNG", optimize=True)
-    type_by_template = {item["id"]: item.get("type", "photo") for item in TEMPLATE_SPECS}
-    resolved_type = design_type or type_by_template.get(template_id or "", "photo")
     normalized_adjust = adjust or {"brightness": 0, "contrast": 0}
     metadata = {
         "id": design_id,
@@ -165,6 +171,7 @@ def _store_design(
         "width": WIDTH,
         "height": HEIGHT,
         "frame_bytes": len(result.frame),
+        "colour_style": style,
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
     write_json(root / "design.json", metadata)

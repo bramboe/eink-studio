@@ -240,6 +240,12 @@
               <button type="button" data-shape="landscape" role="radio" title="On a landscape screen" aria-label="Landscape screen"><i class="sheet-ic"></i></button>
               <button type="button" data-shape="portrait" role="radio" title="On a portrait screen" aria-label="Portrait screen"><i class="sheet-ic tall"></i></button>
             </div><button type="button" id="show-original" class="btn icon view-btn" aria-pressed="false" title="Show original" aria-label="Show original" hidden><svg class="i"><use href="#i-panel"/></svg></button></div>
+          <div id="photo-colours" class="photo-colours" hidden>
+            <div class="seg" role="radiogroup" aria-label="Colours">
+              <button type="button" role="radio" data-item-style="classic">As in the PicPak app</button><button type="button" role="radio" data-item-style="better">Richer colours <span class="chip warn">Experimental</span></button>
+            </div>
+            <small class="hint" id="photo-colours-hint"></small>
+          </div>
           <div id="photo-adjust" class="adjust" hidden>
             <div class="frame-row"><small class="hint" id="frame-hint">Drag the photo to choose what shows, zoom to cut it closer. Landscape and portrait screens each keep their own framing and passe-partout size.</small><button type="button" class="btn text" id="photo-centre">Centre</button></div>
             <div class="mat-row"><span class="mat-title">Passe-partout</span><input id="mat-on" type="checkbox" class="sw" aria-label="Passe-partout"></div>
@@ -346,7 +352,7 @@
   <dialog id="settings-dialog" class="sheet-dialog" aria-labelledby="settings-heading">
     <div class="sheet settings-sheet"><header class="sheet-head"><div class="grow"><p class="eyebrow">E-Ink Studio</p><h2 id="settings-heading">Settings</h2></div><button class="hbtn close-settings" aria-label="Close settings"><svg class="i"><use href="#i-x"/></svg></button></header>
     <nav class="set-nav" aria-label="Settings sections">
-      <a href="#set-appearance">Appearance</a><a href="#set-photos">Photos</a><a href="#set-defaults">New screens</a><a href="#set-ha">Home Assistant</a><a href="#set-sources">Sources</a><a href="#set-library">Library</a><a href="#set-about">About</a>
+      <a href="#set-appearance">Appearance</a><a href="#set-photos">Colours</a><a href="#set-defaults">New screens</a><a href="#set-ha">Home Assistant</a><a href="#set-sources">Sources</a><a href="#set-library">Library</a><a href="#set-about">About</a>
     </nav>
     <div class="sheet-body settings-body">
       <section class="set-card" id="set-appearance">
@@ -362,7 +368,8 @@
         <p class="hint">On wide screens. You can also switch with the menu button at the top of the sidebar.</p>
       </section>
       <section class="set-card" id="set-photos">
-        <header><h3>Photos</h3><p>How photos are turned into the panel's four colours. Text and graphics stay crisp either way.</p></header>
+        <header><h3>Colours</h3><p>How new items are turned into the panel's four colours. Each item can have its own: open it and choose under the preview. Text and graphics stay crisp either way.</p></header>
+        <h4 class="set-sub">New items start with</h4>
         <div class="seg theme-seg" role="radiogroup" aria-label="Photo colours">
           <button type="button" role="radio" data-photo-style="classic">As in the PicPak app</button><button type="button" role="radio" data-photo-style="better">Richer colours <span class="chip warn">Experimental</span></button>
         </div>
@@ -371,8 +378,8 @@
           <button type="button" class="pc-side" data-photo-pick="better"><img alt="The same photo in richer colours" data-compare="better"><span>After: richer colours</span></button>
         </div>
         <p class="hint" id="photo-compare-note">Your newest photo (or a sample while the library has none), as the panel itself shows it: a little brighter than on the frame, so it reads on a screen. Tap a side to choose it.</p>
-        <p class="hint"><b>As in the PicPak app:</b> exactly the picture the PicPak app would send. <b>Richer colours:</b> uses the colours a real PicPak panel shows, measured on other PicPak frames by the PAPERBOI project. Shadows and bright parts keep their detail, there are fewer loose yellow and red specks and browns stay brown; photos look calmer than in the PicPak app.</p>
-        <p class="hint" id="photo-style-note"><b>Experimental.</b> The colours are worked out from measurements of other frames, so yours may look a little different, and preparing a photo takes a few seconds longer. It is safe for your frame: both styles send the same normal four-colour picture and the frame refreshes as it always does. Switching back gives every photo its PicPak-app look again.</p>
+        <p class="hint"><b>As in the PicPak app:</b> exactly the picture the PicPak app would send. <b>Richer colours:</b> uses the colours a real PicPak panel shows, measured on other PicPak frames by the PAPERBOI project. In photos, shadows and bright parts keep their detail, there are fewer loose yellow and red specks and browns stay brown. In text and graphics, in-between colours such as orange or grey pick the ink that looks nearest; letters stay crisp.</p>
+        <p class="hint" id="photo-style-note"><b>Experimental.</b> The colours are worked out from measurements of other frames, so yours may look a little different, and preparing a photo takes a few seconds longer. It is safe for your frame: both styles send the same normal four-colour picture and the frame refreshes as it always does. Items you already have keep the style they have.</p>
         <p class="hint" id="photo-style-status" role="status"></p>
       </section>
       <section class="set-card" id="set-defaults">
