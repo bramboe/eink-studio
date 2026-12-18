@@ -157,6 +157,29 @@ class ApiTests(unittest.TestCase):
     def test_rejects_unknown_style(self):
         self.assertEqual(self.client.put("/api/settings/photos", json={"style": "x"}).status_code, 422)
 
+    def test_before_and_after_show_a_sample_then_your_newest_photo(self):
+        def picture(style):
+            response = self.client.get(f"/api/settings/photos/compare/{style}")
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(response.headers["content-type"], "image/png")
+            image = Image.open(BytesIO(response.content))
+            self.assertEqual(image.size, (WIDTH, HEIGHT))
+            return response.content
+
+        sample = picture("classic"), picture("better")
+        self.assertNotEqual(*sample)
+        self.assertEqual(self.client.get("/api/settings/photos/compare/sparkly").status_code, 404)
+
+        image = BytesIO()
+        Image.new("RGB", (800, 600), (200, 120, 60)).save(image, format="PNG")
+        self.client.post(
+            "/api/designs", data={"name": "Orange"}, files={"file": ("o.png", image.getvalue(), "image/png")}
+        )
+        self.assertNotEqual(picture("better"), sample[1])
+        self.assertEqual(
+            self.client.get("/api/settings/photos").json()["style"], "classic"
+        )  # looking changes nothing
+
 
 if __name__ == "__main__":
     unittest.main()

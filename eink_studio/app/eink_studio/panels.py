@@ -447,3 +447,81 @@ def rerender_photos(settings) -> int:
         write_json(folder / "design.json", design)
         count += 1
     return count
+
+
+# ---------- photo style: before and after, for the Photos setting ----------
+_compare_cache: dict[tuple, bytes] = {}
+
+
+def _sample_picture() -> Image.Image:
+    """A built-in picture for when the library has no photo yet: a grey ramp, colour ramps and skin tones."""
+    picture = Image.new("RGB", (WIDTH, HEIGHT))
+    draw = ImageDraw.Draw(picture)
+    for x in range(WIDTH):
+        v = round(255 * x / (WIDTH - 1))
+        draw.line([(x, 0), (x, 59)], fill=(v, v, v))
+        hue = Image.new("HSV", (1, 1), (round(255 * x / WIDTH), 255, 255)).convert("RGB").getpixel((0, 0))
+        draw.line([(x, 60), (x, 119)], fill=hue)
+        soft = tuple(round(c * 0.55 + 255 * 0.25) for c in hue)
+        draw.line([(x, 120), (x, 179)], fill=soft)
+    tones = [
+        (250, 218, 192),
+        (222, 171, 135),
+        (166, 115, 82),
+        (108, 69, 46),
+        (64, 38, 26),
+        (146, 166, 204),
+        (90, 140, 77),
+        (205, 50, 40),
+    ]
+    width = WIDTH // len(tones)
+    for i, colour in enumerate(tones):
+        draw.rectangle([i * width, 180, (i + 1) * width - 1, HEIGHT - 1], fill=colour)
+    return picture
+
+
+def _latest_photo(settings) -> tuple[str, Image.Image] | None:
+    """The most recently changed photo in the library that still has its original, at the PicPak's size."""
+    root = settings.data_dir / "designs"
+    found = []
+    for folder in root.iterdir() if root.is_dir() else []:
+        design = _read_json(folder / "design.json", None)
+        if not isinstance(design, dict) or design.get("type", "photo") != "photo":
+            continue
+        if design.get("template") not in (None, "photo") or not (folder / "original.png").is_file():
+            continue
+        found.append((str(design.get("updated_at") or ""), folder, design))
+    for stamp, folder, design in sorted(found, key=lambda f: f[0], reverse=True):
+        try:
+            image, photo = design_image(folder, design, PANELS[DEFAULT_PANEL])
+        except (OSError, ValueError):
+            continue
+        if photo:
+            return f"{folder.name}:{stamp}", image
+    return None
+
+
+def photo_style_compare(settings, style: str) -> bytes:
+    """How one photo looks on the panel in a photo style: the newest photo in the library (or a built-in sample),
+    dithered in that style and shown in the colours the panel really has, so the two styles can be compared
+    fairly. 400x300 PNG; a page shows it smaller, which mixes the dots much as the eye does at arm's length."""
+    from .render import quantize_dither
+    from .render.photo import INK_LINEAR, quantize_photo
+
+    if style not in PHOTO_STYLES:
+        raise ValueError("Choose classic or better")
+    latest = _latest_photo(settings)
+    key, image = latest if latest else ("sample", _sample_picture())
+    if (key, style) in _compare_cache:
+        return _compare_cache[(key, style)]
+    rgb = (image if image.size == (WIDTH, HEIGHT) else fit_image(image)).convert("RGB").tobytes()
+    codes = quantize_photo(rgb) if style == "better" else quantize_dither(rgb)
+    # The panel's white reflects about a third of the light: 1.6 x brighter, so it is not a dark grey on a monitor.
+    light = np.clip(INK_LINEAR[np.frombuffer(bytes(codes), np.uint8).reshape(HEIGHT, WIDTH)] * 1.6, 0, 1)
+    srgb = np.where(light <= 0.0031308, 12.92 * light, 1.055 * light ** (1 / 2.4) - 0.055)
+    buffer = io.BytesIO()
+    Image.fromarray((srgb * 255 + 0.5).astype(np.uint8)).save(buffer, format="PNG", optimize=True)
+    if len(_compare_cache) > 8:
+        _compare_cache.clear()
+    _compare_cache[(key, style)] = buffer.getvalue()
+    return _compare_cache[(key, style)]

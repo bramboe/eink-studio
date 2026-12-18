@@ -74,7 +74,15 @@ async function defaultsForm() {
 // Photos: the app-wide photo style. Changing it renders the library again on the server.
 async function photoStyle() {
   const status = $("#photo-style-status"), buttons = $$("[data-photo-style]");
-  const show = style => buttons.forEach(b => { const on = b.dataset.photoStyle === style; b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); });
+  const sides = $$("[data-photo-pick]");
+  const show = style => {
+    buttons.forEach(b => { const on = b.dataset.photoStyle === style; b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); });
+    sides.forEach(s => s.classList.toggle("on", s.dataset.photoPick === style));
+  };
+  // Before and after: the newest photo in the library (or a sample), as the panel shows it in each style.
+  const stamp = Date.now();
+  $$("[data-compare]").forEach(img => { img.src = `api/settings/photos/compare/${img.dataset.compare}?v=${stamp}`; });
+  sides.forEach(s => s.onclick = () => buttons.find(b => b.dataset.photoStyle === s.dataset.photoPick)?.click());
   const wait = async () => {
     status.textContent = "Updating the photos in your library…";
     while ((await api("settings/photos")).updating) await new Promise(r => setTimeout(r, 1500));

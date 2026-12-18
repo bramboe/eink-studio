@@ -37,7 +37,7 @@ from eink_studio.devices import (
     name_from_serial,
     set_assignments,
 )
-from eink_studio.panels import rerender_photos, save_photo_style
+from eink_studio.panels import photo_style_compare, rerender_photos, save_photo_style
 from eink_studio.render import PHOTO_STYLES, photo_style, render_flat
 from eink_studio.render.identify import identify_image
 from eink_studio.start_screen import app_address, save_app_address, start_screen, start_version
@@ -528,6 +528,14 @@ def build_router(settings: Settings):
     @router.get("/api/settings/photos")
     async def get_photo_style() -> dict:
         return {"style": photo_style(), "updating": bool(_photo_jobs)}
+
+    @router.get("/api/settings/photos/compare/{style}")
+    async def photo_compare(style: str) -> Response:
+        """One photo from the library (or a built-in sample) as the panel shows it in this style."""
+        if style not in PHOTO_STYLES:
+            raise HTTPException(404, "Unknown photo style")
+        png = await asyncio.to_thread(photo_style_compare, settings, style)
+        return Response(png, media_type="image/png", headers={"Cache-Control": "no-store"})
 
     @router.put("/api/settings/photos")
     async def set_photo_style(payload: dict = Body(...)) -> dict:
