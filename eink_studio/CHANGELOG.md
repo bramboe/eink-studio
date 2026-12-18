@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.32
+
+### Added
+- Settings has a new Photos section. "As in the PicPak app" stays the default and gives exactly the picture the PicPak app would send.
+- "Richer colours" (experimental) works with the colours a real PicPak panel shows, measured on other PicPak frames by the PAPERBOI project:
+  - shadows and bright parts keep their detail;
+  - browns stay brown, and gradients stay smooth;
+  - yellows get no black specks.
+- Switching styles prepares every photo in the library again. Both styles send the same normal four-colour picture, so nothing changes on the frame.
+- Under the choice, a before and after shows your newest photo (or a sample) in both styles, in the colours the panel really has. Tap a side to choose it.
+
 ## 0.1.31
 
 ### Added
