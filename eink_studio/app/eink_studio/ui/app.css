@@ -1122,3 +1122,4 @@ body[data-page=playlists] .content-head [data-upload],body[data-page=playlists] 
 .photo-colours{display:grid;gap:6px;justify-items:start;margin:10px 0 2px}
 .photo-colours[hidden]{display:none}
 .photo-colours .seg .chip{margin-left:6px;padding:0 8px;font-size:11px}
+.photo-colours>.lbl{font-size:13px;font-weight:600;color:var(--fg)}

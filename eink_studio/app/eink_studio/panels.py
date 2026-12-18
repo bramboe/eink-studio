@@ -120,6 +120,7 @@ def render_for(
 
 
 def _render_native(panel: dict, image: Image.Image, photo: bool, style: str = "classic") -> PanelRender:
+    # The colour style is for PicPak panels only: their inks are measured. Other panels ignore it.
     if panel["id"] == "picpak_42":
         small = image if image.size == (WIDTH, HEIGHT) else fit_image(image)
         rgb = small.convert("RGB").tobytes()
