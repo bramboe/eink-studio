@@ -31,6 +31,7 @@ from eink_studio.render.photo import (  # noqa: E402
     _RGB_TO_XYZ as RGB_TO_XYZ,
     INK_LAB,
     fit_to_panel,
+    ink_rules,
     lab_to_linear,
     quantize_photo,
     srgb_to_lab,
@@ -84,6 +85,19 @@ class RenderTests(unittest.TestCase):
         black = codes == 0
         clumps = black[:-1, :-1] & black[1:, :-1] & black[:-1, 1:] & black[1:, 1:]
         self.assertLess(clumps.mean(), 0.01)
+
+    def test_golden_yellow_has_no_black_specks(self):
+        """A golden yellow is mixed from yellow with red and white, not with black dots that read as dirt."""
+        codes = quantize_photo(_flat((239, 192, 64)))
+        self.assertLess(codes.count(0) / len(codes), 0.03)
+        self.assertGreater(codes.count(2) / len(codes), 0.6)
+
+    def test_a_smooth_red_to_yellow_gradient_has_no_seam(self):
+        """Both colour inks may be used all along a red-to-yellow gradient, so no edge appears where one stops."""
+        ramp = np.linspace((150, 40, 40), (240, 190, 60), WIDTH)
+        pixels = np.broadcast_to(ramp, (HEIGHT, WIDTH, 3)).astype(np.uint8)
+        _, allow = ink_rules(fit_to_panel(srgb_to_lab(pixels)))
+        self.assertEqual(set(np.unique(allow).tolist()), {0b1111})
 
     def test_deep_shadows_and_bright_skies_stay_clean(self):
         self.assertEqual(set(quantize_photo(_flat((12, 12, 12)))), {0})

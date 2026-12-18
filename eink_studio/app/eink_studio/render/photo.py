@@ -16,7 +16,8 @@ This render:
   4. improves that with Direct Binary Search (Analoui & Allebach 1992): a pixel takes another allowed ink when that
      brings the picture, as the eye sees it at arm's length, closer to the target. Lightness is judged with a
      sharper eye than colour. To run in numpy, pixels far enough apart that they cannot affect each other's
-     judgement are tried at the same time.
+     judgement are tried at the same time. A dot much lighter or darker than what it aims for costs extra, so
+     mixes stay calm (yellow with red, not yellow with black).
 
 Pixels that are exactly one of the four logical inks (a passe-partout, a clock face) keep that ink, so they stay one
 clean colour.
@@ -56,6 +57,10 @@ SHADOW, HIGHLIGHT = 0.08, 0.96
 FADE_FROM, FADE_TO = 0.08, 0.20
 # The eye at arm's length, in pixels: how far it blurs lightness and colour.
 EYE_LIGHTNESS, EYE_COLOUR = 1.0, 2.0
+# A dot more than SPECK_FROM (in L*) lighter or darker than what is aimed for there costs SPECK_COST per L* beyond
+# that, squared. Without it a golden yellow is mixed from yellow and black dots, which reads as dirt; with it, from
+# yellow, red and white. Dark tones, where black and red are both close, are left alone.
+SPECK_COST, SPECK_FROM = 0.2, 20.0
 DBS_PASSES = 4
 
 _WHITE_XYZ = np.array((0.95047, 1.0, 1.08883))
@@ -178,8 +183,9 @@ def ink_rules(target: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     keep = np.clip((_blur(wy + wr, 2.0) - FADE_FROM) / (FADE_TO - FADE_FROM), 0.0, 1.0)
     aim = grey + keep[..., None] * (wy[..., None] * yv + wr[..., None] * rv)
     allow = np.full(L.shape, (1 << BLACK) | (1 << WHITE), dtype=np.uint8)
-    allow |= np.where(_blur(wy, 2.0) * keep > 0.02, 1 << YELLOW, 0).astype(np.uint8)
-    allow |= np.where(_blur(wr, 2.0) * keep > 0.02, 1 << RED, 0).astype(np.uint8)
+    # Where a tint is kept, both colour inks may be used: an orange mixes best from yellow and red, and a hard
+    # switch between "only yellow" and "yellow and red" would show as a seam across a smooth gradient.
+    allow |= np.where(_blur(wy + wr, 2.0) * keep > 0.02, (1 << YELLOW) | (1 << RED), 0).astype(np.uint8)
     return np.concatenate((L[..., None], aim), -1), allow
 
 
@@ -264,6 +270,11 @@ def _dbs(codes: np.ndarray, target: np.ndarray, allow: np.ndarray, passes: int =
     R = max(r for _, r in eyes)
     S = 2 * R + 1
     ok = (allow[..., None] >> np.arange(4)) & 1 == 1
+    # A dot much lighter or darker than what it aims for reads as a speck, even where the average is right. Only
+    # where colour inks may be used: there another mix gives nearly the same colour, in a grey there is none.
+    off = np.abs(INK_LAB[None, None, :, 0] - target[..., None, 0])  # (h, w, 4)
+    tinted = (allow & ((1 << YELLOW) | (1 << RED)) != 0)[..., None]
+    speck = np.where(tinted, SPECK_COST * np.maximum(off - SPECK_FROM, 0.0) ** 2, 0.0)
 
     e = np.take_along_axis(v, codes[..., None, None].astype(np.intp), 2)[..., 0, :] - t
     ce = []
@@ -277,32 +288,38 @@ def _dbs(codes: np.ndarray, target: np.ndarray, allow: np.ndarray, passes: int =
     patches = [np.outer(g, g) for g, _ in eyes]
     centre = np.array([p[r, r] for p, (_, r) in zip(patches, eyes)])
 
+    # The order in which the grids are tried changes every pass (fixed seed, so a photo always renders the same):
+    # in one fixed order the grid's spacing shows through as a faint check pattern.
+    rng = np.random.default_rng(0)
+    offsets = [(oy, ox) for oy in range(S) for ox in range(S)]
     for _ in range(passes):
         changed = 0
-        for oy in range(S):
-            for ox in range(S):
-                ys, xs = np.mgrid[oy:height:S, ox:width:S]
-                if ys.size == 0:
-                    continue
-                ys, xs = ys.ravel(), xs.ravel()
-                cur = codes[ys, xs]
-                vp = v[ys, xs]  # (n, 4, 3)
-                d = vp - vp[np.arange(len(cur)), cur][:, None, :]  # (n, 4, 3)
-                local = np.stack([ce[c][ys + R, xs + R] for c in range(3)], -1)  # (n, 3)
-                cost = (d * d * centre).sum(-1) + 2 * (d * local[:, None, :]).sum(-1)
-                cost[~ok[ys, xs]] = np.inf
-                best = cost.argmin(1)
-                take = cost[np.arange(len(cur)), best] < -1e-12
-                if not take.any():
-                    continue
-                ys, xs, best = ys[take], xs[take], best[take]
-                dd = d[take, best]  # (m, 3)
-                codes[ys, xs] = best
-                changed += len(ys)
-                for c, (patch, (_, r)) in enumerate(zip(patches, eyes)):
-                    oyy = ys[:, None, None] + R + np.arange(-r, r + 1)[None, :, None]
-                    oxx = xs[:, None, None] + R + np.arange(-r, r + 1)[None, None, :]
-                    ce[c][oyy, oxx] += patch[None] * dd[:, c, None, None]
+        for k in rng.permutation(len(offsets)):
+            oy, ox = offsets[k]
+            ys, xs = np.mgrid[oy:height:S, ox:width:S]
+            if ys.size == 0:
+                continue
+            ys, xs = ys.ravel(), xs.ravel()
+            cur = codes[ys, xs]
+            vp = v[ys, xs]  # (n, 4, 3)
+            d = vp - vp[np.arange(len(cur)), cur][:, None, :]  # (n, 4, 3)
+            local = np.stack([ce[c][ys + R, xs + R] for c in range(3)], -1)  # (n, 3)
+            cost = (d * d * centre).sum(-1) + 2 * (d * local[:, None, :]).sum(-1)
+            sp = speck[ys, xs]
+            cost += sp - sp[np.arange(len(cur)), cur][:, None]
+            cost[~ok[ys, xs]] = np.inf
+            best = cost.argmin(1)
+            take = cost[np.arange(len(cur)), best] < -1e-12
+            if not take.any():
+                continue
+            ys, xs, best = ys[take], xs[take], best[take]
+            dd = d[take, best]  # (m, 3)
+            codes[ys, xs] = best
+            changed += len(ys)
+            for c, (patch, (_, r)) in enumerate(zip(patches, eyes)):
+                oyy = ys[:, None, None] + R + np.arange(-r, r + 1)[None, :, None]
+                oxx = xs[:, None, None] + R + np.arange(-r, r + 1)[None, None, :]
+                ce[c][oyy, oxx] += patch[None] * dd[:, c, None, None]
         if changed == 0:
             break
     return codes
