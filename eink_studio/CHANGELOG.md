@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.1.43
+
+### Added
+- Install E-Ink Studio firmware on several PicPaks in one go. Hold the round button of each frame for about 3 seconds, choose *Install firmware on several frames* in Add screen, and tick them. Two are installed at the same time and the rest follows. This is for frames with their original firmware.
+- New frame firmware 0.1.4: your router shows a frame as, for example, `picpak-red-fe3a`, with the colour of its case and the end of its address. Frames that already have E-Ink Studio firmware keep their version and name.
+
+### Changed
+- Add screen now asks one thing per step: which firmware, the name and place, and what the screen shows first. For each firmware you see what it gives and what it costs. Installing E-Ink Studio firmware stays optional.
+- After an installation the app asks for the code of that frame right away, instead of going back to the list.
+- When a frame says the colour of its case, Add screen shows it and no longer asks.
+
+### Fixed
+- Add screen shows the name of the Bluetooth proxy and suggests its area.
+
+### Good to know
+- Restart Home Assistant once after this update, so it loads the part that installs several frames.
+- E-Ink Studio firmware on a frame cannot be updated over Bluetooth or Wi-Fi yet.
+- Installing on several frames, the new steps and frame firmware 0.1.4 have not been tried on real frames yet.
+
 ## 0.1.42
 
 ### Added
