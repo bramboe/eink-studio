@@ -618,7 +618,7 @@ def test_a_frame_gets_its_wifi_from_add_screen(page, app_url):
     page.set_viewport_size({"width": 1100, "height": 900})
     address = "02:00:00:00:33:9E"
     rows = [
-        {"address": address, "name": "PicPak 33:9E", "kind": "studio", "rssi": -58, "already_added": False}
+        {"address": address, "name": "picpak-33:9E", "kind": "studio", "rssi": -58, "already_added": False}
     ]
     networks = [
         {"ssid": "Home <b>", "rssi": -50, "secure": True},
@@ -643,7 +643,7 @@ def test_a_frame_gets_its_wifi_from_add_screen(page, app_url):
     page.route("**/api/devices/discovered/*/wifi", answer)
     page.goto(app_url)
     page.locator(".mini-add").first.click()
-    page.locator("#screen-dialog").get_by_role("button", name="Set up PicPak 33:9E").click()
+    page.locator("#screen-dialog").get_by_role("button", name="Set up picpak-33:9E").click()
     code, status, go = (
         page.locator("#wifi-code"),
         page.locator("#screen-status"),
@@ -671,7 +671,7 @@ def test_a_frame_gets_its_wifi_from_add_screen(page, app_url):
     go.click()
     expect(page.locator("#screen-name")).to_be_visible(timeout=10000)
     expect(page.locator("#flow-step")).to_have_text("Step 2 of 3 · Name and place")
-    expect(page.locator("#setup-found")).to_contain_text("PicPak 33:9E")
+    expect(page.locator("#setup-found")).to_contain_text("picpak-33:9E")
     assert page.locator("#wifi-password").input_value() == ""
     expected = {"code": "482915", "ssid": "Home <b>", "password": "correct horse"}
     assert sent[-1] == {**expected, "server": "http://192.0.2.5:8766"}
@@ -735,7 +735,7 @@ def test_weather_and_a_frame_that_hides_its_colour(page, app_url):
         )
 
     weather = [{"entity_id": "weather.home", "name": "Home", "state": "cloudy", "attributes": {}}]
-    frame = {"address": "wifi:02:00:00:00:00:01", "name": "PicPak 00:01", "kind": "wifi"}
+    frame = {"address": "wifi:02:00:00:00:00:01", "name": "picpak-00:01", "kind": "wifi"}
     frame |= {"already_added": False, "device_id": None}
     frame["identity"] = {"kind": "wifi", "sw_version": "0.1.0", "case_color": None}
     page.route("**/api/info", info)
@@ -804,9 +804,9 @@ def test_install_firmware_over_usb(page, app_url):
     expect(page.locator("#fw-message")).to_have_text("Making a backup…")
     status["job"] = {**status["job"], "state": "done", "step": "verify", "percent": 100}
     status["backups"][0]["unfinished"] = False
-    expect(page.locator("#connect-title")).to_have_text("PicPak 33:9E has new firmware")
+    expect(page.locator("#connect-title")).to_have_text("picpak-33:9E has new firmware")
     rows = [
-        {"address": address, "name": "PicPak 33:9E", "kind": "studio", "rssi": -60, "already_added": False}
+        {"address": address, "name": "picpak-33:9E", "kind": "studio", "rssi": -60, "already_added": False}
     ]
     page.route("**/api/devices/discovered", lambda route: route.fulfill(json=rows))
     # Straight to the code of this frame: no list, no extra press.
@@ -823,10 +823,10 @@ def test_a_new_frame_shows_itself(page, app_url):
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.set_viewport_size({"width": 375, "height": 812})
     address = "02:00:00:00:33:9E"
-    frame = {"address": address, "name": "PicPak 33:9E", "kind": "frame", "rssi": -67, "already_added": False}
+    frame = {"address": address, "name": "picpak-33:9E", "kind": "frame", "rssi": -67, "already_added": False}
     rows = [frame, {**frame, "address": "02:00:00:00:00:01", "name": "Old one", "already_added": True}]
     identity = {"kind": "frame", "hw_version": "v0.0.1", "sw_version": "1.1.26", "serial": "D6AB12R"}
-    identity |= {"case_color": "red", "suggested_name": "PicPak AB12", "device_info": {}}
+    identity |= {"case_color": "red", "suggested_name": "picpak-red-33:9E", "device_info": {}}
     page.route("**/api/devices/discovered", lambda route: route.fulfill(json=rows))
 
     def identify(route):
@@ -836,18 +836,18 @@ def test_a_new_frame_shows_itself(page, app_url):
     page.route("**/api/devices/discovered/*/identify", identify)
     page.goto(app_url)
     found = page.locator("#page-dash .nearby-found")
-    expect(found).to_contain_text("PicPak 33:9E")
+    expect(found).to_contain_text("picpak-33:9E")
     expect(found).to_contain_text("Found nearby · Good signal")
     expect(found).not_to_contain_text("Old one")
     assert not asked  # only looking does not connect to the frame
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
     page.locator(".tabbar [data-page=home]").click()
-    page.locator("#page-home .nearby-found").get_by_role("button", name="Add PicPak 33:9E").click()
+    page.locator("#page-home .nearby-found").get_by_role("button", name="Add picpak-33:9E").click()
     expect(page.locator("#choice-found")).to_contain_text("Red case")
     page.locator(".fw-choice", has=page.locator("[value=original]")).click()
     page.locator("#screen-next").click()
-    expect(page.locator("#screen-name")).to_have_value("PicPak AB12")
+    expect(page.locator("#screen-name")).to_have_value("picpak-red-33:9E")
     expect(page.locator("#screen-colors input[value=red]")).to_be_checked()
     # The frame says its colour, so it is shown and not asked.
     expect(page.locator("#setup-found")).to_contain_text("Red case")
@@ -856,7 +856,7 @@ def test_a_new_frame_shows_itself(page, app_url):
     # With new firmware the same frame asks for the next step.
     frame["kind"] = "studio"
     page.locator("#screen-dialog .close-screen").first.click()
-    page.locator("#page-home .nearby-found").get_by_role("button", name="Set up PicPak 33:9E").click()
+    page.locator("#page-home .nearby-found").get_by_role("button", name="Set up picpak-33:9E").click()
     expect(page.locator("#wifi-code")).to_be_visible()
     page.locator("#screen-dialog .close-screen").first.click()
     page.locator("#page-home .nearby-found").get_by_role("button", name="Not now").click()
@@ -877,9 +877,9 @@ def test_add_screen_asks_one_thing_at_a_time(page, app_url):
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.set_viewport_size({"width": 375, "height": 812})
     address = "02:00:00:00:33:9E"
-    frame = {"address": address, "name": "PicPak 33:9E", "kind": "frame", "rssi": -67, "already_added": False}
+    frame = {"address": address, "name": "picpak-33:9E", "kind": "frame", "rssi": -67, "already_added": False}
     identity = {"kind": "frame", "hw_version": "v0.0.1", "sw_version": "1.1.26", "battery_percent": 87}
-    identity |= {"case_color": "red", "suggested_name": "PicPak AB12", "device_info": {}}
+    identity |= {"case_color": "red", "suggested_name": "picpak-red-33:9E", "device_info": {}}
     page.route("**/api/devices/discovered", lambda route: route.fulfill(json=[frame]))
     page.route("**/api/devices/discovered/*/identify", lambda route: route.fulfill(json=identity))
 
@@ -892,7 +892,7 @@ def test_add_screen_asks_one_thing_at_a_time(page, app_url):
 
     page.route("**/api/devices", devices)
     page.goto(app_url)
-    page.locator("#page-dash .nearby-found").get_by_role("button", name="Add PicPak 33:9E").click()
+    page.locator("#page-dash .nearby-found").get_by_role("button", name="Add picpak-33:9E").click()
     step, go, back = page.locator("#flow-step"), page.locator("#screen-next"), page.locator("#screen-back")
     expect(step).to_have_text("Step 1 · Firmware")
     expect(page.locator("#screen-name")).to_be_hidden()
@@ -940,9 +940,9 @@ def test_a_frame_with_a_low_battery_is_charged_first(page, app_url):
     errors, installs = [], []
     page.on("pageerror", lambda error: errors.append(str(error)))
     address = "02:00:00:00:33:9E"
-    frame = {"address": address, "name": "PicPak 33:9E", "kind": "frame", "rssi": -67, "already_added": False}
+    frame = {"address": address, "name": "picpak-33:9E", "kind": "frame", "rssi": -67, "already_added": False}
     identity = {"kind": "frame", "hw_version": "v0.0.1", "sw_version": "1.1.26", "battery_percent": 25}
-    identity |= {"case_color": "red", "suggested_name": "PicPak AB12", "device_info": {}}
+    identity |= {"case_color": "red", "suggested_name": "picpak-red-33:9E", "device_info": {}}
     out_of_reach = []
     page.route("**/api/devices/discovered", lambda route: route.fulfill(json=[frame]))
 
@@ -955,7 +955,7 @@ def test_a_frame_with_a_low_battery_is_charged_first(page, app_url):
     page.route("**/api/devices/discovered/*/identify", identify)
     page.route("**/api/firmware/02*/bluetooth", lambda route: installs.append(route.request.url))
     page.goto(app_url)
-    page.locator("#page-dash .nearby-found").get_by_role("button", name="Add PicPak 33:9E").click()
+    page.locator("#page-dash .nearby-found").get_by_role("button", name="Add picpak-33:9E").click()
     page.locator(".fw-choice", has=page.locator("[value=own]")).click()
     page.locator("#screen-next").click()
     message, go = page.locator("#fw-message"), page.locator("#fw-go")
@@ -1005,9 +1005,9 @@ def test_install_firmware_over_bluetooth(page, app_url):
     job |= {"state": "sending", "percent": 40}
     expect(page.locator("#fw-percent")).to_have_text("40%")
     job |= {"state": "done", "percent": 100}
-    expect(page.locator("#connect-title")).to_have_text("PicPak 33:9E has new firmware")
+    expect(page.locator("#connect-title")).to_have_text("picpak-33:9E has new firmware")
     rows = [
-        {"address": address, "name": "PicPak 33:9E", "kind": "studio", "rssi": -60, "already_added": False}
+        {"address": address, "name": "picpak-33:9E", "kind": "studio", "rssi": -60, "already_added": False}
     ]
     page.route("**/api/devices/discovered", lambda route: route.fulfill(json=rows))
     # Straight to the code of this frame: no list, no extra press.
@@ -1029,7 +1029,7 @@ def test_install_on_several_frames(page, app_url):
     batteries = {"02:00:00:00:00:01": 87, "02:00:00:00:00:02": 64, "02:00:00:00:00:03": 25}
     batteries["02:00:00:00:00:04"] = 90
     rows = [
-        {"address": a, "name": f"PicPak {a[-5:]}", "kind": "frame", "rssi": -60, "already_added": False}
+        {"address": a, "name": f"picpak-{a[-5:]}", "kind": "frame", "rssi": -60, "already_added": False}
         for a in batteries
     ]
     jobs = []
@@ -1085,11 +1085,11 @@ def test_install_on_several_frames(page, app_url):
 
     # Closed and opened again: straight back to these frames.
     page.locator("#screen-dialog .close-screen").first.click()
-    page.locator("#page-dash .nearby-found").get_by_role("button", name="View PicPak 00:01").click()
+    page.locator("#page-dash .nearby-found").get_by_role("button", name="View picpak-00:01").click()
     expect(frames.nth(0)).to_contain_text("40%")
     jobs[0] |= {"state": "done", "percent": 100}
     rows[0]["kind"] = "studio"
-    page.get_by_role("button", name="Set up PicPak 00:01").click()
+    page.get_by_role("button", name="Set up picpak-00:01").click()
     expect(page.locator("#wifi-code")).to_be_focused()
     # Back leads to these frames, and once more to the list, which still knows about the other one.
     page.locator("#screen-back").click()
@@ -1108,11 +1108,11 @@ def test_several_new_frames_are_added_in_one_go(page, app_url):
     page.set_viewport_size({"width": 375, "height": 812})
     code, stock = "02:00:00:00:FE:3A", "02:00:00:00:19:5A"
     identity = {"kind": "frame", "hw_version": "v0.0.1", "sw_version": "1.1.26", "device_info": {}}
-    identity |= {"battery_percent": 87, "case_color": "red", "suggested_name": "PicPak AB12"}
+    identity |= {"battery_percent": 87, "case_color": "red", "suggested_name": "picpak-red-33:9E"}
     on_wifi = {"kind": "wifi", "sw_version": "0.1.4", "case_color": "black", "device_info": {}}
     rows = [
-        {"address": code, "name": "PicPak FE:3A", "kind": "studio", "rssi": -67, "already_added": False},
-        {"address": stock, "name": "PicPak 19:5A", "kind": "frame", "rssi": -60, "already_added": False},
+        {"address": code, "name": "picpak-FE:3A", "kind": "studio", "rssi": -67, "already_added": False},
+        {"address": stock, "name": "picpak-19:5A", "kind": "frame", "rssi": -60, "already_added": False},
     ]
 
     def devices(route):
@@ -1133,7 +1133,7 @@ def test_several_new_frames_are_added_in_one_go(page, app_url):
     page.goto(app_url)
     box = page.locator("#page-dash .nearby-found")
     expect(box).to_contain_text("2 PicPaks found")
-    expect(box).to_contain_text("FE:3A · 19:5A")
+    expect(box).to_contain_text("picpak-FE:3A · picpak-19:5A")
     expect(box.locator(".flow-row")).to_have_count(1)
     box.get_by_role("button", name="Start adding").click()
     frames = page.locator("#several-list .flow-row")
@@ -1141,13 +1141,13 @@ def test_several_new_frames_are_added_in_one_go(page, app_url):
     expect(frames.nth(0)).to_contain_text("Battery 87%")
     expect(frames.nth(1)).to_contain_text("Ready to connect to Wi-Fi.")
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-    frames.nth(1).get_by_role("button", name="Set up PicPak FE:3A").click()
+    frames.nth(1).get_by_role("button", name="Set up picpak-FE:3A").click()
     expect(page.locator("#wifi-code")).to_be_focused()
     page.locator("#screen-back").click()
     expect(frames).to_have_count(2)
 
     # One keeps its original firmware.
-    frames.nth(0).get_by_role("button", name="Add PicPak 19:5A").click()
+    frames.nth(0).get_by_role("button", name="Add picpak-19:5A").click()
     page.locator(".fw-choice", has=page.locator("[value=original]")).click()
     go = page.locator("#screen-next")
     go.click()
@@ -1159,14 +1159,14 @@ def test_several_new_frames_are_added_in_one_go(page, app_url):
     rows[:] = [
         {
             "address": "wifi:" + code,
-            "name": "PicPak FE:3A",
+            "name": "picpak-FE:3A",
             "kind": "wifi",
             "rssi": -60,
             "already_added": False,
         }
         | {"identity": on_wifi}
     ]
-    page.get_by_role("button", name="Add PicPak FE:3A").click()
+    page.get_by_role("button", name="Add picpak-FE:3A").click()
     page.locator("#screen-name").fill("Hall")
     go.click()
     go.click()

@@ -41,16 +41,13 @@ class BuilderApiTests(unittest.TestCase):
         self.tempdir.cleanup()
 
     def test_case_colour_and_name_come_from_a_stock_serial(self):
-        from eink_studio.devices import colour_from_serial, name_from_serial
+        from eink_studio.devices import colour_from_serial
 
         self.assertEqual(colour_from_serial("D2AB12N"), "black")
         self.assertEqual(colour_from_serial("d2ab12r"), "red")
         self.assertEqual(colour_from_serial("D6AB12W"), "white")
-        self.assertEqual(name_from_serial("D6AB12W"), "PicPak AB12")
         self.assertIsNone(colour_from_serial("SN000000000000"))
         self.assertIsNone(colour_from_serial(None))
-        self.assertEqual(name_from_serial("D2AB12B"), "PicPak AB12")
-        self.assertIsNone(name_from_serial("C6SIM-0001"))
 
     def test_identify_image_and_simulator_identify(self):
         response = self.client.get("/api/identify-image?number=3&colour=blue")

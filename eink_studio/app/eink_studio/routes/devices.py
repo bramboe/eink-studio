@@ -27,6 +27,9 @@ from eink_studio.devices import (
     image_path as device_image_path,
     list_devices as get_devices,
     create_simulated_device,
+    frame_colour,
+    frame_name,
+    remember_colour,
     default_preferences,
     update_device,
     update_settings,
@@ -36,7 +39,6 @@ from eink_studio.devices import (
     checkin,
     colour_from_serial,
     frame_slot,
-    name_from_serial,
     set_assignments,
 )
 from eink_studio.panels import default_colour_style, photo_style_compare, save_default_colour_style
@@ -192,17 +194,19 @@ def build_router(settings: Settings, waiting: wifi_frames.Waiting | None = None)
     async def discovered_screens():
         devices = get_devices(settings)
         by_mac = {(d.get("wifi") or {}).get("mac"): d["id"] for d in devices}
+        for row in waiting.rows():
+            remember_colour(settings, row["mac"], colour_from_serial(row["serial"]))
         wifi = [
             {
                 "address": "wifi:" + row["mac"],
-                "name": f"PicPak {row['mac'][-5:]}",
+                "name": frame_name(settings, row["mac"]),
                 "kind": "wifi",
                 "identity": {
                     "kind": "wifi",
                     "sw_version": row["version"],
                     "serial": row["serial"],
-                    "case_color": colour_from_serial(row["serial"]),
-                    "suggested_name": name_from_serial(row["serial"]),
+                    "case_color": frame_colour(settings, row["mac"]),
+                    "suggested_name": frame_name(settings, row["mac"]),
                 },
                 "already_added": row["mac"] in by_mac,
                 "device_id": by_mac.get(row["mac"]),
@@ -222,6 +226,8 @@ def build_router(settings: Settings, waiting: wifi_frames.Waiting | None = None)
         linked = {d.get("ble_address") for d in devices}
         found, setting_up = [], set()
         for row in rows:
+            if row.get("kind") != "simulator":
+                row = {**row, "name": frame_name(settings, row["address"])}
             if row.get("kind") != "studio":
                 found.append({**row, "already_added": row["address"] in linked})
             elif row["address"] not in calling:
@@ -262,7 +268,10 @@ def build_router(settings: Settings, waiting: wifi_frames.Waiting | None = None)
         identity = await contact_frame(address)
         serial = (identity.get("device_info") or {}).get("serial") or identity.get("serial")
         identity["case_color"] = colour_from_serial(serial) or identity.get("case_color")
-        identity["suggested_name"] = name_from_serial(serial)
+        identity["suggested_name"] = None
+        if identity.get("kind") == "frame":
+            remember_colour(settings, address, identity["case_color"])
+            identity["suggested_name"] = frame_name(settings, address)
         identities[address] = (time.monotonic(), identity)
         return identity
 
@@ -382,6 +391,8 @@ def build_router(settings: Settings, waiting: wifi_frames.Waiting | None = None)
         )
         if area:
             screen = update_device(settings, screen["id"], {"area_id": area})
+        if mac or (address and identity.get("kind") == "frame"):
+            remember_colour(settings, mac or address, payload.get("case_color"))  # not the default
         if address:
             update_device(
                 settings,

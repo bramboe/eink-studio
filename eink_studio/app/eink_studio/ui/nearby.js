@@ -2,7 +2,7 @@ import { $, $$, state, esc } from "./state.js";
 import { api } from "./api.js";
 import { haMode } from "./library.js";
 import { isLater, later } from "./home.js";
-import { bluetoothRunning, jobsOf, openScreenDialog, signal } from "./add-screen.js";
+import { bluetoothRunning, frameName, jobsOf, openScreenDialog, signal } from "./add-screen.js";
 
 /* A new frame shows itself on Home and Screens, with a button that starts adding it right there.
    This only looks at what was heard already; nothing connects to a frame until you press the button. */
@@ -29,9 +29,9 @@ function rowFor(row, rows) {
 }
 // Two or more new frames are one message, with one button that goes through all of them.
 function togetherRow(fresh, rows) {
-  const r = document.createElement("div"), what = fresh.every(row => row.name.startsWith("PicPak")) ? "PicPaks" : "frames";
+  const r = document.createElement("div"), what = fresh.every(row => /^picpak-/.test(row.name)) ? "PicPaks" : "frames";
   r.className = "flow-row together";
-  r.innerHTML = `<span class="fr-ic"><svg class="i"><use href="#i-show"/></svg></span><div class="fr-text"><strong>${fresh.length} ${what} found</strong><small>${esc(fresh.map(row => row.name.replace(/^PicPak /, "")).join(" · "))}</small></div>
+  r.innerHTML = `<span class="fr-ic"><svg class="i"><use href="#i-show"/></svg></span><div class="fr-text"><strong>${fresh.length} ${what} found</strong><small>${esc(fresh.map(row => row.name).join(" · "))}</small></div>
     <div class="together-go"><button type="button" class="btn text" aria-label="Not now, ${fresh.length} ${what}">Not now</button><button type="button" class="btn pri fr-add">Start adding</button></div>`;
   r.querySelector(".fr-add").onclick = () => openScreenDialog({ several: true });
   r.querySelector(".text").onclick = () => { fresh.forEach(row => later(key(row))); draw(rows.filter(x => x.job)); };
@@ -56,7 +56,7 @@ async function look() {
   looking = false;
   const jobs = jobsOf(install), running = jobs.filter(bluetoothRunning), busy = new Set(running.map(job => job.address));
   const rows = found.filter(row => !row.already_added && !busy.has(row.address) && !isLater(key(row)));
-  rows.unshift(...running.map(job => ({ kind: "installing", address: job.address, name: `PicPak ${job.address.slice(-5)}`, job, several: jobs.length > 1 })));
+  rows.unshift(...running.map(job => ({ kind: "installing", address: job.address, name: frameName(job.address), job, several: jobs.length > 1 })));
   draw(rows);
 }
 export function startNearby() { look(); setInterval(look, EVERY); }
