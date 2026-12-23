@@ -12,7 +12,8 @@ bool origin_present(void);
 // Start the original program from now on and forget what this firmware saved. Returns only when that failed.
 void origin_restore(void);
 
-// A start counts as good once the frame can be set up. After a few bad ones the original program comes back.
+// A start counts as good once the frame can be set up. Until then the bootloader of the frame brings the original
+// program back at the next restart; the count is for a bootloader that does not.
 void origin_count_start(void);
 void origin_start_was_good(void);
 void origin_forgive_start(void);   // it stopped for another reason

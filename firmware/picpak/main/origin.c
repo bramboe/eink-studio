@@ -49,5 +49,10 @@ void origin_forgive_start(void) {
 }
 
 void origin_start_was_good(void) {
-    if (origin_present()) config_set_starts(STARTS_GOOD);
+    if (!origin_present()) return;
+    // The bootloader the frame was sold with gives a new program one start. Without this, the next restart or
+    // wake-up brings the original program back.
+    esp_err_t err = esp_ota_mark_app_valid_cancel_rollback();
+    if (err != ESP_OK) ESP_LOGE(TAG, "not approved, the original program will return: %s", esp_err_to_name(err));
+    config_set_starts(STARTS_GOOD);
 }

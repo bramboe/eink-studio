@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.41
+
+### Added
+- While firmware goes to a PicPak over Bluetooth, the frame itself now says so, with the E-Ink Studio logo. The percentage stays in the app. Photos on the frame are left alone, and if the picture cannot be shown the installation goes on without it.
+
+### Fixed
+- After an installation over Bluetooth, the frame went back to its original firmware at its first restart. The new frame firmware, 0.1.3, approves itself once it is ready to be set up, so it stays.
+
+### Good to know
+- Restart Home Assistant once after this update, so it loads the part that shows the new screen.
+- Did you install over Bluetooth with 0.1.40? Install again. Frames installed over USB are not affected.
+- Sending the firmware over Bluetooth has now worked on one real frame. The new screen and the fix have not been tried on a real frame yet.
+
 ## 0.1.40
 
 ### Added

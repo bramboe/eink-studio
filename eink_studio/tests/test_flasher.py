@@ -267,6 +267,7 @@ class OverBluetooth(unittest.TestCase):
         self.assertEqual((endpoint, payload["address"]), ("eink_studio/frame_install", BLUETOOTH))
         image = base64.b64decode(payload["image"])
         self.assertEqual(image[0], 0xE9)
+        self.assertEqual(len(base64.b64decode(payload["screen"])), 30000)  # what the frame shows meanwhile
         self.assertEqual(image[-32:], hashlib.sha256(image[:-32]).digest())
         self.assertLessEqual(len(image), 0x180000)  # a program slot on a frame as sold
 

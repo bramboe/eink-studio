@@ -104,7 +104,7 @@ class FakeFrame:
         if type_ == 0x30:
             self._reply("FF01", b"\xaa\x31" + bytes(int(i in self.slots) for i in range(1, 501)) + b"\xff")
         elif type_ == 0x32:
-            self.slots.pop(slot)
+            self.slots.pop(slot, None)
             self._reply("FF01", b"\xaa\x33" + body[:2] + b"\0\xff")
         elif type_ == 0x01:
             self.staged += body[6:]
@@ -208,8 +208,11 @@ class Exchanging(unittest.TestCase):
 class InstallFrame(FakeFrame):
     """What V1.1.20 does with a new program: an answer to every packet but the last, then a restart."""
 
-    def __init__(self, battery=83, version="1.1.20", largest=237, lose_at=None, damaged=False, mtu=517):
-        super().__init__()
+    def __init__(
+        self, battery=83, version="1.1.20", largest=237, lose_at=None, damaged=False, mtu=517, **kwargs
+    ):
+        super().__init__(**kwargs)
+        self.lose_on = None
         self.battery, self.version, self.largest, self.lose_at = battery, version, largest, lose_at
         self.damaged, self.mtu_size = damaged, mtu
         self.is_connected, self.running, self.spare, self.size = True, b"original", None, None
@@ -226,6 +229,13 @@ class InstallFrame(FakeFrame):
                 + text("D2AB12W", 30)
             )
             self._reply("FF02", b"\xaa\x08" + info + b"\xff")
+            return
+        if channel == "FF01":
+            if type_ == self.lose_on:
+                self.is_connected = False
+                raise OSError("gone")
+            await super().write_gatt_char(channel, packet, response)
+            self.routes.pop()  # noted twice
             return
         assert channel == "FF03"
         if type_ == 0x10:
@@ -254,15 +264,25 @@ class InstallFrame(FakeFrame):
 class InstallingOverBluetooth(unittest.TestCase):
     image = b"\xe9" + bytes(range(256)) * 100
 
-    def install(self, frame, image=None):
+    notice = bytes(range(250)) * 120
+
+    def install(self, frame, image=None, screen=None):
         self.said = []
-        with patch.object(stock_install, "BleakClient", lambda *_a, **_k: frame):
+
+        async def no_wait(_seconds):
+            return None
+
+        with (
+            patch.object(stock_install, "BleakClient", lambda *_a, **_k: frame),
+            patch.object(stock_install.asyncio, "sleep", no_wait),
+        ):
             asyncio.run(
                 stock_install.send_firmware(
                     types.SimpleNamespace(device=None),
                     image or self.image,
                     "0.1.2",
                     lambda **now: self.said.append(now),
+                    screen,
                 )
             )
 
@@ -291,6 +311,40 @@ class InstallingOverBluetooth(unittest.TestCase):
         frame = InstallFrame(largest=118, mtu=185)
         self.install(frame)
         self.assertEqual(frame.running, self.image)
+
+    def test_the_frame_says_that_it_is_being_installed(self):
+        frame = InstallFrame()
+        self.install(frame, screen=self.notice)
+        self.assertEqual((frame.staged, frame.shown), (self.notice, 499))
+        self.assertEqual(frame.running, self.image)
+        self.assertEqual(frame.slots, {1: b"photo", 500: b"photo"})  # and nothing of ours stays behind
+        self.assertLess(frame.routes.index(("FF01", 0x36)), frame.routes.index(("FF03", 0x10)))
+        self.assertEqual([self.said[0]["state"], self.said[-1]["state"]], ["preparing", "checking"])
+
+    def test_a_frame_that_cannot_show_it_is_installed_all_the_same(self):
+        for frame in (InstallFrame(used=range(1, 501)), InstallFrame(upload_status=1)):
+            photos = dict(frame.slots)
+            with self.assertLogs(stock_install._LOGGER, "WARNING"):
+                self.install(frame, screen=self.notice)
+            self.assertEqual((frame.running, frame.slots), (self.image, photos))
+
+    def test_a_connection_lost_around_the_picture_is_not_a_success(self):
+        for command in (0x36, 0x32):  # showing it, removing it
+            frame = InstallFrame()
+            frame.lose_on = command
+            with (
+                self.assertLogs(stock_install._LOGGER, "WARNING"),
+                self.assertRaisesRegex(stock.FrameError, "Lost contact"),
+            ):
+                self.install(frame, screen=self.notice)
+            self.assertEqual(frame.running, b"original")
+
+    def test_a_refused_program_leaves_no_picture_in_memory(self):
+        frame = InstallFrame(damaged=True)
+        with self.assertLogs(stock_install._LOGGER, "WARNING"), self.assertRaises(stock.FrameError):
+            self.install(frame, screen=self.notice)
+        self.assertEqual(frame.slots, {1: b"photo", 500: b"photo"})
+        self.assertEqual(frame.routes.count(("FF01", 0x32)), 1)  # not again at the second attempt
 
     def test_a_lost_connection_leaves_the_original_program(self):
         self.refused(InstallFrame(lose_at=30), "Lost contact.*still has its original program")
@@ -366,12 +420,13 @@ class InstallView(unittest.TestCase):
             return asyncio.run(scenario())
 
     def test_it_is_ready_when_the_frame_comes_back_with_our_firmware(self):
-        async def send(info, image, version, report):
-            self.assertEqual((image, version), (b"\xe9abc", "0.1.2"))
+        async def send(info, image, version, report, screen):
+            self.assertEqual((image, version, screen), (b"\xe9abc", "0.1.2", bytes(30000)))
             report(state="sending", percent=50)
             self.near = {_ADDRESS: types.SimpleNamespace(kind="studio")}
 
-        first, second, last = self.run_install(send)
+        payload = {**self.good, "screen": base64.b64encode(bytes(30000)).decode()}
+        first, second, last = self.run_install(send, payload)
         self.assertEqual(first[1]["job"]["state"], "connecting")
         self.assertIn("Another frame", second[1]["error"])
         self.assertEqual(last[1]["job"]["state"], "done")
@@ -388,7 +443,13 @@ class InstallView(unittest.TestCase):
     def test_who_and_what_is_refused(self):
         send = AsyncMock()
         self.assertEqual(self.run_install(send, admin=False)[0][0], 403)
-        for wrong in ({}, [], {**self.good, "image": "?"}, {**self.good, "address": "x"}):
+        for wrong in (
+            {},
+            [],
+            {**self.good, "image": "?"},
+            {**self.good, "screen": "AAAA"},
+            {**self.good, "address": "x"},
+        ):
             self.assertEqual(self.run_install(send, wrong)[0][0], 400)
         self.near = {}
         self.assertIn("not in reach", self.run_install(send)[0][1]["error"])

@@ -1,5 +1,5 @@
 {
-  "version": "0.1.2",
+  "version": "0.1.3",
   "parts": [
     {
       "file": "bootloader.bin",
@@ -19,7 +19,7 @@
     {
       "file": "app.bin",
       "offset": 131072,
-      "sha256": "b60db96735cc1db3bcb213300ef9c1e28eb0303aba486cb4f68ec8d2db9ef5d5"
+      "sha256": "a16c719b734cf9b7ec2da954a587102a34dc682143f6a2902ef7d23efb571003"
     }
   ]
 }
