@@ -1240,3 +1240,26 @@ def test_update_firmware_over_wifi(page, app_url):
         expect(note).to_contain_text(text)
     expect(note.get_by_role("button")).to_have_count(0)
     assert not errors
+
+
+def test_an_item_shows_its_colours_without_and_with(page, app_url):
+    """A new item starts true to the panel; the editor shows it without and with, for both screen shapes."""
+    page.goto(app_url)
+    expect(page.locator("#greeting")).to_be_visible()
+    page.evaluate(
+        """async () => { const body = new FormData(); body.append("name", "Colours"); body.append("template_id", "text");
+          body.append("values", JSON.stringify({ title: "Hello" }));
+          const item = await (await fetch("api/designs/template", { method: "POST", body })).json();
+          await (await import('/ui/editor.js')).openItemEditor(item); }"""
+    )
+    expect(page.locator('[data-item-style="measured"]')).to_have_attribute("aria-checked", "true")
+    expect(page.locator("#item-compare-view")).to_be_hidden()
+    page.locator("#item-compare").click()
+    without, corrected = (page.locator(f'[data-item-compare="{side}"]') for side in ("without", "with"))
+    expect(without).to_have_js_property("naturalWidth", 400)
+    expect(corrected).to_have_js_property("naturalWidth", 400)
+    expect(page.locator("#item-compare-name")).to_have_text("With: true to the panel")
+    page.locator('#preview-shape [data-shape="portrait"]').click()
+    expect(corrected).to_have_js_property("naturalWidth", 300)
+    page.locator('[data-item-style="better"]').click()
+    expect(page.locator("#item-compare-name")).to_have_text("With: richer colours")

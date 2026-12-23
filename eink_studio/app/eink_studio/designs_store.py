@@ -12,7 +12,7 @@ from fastapi import HTTPException
 from PIL import Image, ImageOps
 
 from .config import Settings
-from .panels import default_colour_style
+from .panels import DEFAULT_PANEL, PANELS, default_colour_style, photo_picture
 from .render import HEIGHT, WIDTH, fit_image, render_flat, render_rgb
 from .render.templates import TEMPLATE_SPECS
 from .devices import (
@@ -144,10 +144,16 @@ def _store_design(
     type_by_template = {item["id"]: item.get("type", "photo") for item in TEMPLATE_SPECS}
     resolved_type = design_type or type_by_template.get(template_id or "", "photo")
     style = default_colour_style(settings)
-    if style != "classic" and source_image is not None:
+    if source_image is not None and (result is None or style != "classic"):
         # The callers render the classic way; a new item starts in the chosen style.
         renderer = render_rgb if resolved_type == "photo" else render_flat
-        result = renderer(fit_image(source_image).tobytes(), style)
+        picture = fit_image(source_image)
+        if original_image is not None and template_id in (None, "photo"):
+            colours = PANELS[DEFAULT_PANEL]["colours"]
+            picture = photo_picture(
+                original_image, "landscape", {"adjust": adjust}, (WIDTH, HEIGHT), colours, style
+            )
+        result = renderer(picture.tobytes(), style)
     design_id = uuid.uuid4().hex
     root = settings.data_dir / "designs" / design_id
     root.mkdir(parents=True, exist_ok=False)

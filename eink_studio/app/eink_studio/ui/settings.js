@@ -77,14 +77,17 @@ async function photoStyle() {
   // Only while you have a PicPak (or no screen yet): other screens render one way.
   $("#set-photos").hidden = $("#set-photos-link").hidden = !hasPicPak(); if (!hasPicPak()) return;
   const status = $("#photo-style-status"), buttons = $$("[data-photo-style]");
-  const sides = $$("[data-photo-pick]");
+  const sides = $$("[data-photo-pick]"), stamp = Date.now();
+  const load = img => { img.src = `api/settings/colours/compare/${img.dataset.compare}?v=${stamp}`; };
   const show = style => {
     buttons.forEach(b => { const on = b.dataset.photoStyle === style; b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); });
+    // The side with colour correction shows the style you chose, or the usual one while you chose none.
+    const after = sides[1], img = after.querySelector("img"), next = style === "classic" ? "measured" : style;
+    if (after.dataset.photoPick !== next) { after.dataset.photoPick = img.dataset.compare = next; after.querySelector("span").textContent = `With: ${next === "better" ? "richer colours" : "true to the panel"}`; load(img); }
     sides.forEach(s => s.classList.toggle("on", s.dataset.photoPick === style));
   };
   // Before and after: the newest photo in the library (or a sample), as the panel shows it in each style.
-  const stamp = Date.now();
-  $$("[data-compare]").forEach(img => { img.src = `api/settings/colours/compare/${img.dataset.compare}?v=${stamp}`; });
+  $$("[data-compare]").forEach(load);
   sides.forEach(s => s.onclick = () => buttons.find(b => b.dataset.photoStyle === s.dataset.photoPick)?.click());
   const now = await api("settings/colours"); show(now.style); status.textContent = "";
   buttons.forEach(b => b.onclick = async () => {

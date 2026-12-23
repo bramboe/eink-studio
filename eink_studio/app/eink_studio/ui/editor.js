@@ -331,7 +331,7 @@ async function openItemEditor(item = null, type = "photo") {
   const photo = spec.id === "photo";
   $("#photo-field").hidden = !spec.needs_image || !!item || spec.id === "drawing"; setField($("#item-photo"), "");
   $("#photo-adjust").hidden = !item || !photo; setOriginal(false); $("#show-original").hidden = !item || !photo;
-  showItemStyle(spec.id === "combo" ? null : item || null); // each half keeps its own colours
+  openCompare(false); showItemStyle(spec.id === "combo" ? null : item || null); // each half keeps its own colours
   $("#combo-hint").hidden = spec.id !== "combo";
   $("#live-refresh").checked = !!sr.enabled; setField($("#live-interval"), String(sr.interval_minutes || 60));
   syncEditorFields();
@@ -375,7 +375,7 @@ async function openItemEditor(item = null, type = "photo") {
    The preview shows the item on a landscape or a portrait screen. A saved photo is framed per shape: the
    original fills the preview, drag moves it and zoom cuts it closer; each shape keeps its own framing. */
 function setPreviewShape(shape) {
-  editor.shape = shape;
+  editor.shape = shape; showCompare();
   $$("#preview-shape [data-shape]").forEach(b => b.setAttribute("aria-checked", String(b.dataset.shape === shape)));
   $("#item-preview").closest(".panel").classList.toggle("portrait", shape === "portrait");
   setField($("#mat-size"), String(Math.round(matSize() * 100))); setField($("#mat-ratio"), matRatio());
@@ -386,6 +386,7 @@ let framingImage = null;
 // What a saved item looks like now, in the chosen shape.
 function showSaved() {
   const it = state.edit, img = $("#item-preview"), panel = img.closest(".panel");
+  showCompare();
   if (!it || state.editorTemplate === "drawing") return;
   panel.classList.toggle("framing", framing());
   if (framing()) {
@@ -552,7 +553,7 @@ async function previewTemplate() {
   if (seq !== editor.previewSeq) return;
   if (state.editorTemplate === "photo") { if (!f) return; body.append("file", f); path = "api/render/preview"; }
   else { body.append("values", JSON.stringify(collectFields())); if (f) body.append("file", f); path = `api/templates/${state.editorTemplate}/preview`; }
-  body.append("shape", editor.shape);
+  body.append("shape", editor.shape); if (state.edit && state.editorTemplate !== "photo") body.append("style", itemStyle(state.edit));
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const r = await fetch(path, { method: "POST", body });
@@ -613,14 +614,28 @@ $("#show-original").addEventListener("click", () => {
 /* ---------- colours: each item has its own style ---------- */
 const ITEM_STYLE_HINT = {
   classic: () => "Exactly the picture the PicPak app would send.",
+  measured: item => isPhoto(item)
+    ? "Mixes the four inks as they were measured on a PicPak panel: orange stays orange, grey stays free of coloured dots. Measured on another frame, so yours may differ a little."
+    : "Each colour becomes the ink that looks nearest on a PicPak panel, and greys stay black or white. Letters stay crisp: nothing is dithered.",
   better: item => isPhoto(item)
     ? "Dithered against the colours a real PicPak panel shows: cleaner shadows, fewer loose specks, browns stay brown. Measured on other frames, so yours may differ a little."
     : "Each colour becomes the ink that looks nearest on a real PicPak panel, so in-between colours such as orange or grey pick a better ink. Letters stay crisp: nothing is dithered.",
 };
+const STYLE_NAME = { measured: "true to the panel", better: "richer colours", classic: "as in the PicPak app" };
+const itemStyle = item => STYLE_NAME[item?.colour_style] ? item.colour_style : "classic";
+// The item without and with colour correction, in the panel's own colours. Looking changes nothing.
+function showCompare() {
+  const it = state.edit, view = $("#item-compare-view"); if (!it || view.hidden) return;
+  const style = itemStyle(it) === "classic" ? "measured" : itemStyle(it);
+  $("#item-compare-name").textContent = `With: ${STYLE_NAME[style]}`; view.classList.toggle("tall", editor.shape === "portrait");
+  $$("[data-item-compare]").forEach(img => { img.src = `api/settings/colours/compare/${img.dataset.itemCompare === "without" ? "classic" : style}?item=${enc(it.id)}&shape=${editor.shape}&t=${Date.now()}`; });
+}
+function openCompare(on) { $("#item-compare-view").hidden = !on; $("#item-compare").setAttribute("aria-expanded", String(on)); $("#item-compare").textContent = on ? "Hide comparison" : "Compare without and with"; showCompare(); }
+$("#item-compare").addEventListener("click", () => openCompare($("#item-compare-view").hidden));
 // Only for PicPak panels: the inks of other screens have not been measured, so they always render one way.
 function showItemStyle(item) {
   $("#photo-colours").hidden = !item || !hasPicPak(); if ($("#photo-colours").hidden) return;
-  const style = item.colour_style === "better" ? "better" : "classic";
+  const style = itemStyle(item);
   $$("[data-item-style]").forEach(b => { const on = b.dataset.itemStyle === style; b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); });
   $("#photo-colours-hint").textContent = ITEM_STYLE_HINT[style](item) + (hasOtherPanel() ? " Other kinds of screen show this item as they always do." : "");
 }
