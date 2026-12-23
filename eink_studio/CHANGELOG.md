@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.46
+
+### Added
+- **Firmware updates over Wi-Fi.** Frames with E-Ink Studio firmware 0.1.5 or newer update after a press on *Update firmware*, on Home or on the screen's page. The app shows whether the frame is waiting, installing, or what went wrong.
+- During the setup, the frame shows **Code accepted** and that Wi-Fi is the next step.
+
+### Changed
+- Connecting a frame to Wi-Fi waits while the frame shows that the code was right, so you can type the password right away.
+
+### Good to know
+- A frame only accepts firmware signed by the maker, newer than its own, with at least 40% battery. If the new version cannot reach the app, the frame goes back to the one it had.
+- The original firmware of a frame installed over Bluetooth is kept. Holding the button for 20 seconds still brings it back.
+- Frames with older E-Ink Studio firmware need one more installation by hand; the screen's page says how. This firmware has not been tried on a real frame yet, so start with one.
+- Restart Home Assistant once after this update: the integration has changed.
+
 ## 0.1.45
 
 ### Changed
