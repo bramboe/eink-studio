@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.45
+
+### Changed
+- Frames are now called `picpak-red-FE:3A` everywhere in the app: the colour of the case and the end of the address. A new screen starts with this name, and you can still change it. While the colour is unknown it is `picpak-FE:3A`.
+- The app remembers the colour of each frame, also after you remove it.
+- The area of the Bluetooth proxy is only suggested as the area of a new screen, no longer as its name.
+
+### Good to know
+- Screens you already added keep their name.
+- Your router shows the name without the colon, as `picpak-red-fe3a`, for frames with firmware 0.1.4.
+- The new names need no restart of Home Assistant.
+
 ## 0.1.44
 
 ### Added
