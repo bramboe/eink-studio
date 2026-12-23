@@ -19,6 +19,8 @@ from .secure_setup import SecureSession, SetupError, encode_join, problem_with, 
 
 _LOGGER = logging.getLogger(__name__)
 FRAME_PORT = 8766
+# After the code was right the frame hangs up to say so on its panel, which takes about half a minute.
+AWAY_FOR = 75
 _busy: set[str] = set()
 
 
@@ -91,6 +93,19 @@ async def _talk(client: BleakClient, payload: dict) -> dict:
 
 
 async def _exchange(hass, address: str, payload: dict) -> dict:
+    """Do one step. Only reaching the frame is tried again; nothing that was asked is asked twice."""
+    until = asyncio.get_running_loop().time() + (AWAY_FOR if payload.get("ssid") is not None else 0)
+    while True:
+        reached: list[bool] = []
+        try:
+            return await _visit(hass, address, payload, reached)
+        except (_Failed, BleakError, TimeoutError):
+            if reached or asyncio.get_running_loop().time() >= until:
+                raise
+        await asyncio.sleep(2)
+
+
+async def _visit(hass, address: str, payload: dict, reached: list[bool]) -> dict:
     for attempt in (1, 2):
         info = next(
             (
@@ -104,6 +119,7 @@ async def _exchange(hass, address: str, payload: dict) -> dict:
         if info is None:
             raise _Failed("The frame is not in reach. Press its button and keep it near a Bluetooth proxy.")
         async with asyncio.timeout(120), BleakClient(info.device, timeout=15) as client:
+            reached.append(True)
             try:
                 return await _talk(client, payload)
             except _Stale:

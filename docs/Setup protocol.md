@@ -5,7 +5,7 @@ How E-Ink Studio puts a frame with its own firmware on Wi-Fi. The frame's side i
 ## In short
 
 1. A frame without Wi-Fi, or one whose button was held for 10 seconds, shows a six-digit code and turns Bluetooth on. It turns it off again after 10 minutes without anyone, or at a press.
-2. The user picks the frame in Add screen and types the code, then picks a network and types its password.
+2. The user picks the frame in Add screen and types the code, then picks a network and types its password. In between, the frame shows that the code was accepted: once the app has the list of networks and hangs up, the frame turns Bluetooth off, draws the screen (about half a minute; radio and panel are never on together) and listens again with the same code. The app keeps trying for 75 seconds when it connects.
 3. The frame joins the network and checks that E-Ink Studio answers at the given address. Only then does it save anything.
 4. It restarts, calls in over Wi-Fi and gets its own key once it is added (see decision 15).
 

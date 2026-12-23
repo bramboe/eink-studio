@@ -13,5 +13,6 @@ void screen_frame_name(char out[16]);
 
 // Paint one. Only call with the radios off. Remembers what the panel shows.
 esp_err_t screen_show_setup(const char code[7]);
+esp_err_t screen_show_accepted(const char code[7]);
 esp_err_t screen_show_ready(void);
 esp_err_t screen_show_battery(void);

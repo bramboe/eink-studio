@@ -16,6 +16,7 @@
 #include "power.h"
 #include "screens.h"
 #include "setup.h"
+#include "updater.h"
 #include "wifi_manager.h"
 
 #include <stdio.h>
@@ -34,6 +35,7 @@ RTC_DATA_ATTR static uint32_t s_press_number;
 RTC_DATA_ATTR static uint8_t s_failed_visits, s_unknown_visits;
 RTC_DATA_ATTR static char s_setup_code[7];
 RTC_DATA_ATTR static unsigned s_wrong_codes;
+RTC_DATA_ATTR static bool s_update_next, s_code_accepted;
 // Survives the restart that ends the setup.
 #define JUST_SET_UP 0x53545544u
 RTC_NOINIT_ATTR static uint32_t s_just_set_up;
@@ -46,11 +48,22 @@ static void new_code(void) {
 static void __attribute__((noreturn)) run_setup(void) {
     for (;;) {
         // The code on the panel stays good through a nap, so waking up to go on does not redraw it.
-        if (!s_setup_code[0] || s_wrong_codes >= SETUP_MAX_WRONG_CODES || config_get_splash() != SPLASH_SETUP) {
+        if (s_code_accepted) {
+            s_code_accepted = false;
+            if (screen_show_accepted(s_setup_code) != ESP_OK) break;
+        }
+        bool accepted = config_get_splash() == SPLASH_ACCEPTED;
+        if (!s_setup_code[0] || s_wrong_codes >= SETUP_MAX_WRONG_CODES ||
+            (!accepted && config_get_splash() != SPLASH_SETUP)) {
+            accepted = false;
             new_code();
             if (screen_show_setup(s_setup_code) != ESP_OK) break;   // nobody can read the code
         }
-        setup_result_t result = setup_run(s_setup_code, &s_wrong_codes);
+        setup_result_t result = setup_run(s_setup_code, &s_wrong_codes, !accepted);
+        if (result == SETUP_ACCEPTED) {
+            s_code_accepted = true;
+            power_nap();
+        }
         if (result == SETUP_NEW_CODE) esp_restart();   // a clean start; it comes back here if still not set up
         if (result == SETUP_SAVED) {
             s_just_set_up = JUST_SET_UP;
@@ -73,10 +86,14 @@ static void battery_gate(btn_gesture_t gesture) {
     power_deep_sleep(lowbatt_wake_s());
 }
 
-static link_result_t visit(press_t press, uint32_t *next_s, bool just_set_up) {
+static link_result_t visit(press_t press, uint32_t *next_s, bool just_set_up, bool trial) {
     *next_s = 0;
     vTaskDelay(pdMS_TO_TICKS(WIFI_SETTLE_MS));
     link_result_t result = wifi_start_sta() == ESP_OK ? app_link_visit(press, next_s) : LINK_FAILED;
+    for (int again = 0; trial && result == LINK_FAILED && again < TRIAL_VISITS; again++) {
+        vTaskDelay(pdMS_TO_TICKS(TRIAL_PAUSE_MS));   // the app may just be busy
+        result = app_link_visit(press, next_s);
+    }
     if (just_set_up) {
         // The app is asking for a name right now. Wait for it, so the first image follows at once.
         int64_t until = esp_timer_get_time() + FIRST_LINK_WAIT_S * 1000000LL;
@@ -87,6 +104,17 @@ static link_result_t visit(press_t press, uint32_t *next_s, bool just_set_up) {
     }
     wifi_stop();
     return result;
+}
+
+// Nothing else happens in this wake: no image, no panel.
+static void __attribute__((noreturn)) update_wake(void) {
+    uint32_t next_s = 0;
+    s_update_next = false;
+    vTaskDelay(pdMS_TO_TICKS(WIFI_SETTLE_MS));
+    if (wifi_start_sta() == ESP_OK) app_link_update(&next_s);
+    wifi_stop();
+    power_deep_sleep(next_s ? next_s : config_get_sleep_s());
+    for (;;) vTaskDelay(portMAX_DELAY);
 }
 
 static uint32_t sleep_after(link_result_t result, uint32_t asked_s) {
@@ -125,7 +153,10 @@ void app_main(void) {
         power_deep_sleep(BROWNOUT_RECOVERY_SLEEP_S);
     }
     battery_gate(gesture);
-    if (gesture == BTN_GESTURE_SETUP || !config_is_set_up()) run_setup();
+    if (gesture == BTN_GESTURE_SETUP || s_code_accepted || !config_is_set_up()) run_setup();
+
+    bool trial = config_is_set_up() && updater_on_trial();
+    if (s_update_next && gesture == BTN_GESTURE_NONE && !trial) update_wake();
 
     press_t press = {0};
     if (gesture == BTN_GESTURE_SINGLE) press.name = "right";
@@ -136,7 +167,11 @@ void app_main(void) {
     }
 
     uint32_t asked_s;
-    link_result_t result = visit(press, &asked_s, just_set_up);
+    link_result_t result = visit(press, &asked_s, just_set_up, trial);
+    if (trial) {
+        if (result == LINK_FAILED) updater_go_back();
+        else updater_approve();
+    }
     if (result == LINK_NEW_IMAGE) {
         esp_err_t err = config_set_splash(SPLASH_UNKNOWN);
         if (err == ESP_OK) err = epd_present(framebuf());
@@ -145,5 +180,7 @@ void app_main(void) {
     } else if (result == LINK_UNKNOWN && config_get_splash() != SPLASH_READY) {
         screen_show_ready();
     }
+    s_update_next = app_link_update_offered();
+    if (s_update_next) power_nap();
     power_deep_sleep(sleep_after(result, asked_s));
 }

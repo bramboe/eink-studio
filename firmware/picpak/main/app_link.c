@@ -7,6 +7,7 @@
 #include "defaults.h"
 #include "framebuf.h"
 #include "power.h"
+#include "updater.h"
 #include "wifi_manager.h"
 
 #include <stdio.h>
@@ -21,6 +22,8 @@
 static const char *TAG = "app";
 #define JSON_MAX 1024
 static char s_new_etag[CONFIG_ETAG_MAX];
+static update_offer_t s_offer;
+static bool s_offered;
 
 typedef struct {
     uint8_t *data;
@@ -170,7 +173,25 @@ static link_result_t get_image(const char *server, const char *id, const char *t
     return result;
 }
 
-static bool report(const char *server, const char *id, const char *token, press_t press, uint32_t *next_s) {
+static bool read_offer(const cJSON *update) {
+    const cJSON *version = cJSON_GetObjectItemCaseSensitive(update, "version");
+    const cJSON *size = cJSON_GetObjectItemCaseSensitive(update, "size");
+    const cJSON *sum = cJSON_GetObjectItemCaseSensitive(update, "sha256");
+    const cJSON *signature = cJSON_GetObjectItemCaseSensitive(update, "signature");
+    size_t len;
+    memset(&s_offer, 0, sizeof s_offer);
+    if (!cJSON_IsString(version) || !cJSON_IsNumber(size) || size->valueint <= 0 || !cJSON_IsString(sum) ||
+        !cJSON_IsString(signature)) return false;
+    s_offer.size = (uint32_t)size->valueint;
+    if (strlcpy(s_offer.version, version->valuestring, sizeof s_offer.version) >= sizeof s_offer.version) return false;
+    if (!update_from_hex(sum->valuestring, s_offer.sum, sizeof s_offer.sum, &len) || len != sizeof s_offer.sum) return false;
+    if (!update_from_hex(signature->valuestring, s_offer.signature, sizeof s_offer.signature, &len)) return false;
+    s_offer.signature_len = (uint8_t)len;
+    return true;
+}
+
+static bool report(const char *server, const char *id, const char *token, press_t press, const char *problem,
+                   uint32_t *next_s) {
     char path[CONFIG_ID_MAX + 40];
     snprintf(path, sizeof path, "/api/v1/device/%s/status", id);
     cJSON *body = cJSON_CreateObject();
@@ -179,6 +200,7 @@ static bool report(const char *server, const char *id, const char *token, press_
     int rssi = wifi_rssi();
     if (rssi < 0) cJSON_AddNumberToObject(body, "rssi", rssi);
     cJSON_AddStringToObject(body, "fw_version", FW_VERSION);
+    if (problem) cJSON_AddStringToObject(body, "update_error", problem);
     if (press.name) {
         cJSON_AddStringToObject(body, "button", press.name);
         cJSON_AddNumberToObject(body, "button_event_id", press.event);
@@ -194,6 +216,7 @@ static bool report(const char *server, const char *id, const char *token, press_
     const cJSON *next = cJSON_GetObjectItemCaseSensitive(json, "next_poll_s");
     if (cJSON_IsNumber(sleep) && sleep->valueint > 0) config_set_sleep_s((uint32_t)sleep->valueint);
     if (cJSON_IsNumber(next) && next->valueint > 0) *next_s = (uint32_t)next->valueint;
+    s_offered = !problem && read_offer(cJSON_GetObjectItemCaseSensitive(json, "update"));
     cJSON_Delete(json);
     lost_key(status);
     ESP_LOGI(TAG, "report: %d, next in %lu s", status, (unsigned long)*next_s);
@@ -215,8 +238,34 @@ link_result_t app_link_visit(press_t press, uint32_t *next_s) {
     link_result_t result = get_image(server, id, token, press, &press_heard);
     if (result == LINK_UNKNOWN) return result;
     if (press_heard) press.name = NULL;   // otherwise the report carries it, under the same number
-    bool reported = report(server, id, token, press, next_s);
+    bool reported = report(server, id, token, press, NULL, next_s);
     return result == LINK_FAILED && reported ? LINK_SAME : result;
+}
+
+typedef struct { const char *server, *id, *token; } source_t;
+
+static int get_part(void *with, unsigned part, uint8_t *out, size_t cap) {
+    const source_t *from = with;
+    char path[CONFIG_ID_MAX + 60];
+    snprintf(path, sizeof path, "/api/v1/device/%s/firmware?part=%u", from->id, part);
+    answer_t answer = {.data = out, .cap = cap};
+    return call(from->server, path, from->token, NULL, NULL, &answer) == 200 ? (int)answer.len : -1;
+}
+
+bool app_link_update_offered(void) { return s_offered; }
+
+link_result_t app_link_update(uint32_t *next_s) {
+    char server[CONFIG_SERVER_MAX], id[CONFIG_ID_MAX], token[CONFIG_TOKEN_MAX];
+    const press_t none = {0};
+    config_get_server(server);
+    config_get_link(id, token);
+    if (!token[0] || !report(server, id, token, none, NULL, next_s)) return LINK_FAILED;
+    if (!s_offered) return LINK_SAME;   // no longer wanted
+    source_t from = {server, id, token};
+    const char *problem = updater_run(&s_offer, framebuf(), get_part, &from);
+    ESP_LOGW(TAG, "not updated: %s", problem);
+    report(server, id, token, none, problem, next_s);
+    return LINK_SAME;
 }
 
 void app_link_painted(void) { config_image_painted(s_new_etag); }

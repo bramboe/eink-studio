@@ -15,7 +15,7 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
 
-from eink_studio import wifi_frames  # noqa: E402
+from eink_studio import frame_updates, wifi_frames  # noqa: E402
 from eink_studio.config import Settings  # noqa: E402
 from eink_studio.devices import update_device  # noqa: E402
 from eink_studio.frame_server import upside_down  # noqa: E402
@@ -98,7 +98,7 @@ class Frame:
         return reply.status_code
 
 
-class WifiFrameTests(unittest.TestCase):
+class Paired:
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -143,6 +143,8 @@ class WifiFrameTests(unittest.TestCase):
     def device(self, device_id):
         return next(d for d in self.client.get("/api/devices").json() if d["id"] == device_id)
 
+
+class WifiFrameTests(Paired, unittest.TestCase):
     def test_a_frame_gets_nothing_until_it_is_added(self):
         self.assertEqual(self.frame.wake(), "waiting")
         self.assertEqual(self.frame.sleep, 60)
@@ -296,6 +298,99 @@ class WifiFrameTests(unittest.TestCase):
 
     def test_upside_down_turns_every_pixel(self):
         self.assertEqual(upside_down(bytes([0b00011011, 0])), bytes([0, 0b11100100]))
+
+
+class UpdateTests(Paired, unittest.TestCase):
+    """New firmware over Wi-Fi. The frame's own checks are in firmware/picpak/tests/check_host.py."""
+
+    def setUp(self):
+        super().setUp()
+        self.id = self.add()
+        self.image = bytes(range(256)) * 250  # two whole parts and a bit
+        firmware = {
+            "app": self.image,
+            "update": {"version": "0.1.9", "size": len(self.image), "sha256": "ab", "signature": "cd"},
+        }
+        patcher = patch("eink_studio.main.Updates", lambda: frame_updates.Updates(lambda: firmware))
+        with patcher:
+            app = create_app(self.settings)
+        self.client, self.lan = TestClient(app), TestClient(app.state.frame_app)
+        self.frame.pair()  # it was added, so now it gets its key
+        self.report()
+
+    def report(self, version="0.1.5", battery=80, **extra):
+        body = {"battery_pct": battery, "rssi": -50, "fw_version": version, **extra}
+        path = f"/api/v1/device/{self.frame.id}/status"
+        reply = self.lan.post(path, json=body, headers=self.frame.auth())
+        self.assertEqual(reply.status_code, 200, reply.text)
+        self.assertLess(len(reply.content), 1024)
+        return reply.json().get("update")
+
+    def part(self, number, **headers):
+        path = f"/api/v1/device/{self.frame.id}/firmware"
+        return self.lan.get(path, params={"part": number}, headers=headers or self.frame.auth())
+
+    def ask(self):
+        return self.client.post(f"/api/devices/{self.id}/firmware-update").status_code
+
+    def update(self):
+        return self.device(self.id)["update"]
+
+    def test_only_when_asked_and_in_parts(self):
+        self.assertIsNone(self.report())
+        self.assertEqual(self.update()["state"], None)
+        self.assertEqual(self.part(0).status_code, 404)
+        self.assertEqual(self.ask(), 200)
+        self.assertEqual(self.report()["version"], "0.1.9")
+        self.assertEqual(self.part(0, Authorization="Bearer nope").status_code, 401)
+        parts = [self.part(n) for n in range(3)]
+        self.assertEqual(self.update()["state"], "installing")
+        self.assertEqual(b"".join(p.content for p in parts), self.image)
+        for wrong in (3, -1, "x", "", "99999", "²"):
+            self.assertEqual(self.part(wrong).status_code, 404, wrong)
+        self.assertIsNone(self.report("0.1.9"))
+        self.assertIsNone(self.update())
+        self.assertEqual(self.part(0).status_code, 404)
+
+    def test_what_went_wrong_is_shown_and_not_tried_forever(self):
+        self.ask()
+        self.assertIsNone(self.report(update_error="signature"))
+        self.assertIn("genuine", self.update()["problem"])
+        self.assertIsNone(self.report())
+        self.ask()
+        self.assertIsNone(self.report(update_error="<b>made up"))
+        self.assertIn("could not store", self.update()["problem"])
+        self.ask()
+        for number in range(3):
+            self.part(number)
+        self.assertIsNone(self.report())
+        self.assertIn("went back", self.update()["problem"])
+        self.ask()
+        for _ in range(3):
+            self.assertTrue(self.report())
+            self.part(0)
+        self.assertIsNone(self.report())
+        self.assertIn("could not fetch", self.update()["problem"])
+
+    def test_it_waits_for_the_battery_and_can_be_cancelled(self):
+        self.ask()
+        self.assertIsNone(self.report(battery=39))
+        self.assertTrue(self.update()["charge_first"])
+        self.assertTrue(self.report(battery=40))
+        self.assertEqual(self.client.delete(f"/api/devices/{self.id}/firmware-update").status_code, 200)
+        self.assertIsNone(self.report())
+        self.ask()
+        self.part(0)
+        self.assertEqual(self.client.delete(f"/api/devices/{self.id}/firmware-update").status_code, 409)
+
+    def test_versions_that_cannot_update_themselves(self):
+        self.report("0.1.4")
+        self.assertEqual(self.update()["how"], "again")
+        self.assertEqual(self.ask(), 409)
+        for version in ("0.1.9", "0.2.0", "0.9.17", "odd"):
+            self.report(version)
+            self.assertIsNone(self.update(), version)
+            self.assertEqual(self.ask(), 409)
 
 
 if __name__ == "__main__":

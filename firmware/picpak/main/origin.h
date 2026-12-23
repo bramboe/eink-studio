@@ -9,6 +9,10 @@
 
 bool origin_present(void);
 
+// An update needs the place the original program is in. This copies it to unused memory first (vault.h), so it can
+// still come back. Returns NULL, or the reason it cannot.
+const char *origin_put_aside(void);
+
 // Start the original program from now on and forget what this firmware saved. Returns only when that failed.
 void origin_restore(void);
 

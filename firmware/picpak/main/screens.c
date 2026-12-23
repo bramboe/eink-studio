@@ -13,6 +13,7 @@
 static const char *TAG = "screens";
 
 extern const uint8_t _binary_screen_setup_bin_start[];
+extern const uint8_t _binary_screen_accepted_bin_start[];
 extern const uint8_t _binary_screen_ready_bin_start[];
 extern const uint8_t _binary_screen_battery_bin_start[];
 
@@ -35,5 +36,8 @@ static esp_err_t show(splash_t which, const uint8_t *base, const char *code) {
 }
 
 esp_err_t screen_show_setup(const char code[7]) { return show(SPLASH_SETUP, _binary_screen_setup_bin_start, code); }
+esp_err_t screen_show_accepted(const char code[7]) {
+    return show(SPLASH_ACCEPTED, _binary_screen_accepted_bin_start, code);
+}
 esp_err_t screen_show_ready(void) { return show(SPLASH_READY, _binary_screen_ready_bin_start, NULL); }
 esp_err_t screen_show_battery(void) { return show(SPLASH_LOW_BATTERY, _binary_screen_battery_bin_start, NULL); }

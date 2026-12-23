@@ -122,7 +122,22 @@ def bundled_firmware(folder: Path = FIRMWARE) -> dict:
         if hashlib.sha256(data).hexdigest() != part["sha256"]:
             raise FlashError("The firmware in the app is damaged. Install the app again.")
         parts[part["offset"]] = data
-    return {"version": manifest["version"], "parts": parts}
+    found = {"version": manifest["version"], "parts": parts}
+    signature = manifest.get("signature")
+    if signature:
+        app = found["app"] = parts[0x20000]
+        found["update"] = {
+            "version": manifest["version"],
+            "size": len(app),
+            "sha256": hashlib.sha256(app).hexdigest(),
+            "signature": signature,
+        }
+    return found
+
+
+def signed_text(version: str, app: bytes) -> bytes:
+    """What the signature is made over. The frame builds the same text: firmware/picpak/main/update_check.c."""
+    return f"eink-studio-frame\npicpak\n{version}\n{len(app)}\n{hashlib.sha256(app).hexdigest()}\n".encode()
 
 
 class Flasher:
@@ -380,12 +395,17 @@ class Flasher:
             _LOGGER.warning("The frame is ready but did not restart by itself")
 
 
-def write_bundle(folder: Path, version: str, parts: dict[int, tuple[str, bytes]]) -> None:
+def write_bundle(
+    folder: Path, version: str, parts: dict[int, tuple[str, bytes]], signature: str | None = None
+) -> None:
     """Used by firmware/picpak/tools/bundle.py: the built firmware as the app expects it."""
     folder.mkdir(parents=True, exist_ok=True)
     rows = []
     for offset, (name, data) in sorted(parts.items()):
         (folder / name).write_bytes(data)
         rows.append({"file": name, "offset": offset, "sha256": hashlib.sha256(data).hexdigest()})
-    text = json.dumps({"version": version, "parts": rows}, indent=2)
+    manifest = {"version": version, "parts": rows}
+    if signature:
+        manifest["signature"] = signature
+    text = json.dumps(manifest, indent=2)
     (folder / "manifest.json").write_text(text + "\n", encoding="utf-8")

@@ -157,3 +157,5 @@ void power_deep_sleep(uint32_t seconds) {
     if (seconds < SLEEP_INTERVAL_MIN_S) seconds = SLEEP_INTERVAL_MIN_S;
     enter_deep_sleep(seconds);
 }
+
+void power_nap(void) { enter_deep_sleep(NAP_S); }

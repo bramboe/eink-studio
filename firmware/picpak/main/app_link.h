@@ -19,3 +19,8 @@ bool app_link_reachable(const char *server);     // is it E-Ink Studio that answ
 // One visit. Sets *next_s to when the app wants to see the frame again, 0 when it did not say.
 link_result_t app_link_visit(press_t press, uint32_t *next_s);
 void app_link_painted(void);
+
+// The app offered a newer version of this program at the last visit.
+bool app_link_update_offered(void);
+// Report, take the offer and install it. Restarts into the new version; returns when nothing came of it.
+link_result_t app_link_update(uint32_t *next_s);

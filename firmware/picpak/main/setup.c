@@ -47,7 +47,7 @@ static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
 static struct {
     step_t step;
     const char *error;
-    bool want_scan, want_join, told_done, connected;
+    bool want_scan, want_join, told_done, told_networks, connected;
     volatile unsigned wrong;
     int64_t last_activity;
     char ssid[33], password[65], server[CONFIG_SERVER_MAX];
@@ -153,6 +153,7 @@ static esp_err_t request(uint32_t session_id, const uint8_t *in, ssize_t in_len,
     *out = (uint8_t *)text;   // protocomm frees it
     *out_len = (ssize_t)strlen(text);
     if (step == DONE) s.told_done = true;
+    if (step == SCANNED) s.told_networks = true;
     return ESP_OK;
 }
 
@@ -212,7 +213,7 @@ static esp_err_t start_bluetooth(protocomm_t **out, const char *code, protocomm_
     return err;
 }
 
-setup_result_t setup_run(const char code[7], unsigned *wrong) {
+setup_result_t setup_run(const char code[7], unsigned *wrong, bool tell_accepted) {
     static protocomm_security_t security;
     static protocomm_security2_params_t params;
     static setup_secret_t secret;
@@ -246,6 +247,8 @@ setup_result_t setup_run(const char code[7], unsigned *wrong) {
             if (do_join()) { done_at = esp_timer_get_time(); result = SETUP_SAVED; }
             s.last_activity = esp_timer_get_time();
         }
+        // Only between two visits of the app: the panel and the radio are never on together.
+        if (tell_accepted && s.told_networks && !s.connected && s.step == SCANNED) { result = SETUP_ACCEPTED; break; }
         // Give the app the time to hear that it worked.
         if (done_at && ((s.told_done && !s.connected) || now - done_at > 15 * 1000000LL)) break;
         if (!done_at && s.wrong >= SETUP_MAX_WRONG_CODES) {

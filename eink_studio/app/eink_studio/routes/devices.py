@@ -41,6 +41,7 @@ from eink_studio.devices import (
     frame_slot,
     set_assignments,
 )
+from eink_studio.frame_updates import Updates
 from eink_studio.panels import default_colour_style, photo_style_compare, save_default_colour_style
 from eink_studio.render import COLOUR_STYLES, render_flat
 from eink_studio.render.identify import identify_image
@@ -53,8 +54,11 @@ from eink_studio.storage import _read_json
 from eink_studio.scheduler import _detach_devices_from_playlists, _test_rule
 
 
-def build_router(settings: Settings, waiting: wifi_frames.Waiting | None = None):
+def build_router(
+    settings: Settings, waiting: wifi_frames.Waiting | None = None, updates: Updates | None = None
+):
     waiting = waiting or wifi_frames.Waiting()
+    updates = updates or Updates()
     router = APIRouter()
 
     @router.get("/api/devices")
@@ -69,6 +73,7 @@ def build_router(settings: Settings, waiting: wifi_frames.Waiting | None = None)
             screen["start_image"] = None if screen["current_item"] else start_version(address, screen)
             active = overrides.get(screen["id"])
             screen["override"] = active
+            screen["update"] = updates.for_screen(screen)
             assignment = (active or {}).get("assignment") or screen.get("assignment") or {}
             playlist = playlists.get(assignment.get("playlist_id"))
             if playlist:
@@ -87,6 +92,24 @@ def build_router(settings: Settings, waiting: wifi_frames.Waiting | None = None)
                     ).isoformat()
                 screen["playback"] = {"index": index, "next_at": next_at}
         return screens
+
+    @router.post("/api/devices/{device_id}/firmware-update")
+    async def ask_for_update(device_id: str):
+        """The frame hears of it at its next visit, and only then something happens."""
+        update = updates.for_screen(get_device(settings, device_id))
+        if not update or update["how"] != "wifi":
+            raise HTTPException(409, "There is no firmware update for this screen")
+        if update["state"] not in ("waiting", "installing"):
+            update_device(settings, device_id, {"firmware_update": updates.ask()})
+        return updates.for_screen(get_device(settings, device_id))
+
+    @router.delete("/api/devices/{device_id}/firmware-update")
+    async def cancel_update(device_id: str):
+        update = updates.for_screen(get_device(settings, device_id))
+        if update and update["state"] == "installing":
+            raise HTTPException(409, "The frame is already installing it")
+        update_device(settings, device_id, {"firmware_update": None})
+        return {"ok": True}
 
     def jump(device_id, playlist, index):
         ids = playlist["design_ids"]

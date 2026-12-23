@@ -109,6 +109,7 @@ function askNetwork(answer) {
   }), new Option("Other network…", OTHER));
   $("#wifi-server").value = answer.server || "";
   $("#wifi-code-field").hidden = true; $("#wifi-network").hidden = false; $("#screen-next").textContent = "Connect";
+  const line = $("#wifi-found small"); if (line) line.textContent = "Code accepted. The frame shows this too, in about half a minute. Now choose its Wi-Fi.";
   networkChanged(); wifiProblem(""); (answer.networks.length ? $("#wifi-password") : $("#wifi-other")).focus();
 }
 async function wifiNext() {
@@ -123,7 +124,7 @@ async function wifiNext() {
     if (body.password && body.password.length < 8) { wifiProblem("A Wi-Fi password has at least 8 characters.", "password"); return; }
   }
   $("#screen-next").disabled = true;
-  wifiProblem(asking ? "Checking the code and looking for networks…" : "Connecting the frame…");
+  wifiProblem(asking ? "Checking the code and looking for networks…" : "Connecting the frame… This can take a minute or two.");
   let answer;
   try { answer = await api("devices/discovered/" + enc(step.row.address) + "/wifi", json("POST", body)); }
   catch (error) { answer = { error: error.message }; }

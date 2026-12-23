@@ -1,6 +1,8 @@
 """Run the app's side of the setup against the frame's own C code: check_host.py HOST_FRAME [ROUNDS]"""
 
+import hashlib
 import importlib.util
+import re
 import subprocess
 import sys
 import time
@@ -52,6 +54,53 @@ def rigged(host, key):
     return host.send("session", s.message(2, [(1, proof)])) is not None
 
 
+def check_updates(host):
+    for version, than, newer in (
+        ("0.1.10", "0.1.9", 1), ("0.2.0", "0.1.9", 1), ("0.1.5", "0.1.5", 0), ("0.1.4", "0.1.5", 0),
+        ("0.1.6x", "0.1.5", 0), ("1.0", "0.1.5", 0), ("0.99999.0", "0.1.5", 0), ("-1.0.0", "0.1.5", 0),
+    ):  # fmt: skip
+        assert host.ask(f"newer {version} {than}") == str(newer), (version, than)
+
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    sys.path[:0] = [str(ROOT / "firmware/picpak/tools"), str(ROOT / "eink_studio/app")]
+    import signing
+    from eink_studio.flasher import bundled_firmware, signed_text
+
+    key, other, app = (
+        ec.generate_private_key(ec.SECP256R1()),
+        ec.generate_private_key(ec.SECP256R1()),
+        b"program" * 99,
+    )
+
+    def signed(signature, version="0.2.0", data=app, trust=key):
+        sum_ = hashlib.sha256(data).hexdigest()
+        return host.ask(f"signed {signing.public_hex(trust)} {version} {len(data)} {sum_} {signature}") == "1"
+
+    for _ in range(20):
+        good = signing.sign(signed_text("0.2.0", app), key)
+        assert signed(good)
+        assert (
+            not signed(good, version="0.2.1")
+            and not signed(good, data=app + b"!")
+            and not signed(good, trust=other)
+        )
+        assert (
+            not signed(good[:-2] + f"{int(good[-2:], 16) ^ 1:02x}")
+            and not signed(good[:-2])
+            and not signed(good + "00")
+        )
+    assert not signed("3006020100020100") and not signed("00" * 72)
+    print("only firmware with the right signature, version, size and content is accepted")
+
+    # What comes with the app must be what frames with the key in the source accept.
+    trusted = re.search(r'UPDATE_KEY\s+"(\w+)"', (ROOT / "firmware/picpak/main/defaults.h").read_text())[1]
+    update = bundled_firmware()["update"]
+    line = f"signed {trusted} {update['version']} {update['size']} {update['sha256']} {update['signature']}"
+    assert host.ask(line) == "1", "frames would refuse the firmware in the app"
+    print(f"frames accept the firmware in the app, {update['version']}")
+
+
 def main():
     host, rounds = Host(sys.argv[1]), int(sys.argv[2]) if len(sys.argv) > 2 else 300
     started = time.monotonic()
@@ -93,6 +142,10 @@ def main():
     ):
         assert host.ask(f"name {serial} 02000000339e") == name
     print("the name in the router follows the colour")
+
+    assert host.ask("vault") == "0", "the original program can get lost"
+    print("the original program survives a power cut at every step")
+    check_updates(host)
 
 
 if __name__ == "__main__":

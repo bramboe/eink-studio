@@ -9,6 +9,9 @@
 #include "screens.h"
 #include "setup_code.h"
 #include "setup_guard.h"
+#include "update_check.h"
+
+int try_vault(void);   // host_vault.c
 
 static void answer(const uint8_t *data, ssize_t len) {
     for (ssize_t i = 0; i < len; i++) printf("%02x", data[i]);
@@ -48,6 +51,20 @@ int main(void) {
             from_hex(b, in);
             frame_name(name, sizeof name, strcmp(a, "-") ? a : "", in);
             printf("%s\n", name); fflush(stdout);
+        } else if (!strncmp(line, "vault", 5)) {
+            printf("%d\n", try_vault()); fflush(stdout);
+        } else if (sscanf(line, "newer %63s %63s", a, b) == 2) {
+            printf("%d\n", update_newer(a, b)); fflush(stdout);
+        } else if (!strncmp(line, "signed ", 7)) {   // KEY VERSION SIZE SUM SIGNATURE
+            char sum[80], signature[200];
+            update_offer_t offer = {0};
+            size_t n = 0;
+            bool ok = sscanf(line + 7, "%1023s %19s %u %79s %199s", c, offer.version, &limit, sum, signature) == 5 &&
+                      update_from_hex(sum, offer.sum, sizeof offer.sum, &n) && n == sizeof offer.sum &&
+                      update_from_hex(signature, offer.signature, sizeof offer.signature, &n);
+            offer.size = limit;
+            offer.signature_len = (uint8_t)n;
+            printf("%d\n", ok && update_signed(&offer, c)); fflush(stdout);
         } else if (!strncmp(line, "raw", 3)) {
             security = protocomm_security2;
             printf("ok\n"); fflush(stdout);

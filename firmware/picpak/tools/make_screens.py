@@ -68,7 +68,23 @@ def setup() -> Image.Image:
     img, draw = canvas()
     lines(draw, 88, ["Enter this code in the app"], 22, bold=True)
     draw.rectangle(CODE_BOX, outline=BLACK, width=2)
-    lines(draw, 208, ["In E-Ink Studio, open Add screen and", "choose this frame. Not listed? Press its button."], 16, 22)
+    lines(
+        draw,
+        208,
+        ["In E-Ink Studio, open Add screen and", "choose this frame. Not listed? Press its button."],
+        16,
+        22,
+    )
+    return img
+
+
+def accepted() -> Image.Image:
+    img, draw = canvas()
+    # A tick, so it is clear from a distance that something changed.
+    draw.line(((26, 80), (34, 88), (50, 68)), fill=RED, width=5)
+    write(draw, 60, 88, "Code accepted", 22, True)
+    draw.rectangle(CODE_BOX, outline=BLACK, width=2)
+    lines(draw, 208, ["Next: Wi-Fi. In the app, choose your network", "and enter its password."], 16, 22)
     return img
 
 
@@ -85,7 +101,12 @@ def battery() -> Image.Image:
     draw.rectangle((125, 92, 132, 112), fill=BLACK)
     draw.rectangle((32, 86, 44, 118), fill=RED)
     lines(draw, 172, ["Battery empty"], 30, bold=True)
-    lines(draw, 208, ["Charge this frame. Your content comes back", "by itself, or press the button after charging."], 16)
+    lines(
+        draw,
+        208,
+        ["Charge this frame. Your content comes back", "by itself, or press the button after charging."],
+        16,
+    )
     return img
 
 
@@ -115,7 +136,7 @@ def main() -> None:
     args = parser.parse_args()
     assets = HERE / "main" / "assets"
     assets.mkdir(exist_ok=True)
-    for name, draw in {"setup": setup, "ready": ready, "battery": battery}.items():
+    for name, draw in {"setup": setup, "accepted": accepted, "ready": ready, "battery": battery}.items():
         img = draw()
         (assets / f"screen_{name}.bin").write_bytes(render_flat(img.tobytes()).frame)
         if args.preview:
