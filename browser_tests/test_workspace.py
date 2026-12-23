@@ -753,6 +753,21 @@ def test_weather_and_a_frame_that_hides_its_colour(page, app_url):
     expect(page.locator("#item-name")).to_have_value("Weather · week")
     page.wait_for_function("() => document.querySelector('#item-status').textContent === ''")
     assert asked == ["day", "week"]
+    # New weather starts with a ready-made design, and each one shows the item's own forecast.
+    chosen = page.locator(".design[aria-checked=true]")
+    expect(chosen).to_have_text("Follows the weather")
+    expect(page.locator(".design-pic img:not([hidden])")).to_have_count(8)
+    page.locator(".design", has_text="Red cards").click()
+    expect(chosen).to_have_text("Red cards")
+    picked = page.evaluate(
+        "() => ['design', 'header_colour', 'background_colour', 'accent_colour']"
+        ".map(name => document.querySelector(`#item-fields [name=${name}]`).value)"
+    )
+    assert picked == ["cards", "white", "red", "white"]
+    page.locator('[aria-label="Accent"] [aria-label="Yellow"]').click()
+    expect(chosen).to_have_text("Sunny cards")
+    page.locator(".design", has_text="Classic").click()
+    expect(page.locator('[aria-label="Accent"]')).to_be_hidden()
     page.locator("#close-editor").click()
     if page.locator("#editor").is_visible():
         page.evaluate("document.querySelector('#editor').close()")
