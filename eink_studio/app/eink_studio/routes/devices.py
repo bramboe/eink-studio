@@ -197,7 +197,13 @@ def build_router(settings: Settings, waiting: wifi_frames.Waiting | None = None)
                 "address": "wifi:" + row["mac"],
                 "name": f"PicPak {row['mac'][-5:]}",
                 "kind": "wifi",
-                "identity": {"kind": "wifi", "sw_version": row["version"]},
+                "identity": {
+                    "kind": "wifi",
+                    "sw_version": row["version"],
+                    "serial": row["serial"],
+                    "case_color": colour_from_serial(row["serial"]),
+                    "suggested_name": name_from_serial(row["serial"]),
+                },
                 "already_added": row["mac"] in by_mac,
                 "device_id": by_mac.get(row["mac"]),
             }
@@ -399,6 +405,7 @@ def build_router(settings: Settings, waiting: wifi_frames.Waiting | None = None)
                 {
                     "wifi": {"mac": mac, "id": wifi_frames.link(settings, screen["id"], mac, seen["id"])},
                     "firmware": {"mode": wifi_frames.MODE, "version": seen["version"]},
+                    "serial": seen["serial"],
                     "settings": {**screen["settings"], "connection": "ble_wifi"},
                 },
             )

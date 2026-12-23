@@ -3,6 +3,7 @@
 // Copyright (C) 2026 bramboe <https://github.com/bramboe>
 #include "config_store.h"
 #include "defaults.h"
+#include <ctype.h>
 #include <string.h>
 #include "esp_log.h"
 #include "nvs.h"
@@ -137,6 +138,12 @@ esp_err_t config_set_splash(splash_t splash) {
     if (err != ESP_OK) return err;
     drop(h, "etag");
     return finish(h, nvs_set_u8(h, "splash", (uint8_t)splash));
+}
+
+void config_get_serial(char out[CONFIG_SERIAL_MAX]) {
+    read_str("serial", out, CONFIG_SERIAL_MAX);
+    for (const char *c = out; *c; c++)
+        if (!isalnum((unsigned char)*c)) { out[0] = '\0'; return; }   // it goes into JSON as it is
 }
 
 uint8_t config_get_waveform(uint8_t fallback) { return fallback; }

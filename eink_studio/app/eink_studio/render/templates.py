@@ -144,6 +144,34 @@ TEMPLATE_SPECS = (
         ],
     },
     {
+        "id": "weather",
+        "name": "Weather",
+        "description": "The weather now and the next three hours, the day or the week.",
+        "needs_image": False,
+        "type": "weather",
+        "live": True,
+        "fields": [
+            _f("weather_entity_id", "Weather entity ID", ""),
+            _f("period", "Show", "day"),
+            _f("location", "Title", "Weather"),
+            *_style(*_header_style("black"), *_BODY, *_TYPE),
+        ],
+    },
+    {
+        "id": "combo",
+        "name": "Combination",
+        "description": "Two items from your library on one screen.",
+        "needs_image": False,
+        "type": "combo",
+        "live": False,
+        "fields": [
+            _f("first", "First item", ""),
+            _f("second", "Second item", ""),
+            _f("layout", "Placement", "side"),
+            _f("split", "Sizes", "even"),
+        ],
+    },
+    {
         "id": "weekly_menu",
         "name": "Weekly menu",
         "description": "A week of meals from a todo list, calendar, or manual entry.",
@@ -363,6 +391,9 @@ class _ScaledDraw:
     def line(self, xy, fill=None, width=1):
         self._draw.line(self._xy(xy), fill=fill, width=width * self._k)
 
+    def polygon(self, points, fill=None):
+        self._draw.polygon([self._xy(point) for point in points], fill=fill)
+
     def ellipse(self, box, fill=None, outline=None, width=1):
         self._draw.ellipse(self._xy(box), fill=fill, outline=outline, width=width * self._k)
 
@@ -456,18 +487,28 @@ def _ellipsize(draw: ImageDraw.ImageDraw, text: str, font, max_width: int) -> st
     return text.rstrip() + "…"
 
 
+_LOW = 220  # a layout less high than this (half a screen) gets a slim header and fewer rows
+
+
+def _bar() -> int:
+    return 34 if _dims()[1] < _LOW else 56
+
+
 def _header(draw: ImageDraw.ImageDraw, text: str, *, size: int = 22, fill=_WHITE) -> None:
-    """Header text in the 56 px bar: one line down to size-4, then two smaller lines (16 px down to 13 px)."""
+    """Header text in the 56 px bar: one line down to size-4, then two smaller lines (16 px down to 13 px).
+    The bar of a low layout has room for one line."""
+    low = _bar() < 56
+    size = 17 if low else size
     _fit(
         draw,
         text,
-        (16, 5, _dims()[0] - 16, 51),
+        (10, 2, _dims()[0] - 10, 32) if low else (16, 5, _dims()[0] - 16, 51),
         size=size,
         single_min=size - 4,
         wrap_size=16,
         min_size=13,
         fill=fill,
-        max_lines=2,
+        max_lines=1 if low else 2,
         valign="middle",
         spacing=1.1,
     )
@@ -563,10 +604,12 @@ def create_template(
     resolution: int = 1,
     portrait: bool = False,
     stale_since: str | None = None,
+    layout: tuple[int, int] | None = None,
 ) -> Image.Image:
     """Return a 400×300 RGB canvas (times `resolution`) for the content type, in the item's own typeface and colours.
 
-    `stale_since` (ISO time of the last update) makes room for a strip that says the content is old."""
+    `stale_since` (ISO time of the last update) makes room for a strip that says the content is old.
+    `layout` is another size than a whole screen: the part an item gets in a combination."""
     values = values or {}
     scale = {"S": 0.86, "M": 1.0, "L": 1.16}.get(str(values.get("scale", "M")).upper(), 1.0)
     token = _STYLE.set(
@@ -577,7 +620,7 @@ def create_template(
         }
     )
     res = _RES.set(max(1, int(resolution)))
-    width, height = (HEIGHT, WIDTH) if portrait else (WIDTH, HEIGHT)
+    width, height = layout or ((HEIGHT, WIDTH) if portrait else (WIDTH, HEIGHT))
     dims = _DIMS.set((width, height - _STALE_HEIGHT if stale_since else height))
     try:
         if not stale_since:
@@ -614,6 +657,203 @@ def _with_stale_strip(content: Image.Image, since: str) -> Image.Image:
         valign="middle",
     )
     return canvas
+
+
+def _sky(value: Any) -> str:
+    return str(value or "").strip().lower()
+
+
+def _cloud(draw, x: float, y: float, s: float, ink, paper) -> None:
+    """A cloud in a box of s wide and about 0.6 s high: one ink shape with a smaller paper shape inside it."""
+    line = max(1.5, s / 18)
+    for grow, colour in ((0, ink), (line, paper)):
+        for cx, cy, r in ((0.24, 0.40, 0.20), (0.50, 0.27, 0.27), (0.77, 0.39, 0.21)):
+            box = (
+                x + (cx - r) * s + grow,
+                y + (cy - r) * s + grow,
+                x + (cx + r) * s - grow,
+                y + (cy + r) * s - grow,
+            )
+            draw.ellipse(box, fill=colour)
+        draw.rectangle((x + 0.24 * s, y + 0.34 * s + grow, x + 0.77 * s, y + 0.60 * s - grow), fill=colour)
+
+
+def _sun(draw, x: float, y: float, s: float, ink) -> None:
+    c, r, line = s / 2, s * 0.27, max(1, round(s / 20))
+    for dx, dy in (
+        (1, 0),
+        (0, 1),
+        (-1, 0),
+        (0, -1),
+        (0.71, 0.71),
+        (-0.71, 0.71),
+        (0.71, -0.71),
+        (-0.71, -0.71),
+    ):
+        a, b = s * 0.35, s * 0.48
+        draw.line((x + c + dx * a, y + c + dy * a, x + c + dx * b, y + c + dy * b), fill=ink, width=line)
+    draw.ellipse((x + c - r, y + c - r, x + c + r, y + c + r), fill=_YELLOW, outline=ink, width=line)
+
+
+def _weather_icon(draw, sky: str, x: float, y: float, s: float, ink, paper) -> None:
+    """Home Assistant's weather state as a drawing in the panel's own colours, in a square of s."""
+    line = max(1, round(s / 18))
+    if sky == "sunny":
+        _sun(draw, x, y, s, ink)
+        return
+    if sky == "clear-night":
+        draw.ellipse((x + 0.18 * s, y + 0.14 * s, x + 0.86 * s, y + 0.82 * s), fill=ink)
+        draw.ellipse((x + 0.38 * s, y + 0.06 * s, x + 0.96 * s, y + 0.64 * s), fill=paper)
+        return
+    if sky in ("windy", "windy-variant"):
+        for row, (left, right) in enumerate(((0.1, 0.8), (0.2, 0.95), (0.05, 0.65))):
+            top = y + (0.3 + row * 0.2) * s
+            draw.line((x + left * s, top, x + right * s, top), fill=ink, width=line + 1)
+        return
+    if sky == "fog":
+        for row in range(4):
+            top, shift = y + (0.24 + row * 0.17) * s, 0.08 * (row % 2)
+            draw.line((x + (0.08 + shift) * s, top, x + (0.86 + shift) * s, top), fill=ink, width=line + 1)
+        return
+    if sky == "exceptional":
+        draw.polygon(
+            ((x + s / 2, y + 0.1 * s), (x + 0.94 * s, y + 0.86 * s), (x + 0.06 * s, y + 0.86 * s)), fill=_RED
+        )
+        draw.line((x + s / 2, y + 0.36 * s, x + s / 2, y + 0.62 * s), fill=_WHITE, width=line + 1)
+        draw.line((x + s / 2, y + 0.70 * s, x + s / 2, y + 0.77 * s), fill=_WHITE, width=line + 1)
+        return
+    if sky == "partlycloudy":
+        _sun(draw, x + 0.36 * s, y + 0.02 * s, s * 0.62, ink)
+        _cloud(draw, x, y + 0.32 * s, s * 0.86, ink, paper)
+        return
+    falling = sky in ("rainy", "pouring", "snowy", "snowy-rainy", "hail", "lightning", "lightning-rainy")
+    _cloud(draw, x, y + (0.06 if falling else 0.2) * s, s, ink, paper)
+    if not falling:  # cloudy, and anything we do not know
+        return
+    top = y + 0.72 * s
+    if sky.startswith("lightning"):
+        bolt = (
+            (0.56, 0.52),
+            (0.36, 0.78),
+            (0.49, 0.78),
+            (0.42, 1.0),
+            (0.68, 0.70),
+            (0.54, 0.70),
+            (0.64, 0.52),
+        )
+        points = tuple((x + px * s, y + py * s) for px, py in bolt)
+        draw.polygon(points, fill=_YELLOW)
+        for a, b in zip(points, points[1:] + points[:1]):
+            draw.line((*a, *b), fill=ink, width=max(1, line // 2))
+        places = (0.16, 0.82) if sky == "lightning-rainy" else ()
+    else:
+        places = (0.14, 0.34, 0.54, 0.74, 0.9) if sky == "pouring" else (0.22, 0.5, 0.78)
+    for index, place in enumerate(places):
+        if sky in ("snowy", "hail") or (sky == "snowy-rainy" and index % 2):
+            r = 0.055 * s
+            cx, cy = x + place * s, top + (0.16 if index % 2 else 0.06) * s
+            draw.ellipse((cx - r, cy - r, cx + r, cy + r), fill=ink)
+        else:
+            draw.line(
+                (x + (place + 0.05) * s, top, x + (place - 0.05) * s, top + 0.22 * s), fill=ink, width=line
+            )
+
+
+def _forecast(value: Any) -> list[list[str]]:
+    """Lines of "when|sky|temperature|low|rain", as the live source fills them in."""
+    rows = [
+        [part.strip() for part in line.split("|")] for line in str(value or "").splitlines() if "|" in line
+    ]
+    return [(row + [""] * 5)[:5] for row in rows]
+
+
+def _weather(draw, values: dict, ink, paper, header, header_ink) -> None:
+    W, H = _dims()  # noqa: N806
+    bar, rows = _bar(), _forecast(values.get("forecast"))
+    now = " ".join(
+        part for part in (_safe(values.get("temperature"), 12), _condition(values.get("condition"))) if part
+    )
+    place = _safe(values.get("location") or "Weather", 80)
+    draw.rectangle((0, 0, W, bar), fill=header)
+    top = bar + 6
+    if H < _LOW:  # no room for the weather now on its own
+        _header(draw, f"{place} · {now}" if now else place, fill=header_ink)
+    else:
+        _header(draw, place, fill=header_ink)
+        _weather_icon(draw, _sky(values.get("condition")), 16, top + 2, 54, ink, paper)
+        _fit(draw, values.get("temperature", ""), (82, top, W - 12, top + 38), size=36, min_size=16, fill=ink)
+        _fit(
+            draw,
+            _condition(values.get("condition")),
+            (82, top + 38, W - 12, top + 60),
+            size=17,
+            min_size=11,
+            fill=ink,
+        )
+        top += 66
+        draw.line((0, top - 2, W, top - 2), fill=ink, width=1)
+    if not rows:
+        _fit(draw, "No forecast yet", (16, top + 6, W - 16, H - 6), size=18, min_size=12, fill=ink)
+        return
+    room, count = H - top - 2, len(rows)
+    if count <= 3:
+        columns = count
+    elif count > 7:  # a day in steps of three hours
+        columns = 4 if W >= 280 and room >= 140 else count if W >= 45 * count else 0
+    else:
+        columns = 0 if room >= 20 * count or W < 45 * count else count
+    if columns:
+        lines = -(-count // columns)
+        width, height = W / columns, room / lines
+        for index, (when, sky, warm, low, rain) in enumerate(rows):
+            x, y = width * (index % columns), top + height * (index // columns)
+            small = height < 100
+            text, extra = (13, 11) if small else (18, 15)
+            size = min(width - 12, height - 2 * (text + 3) - (extra + 3) - 5, 76)
+            _fit(
+                draw,
+                when,
+                (int(x + 2), int(y), int(x + width - 2), int(y + text + 3)),
+                size=text,
+                min_size=9,
+                fill=ink,
+                align="center",
+            )
+            _weather_icon(draw, _sky(sky), x + (width - size) / 2, y + text + 4, size, ink, paper)
+            y += text + 5 + size
+            degrees = f"{warm} / {low}" if low and width >= 70 else warm
+            _fit(
+                draw,
+                degrees,
+                (int(x + 2), int(y), int(x + width - 2), int(y + text + 3)),
+                size=text,
+                min_size=9,
+                fill=ink,
+                align="center",
+            )
+            _fit(
+                draw,
+                rain,
+                (int(x + 2), int(y + text + 2), int(x + width - 2), int(y + text + extra + 4)),
+                size=extra,
+                min_size=8,
+                fill=ink,
+                align="center",
+            )
+        return
+    height = min(34, room // min(count, max(1, room // 20)))
+    for index, (when, sky, warm, low, rain) in enumerate(rows[: room // height]):
+        y = top + index * height
+        text, size = min(18, height - 5), height - 3
+        wide = W >= 280
+        middle = dict(size=text, min_size=9, fill=ink, valign="middle")
+        x = 90 if wide else 54
+        _fit(draw, when, (14 if wide else 8, y, x - 4, y + height), **middle)
+        _weather_icon(draw, _sky(sky), x, y + 1, size, ink, paper)
+        end = W - (104 if wide else 8)
+        _fit(draw, f"{warm} / {low}" if low else warm, (x + size + 8, y, end, y + height), **middle)
+        if wide:
+            _fit(draw, rain, (end + 4, y, W - 14, y + height), align="right", **middle)
 
 
 def _ink(values: dict, key: str, background: tuple[int, int, int]) -> tuple[int, int, int]:
@@ -684,8 +924,12 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
     )
     header_ink = _ink(values, "header_text_colour", header)
 
+    if template_id == "weather":
+        _weather(draw, values, ink, background, header, header_ink)
+        return canvas
+
     if template_id in {"agenda", "weather_calendar"}:
-        draw.rectangle((0, 0, W, 56), fill=header)
+        draw.rectangle((0, 0, W, _bar()), fill=header)
         if template_id == "weather_calendar":
             parts = (
                 _safe(values.get("location", "Home"), 80),
@@ -708,7 +952,7 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
             events.pop()
         hidden = int(left_out[1]) if left_out else 0
         row = dict(size=18, single_min=18, wrap_size=15, min_size=13, max_lines=2, fill=ink)
-        boxes, y = [], 66
+        boxes, y = [], _bar() + 10
         for event in events:
             bottom = _fit(draw, event, (18, y, W - 18, H), measure=True, **row)
             boxes.append((y, bottom))
@@ -726,7 +970,8 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
         return canvas
 
     if template_id == "weekly_menu":
-        draw.rectangle((0, 0, W, 56), fill=header)
+        bar = _bar()
+        draw.rectangle((0, 0, W, bar), fill=header)
         title = f"{values.get('title') or 'Weekly menu'} · week {datetime.now().isocalendar().week}"
         _header(
             draw, title.upper() if values.get("header_case", "upper") == "upper" else title, fill=header_ink
@@ -735,9 +980,13 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
         meals = str(values.get("days", "")).splitlines()
         today = datetime.now().weekday()
         highlight = _colour(values.get("highlight_colour"), _YELLOW)
-        row_height = (H - 58) // 7
-        for index, day in enumerate(days):
-            y = 58 + index * row_height
+        # A low layout shows the days that fit, from today on.
+        count = min(7, max(1, (H - bar - 2) // 24))
+        first = min(today, 7 - count)
+        row_height = (H - bar - 2) // count
+        meal_x = 92 if W >= 280 else 58
+        for index, day in list(enumerate(days))[first : first + count]:
+            y = bar + 2 + (index - first) * row_height
             is_today = values.get("highlight_today", "true") in (True, "true", "yes", "1") and index == today
             if is_today:
                 draw.rectangle((0, y, W, y + row_height - 1), fill=highlight)
@@ -751,11 +1000,17 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
                     else _colour(values.get("day_colour"), ink)
                 )
             )
-            _text(draw, (16, y + (row_height - 20) // 2), day, size=17, fill=day_ink)
+            _text(
+                draw,
+                (16 if W >= 280 else 8, y + (row_height - 20) // 2),
+                day,
+                size=17,
+                fill=day_ink,
+            )
             _fit(
                 draw,
                 meals[index] if index < len(meals) else "—",
-                (92, y + 2, W - 14, y + row_height - 2),
+                (meal_x, y + 2, W - 14 if W >= 280 else W - 6, y + row_height - 2),
                 size=18,
                 single_min=17,
                 wrap_size=14,
@@ -768,7 +1023,7 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
         return canvas
 
     if template_id == "reminders":
-        draw.rectangle((0, 0, W, 56), fill=header)
+        draw.rectangle((0, 0, W, _bar()), fill=header)
         _header(draw, str(values.get("list", "Reminders")), fill=header_ink)
         items = [line for line in str(values.get("items", "")).splitlines() if line.strip()]
         try:
@@ -781,17 +1036,18 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
             else _colour(values.get("checkbox_colour"), ink)
         )
         row = dict(size=18, single_min=18, wrap_size=15, min_size=13, max_lines=2, fill=ink)
-        y = 72
+        y = _bar() + 16 if _bar() == 56 else _bar() + 8
         for index, item in enumerate(items[:limit]):
             height = _fit(draw, item, (50, y, W - 18, H), measure=True, **row) - y
-            if y + height > H - 8:
+            last = index == len(items) - 1
+            if y + height > H - (8 if last else 28):  # keep room to say how many are missing
                 _text(draw, (50, H - 24), f"+{len(items) - index} more", size=14, fill=ink)
                 break
             draw.rectangle((18, y + 2, 37, y + 21), outline=box_ink, width=2)
             _fit(draw, item, (50, y, W - 18, y + height), **row)
             y += height + 12
         if not items:
-            _text(draw, (18, 90), "No open items", size=20, fill=ink)
+            _text(draw, (18, y + 18 if _bar() == 56 else y), "No open items", size=20, fill=ink)
         return canvas
 
     if template_id in {"sensor", "energy"}:
@@ -850,6 +1106,36 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
             if alert or values.get("value_colour", "auto") == "auto"
             else _colour(values.get("value_colour"), fg)
         )
+        if H < 260:
+            # Part of a screen: name, value with its unit, detail.
+            reading = " ".join(_safe(values.get(key, ""), 60) for key in ("value", "unit")).strip() or "—"
+            third = H // 4
+            _fit(
+                draw,
+                values.get("friendly_name", "Sensor"),
+                (14, 10, W - 14, third + 6),
+                size=22,
+                min_size=12,
+                fill=fg,
+            )
+            _fit(
+                draw,
+                reading,
+                (14, third + 8, W - 14, H - third),
+                size=52,
+                min_size=18,
+                fill=value_ink,
+                valign="middle",
+            )
+            _fit(
+                draw,
+                values.get("subline", ""),
+                (14, H - third + 4, W - 14, H - 8),
+                size=17,
+                min_size=11,
+                fill=fg,
+            )
+            return canvas
         _fit(
             draw,
             values.get("friendly_name", "Sensor"),

@@ -45,6 +45,8 @@ class BuilderApiTests(unittest.TestCase):
 
         self.assertEqual(colour_from_serial("D2AB12N"), "black")
         self.assertEqual(colour_from_serial("d2ab12r"), "red")
+        self.assertEqual(colour_from_serial("D6AB12W"), "white")
+        self.assertEqual(name_from_serial("D6AB12W"), "PicPak AB12")
         self.assertIsNone(colour_from_serial("SN000000000000"))
         self.assertIsNone(colour_from_serial(None))
         self.assertEqual(name_from_serial("D2AB12B"), "PicPak AB12")
@@ -183,6 +185,8 @@ class BuilderApiTests(unittest.TestCase):
                 "weekly_menu",
                 "reminders",
                 "sensor",
+                "weather",
+                "combo",
             },
         )
 

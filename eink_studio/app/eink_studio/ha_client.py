@@ -362,6 +362,61 @@ async def _ranked_sensors(settings: Settings) -> list[dict]:
     return result
 
 
+def _degrees(value) -> str:
+    return f"{round(value)}°" if isinstance(value, (int, float)) and not isinstance(value, bool) else ""
+
+
+def _rain(steps: list[dict]) -> str:
+    """The rain in these steps: the highest chance, or the amount when the service gives no chance."""
+    chances = [
+        s["precipitation_probability"] for s in steps if s.get("precipitation_probability") is not None
+    ]
+    if chances:
+        return f"{round(max(chances))}%"
+    amount = sum(s.get("precipitation") or 0 for s in steps)
+    return f"{amount:.1f} mm" if amount >= 0.05 else ""
+
+
+async def _forecast_text(
+    settings: Settings, entity_id: str, period: str, attrs: dict, current: datetime
+) -> str:
+    """One line per step, "when|sky|temperature|low|rain": three hours, a day in steps of three, or a week."""
+    weekly = period == "week"
+    if not int(attrs.get("supported_features") or 0) & (1 if weekly else 2):
+        kind = "daily" if weekly else "hourly"
+        raise HTTPException(422, f"This weather service has no {kind} forecast. Choose another period")
+    response = await _ha_api_post(
+        settings,
+        "services/weather/get_forecasts",
+        {"entity_id": entity_id, "type": "daily" if weekly else "hourly"},
+        return_response=True,
+    )
+    response = response.get("service_response", response) if isinstance(response, dict) else {}
+    steps = []
+    for step in (response.get(entity_id) or {}).get("forecast") or []:
+        try:
+            moment = datetime.fromisoformat(str(step["datetime"]).replace("Z", "+00:00")).astimezone()
+        except (KeyError, TypeError, ValueError):
+            continue
+        today = current.astimezone()
+        if moment.date() >= today.date() if weekly else moment > today:
+            steps.append((moment, step))
+    if not steps:
+        raise HTTPException(502, "The weather service gave no forecast")
+    size = 3 if period == "day" else 1
+    lines = []
+    for index in range(0, min(len(steps), {"3 hours": 3, "week": 7}.get(period, 24)), size):
+        moment, step = steps[index]
+        if weekly:
+            when = "Today" if moment.date() == current.astimezone().date() else moment.strftime("%a")
+        else:
+            when = moment.strftime("%H:%M")
+        rain = _rain([s for _, s in steps[index : index + size]])
+        warm, low = _degrees(step.get("temperature")), _degrees(step.get("templow"))
+        lines.append("|".join((when, str(step.get("condition") or ""), warm, low, rain)))
+    return "\n".join(lines)
+
+
 async def _live_values(
     settings: Settings,
     template_id: str,
@@ -378,12 +433,20 @@ async def _live_values(
     if weather_entity:
         state = await _ha_api_get(settings, f"states/{quote(weather_entity, safe='.')}")
         attrs = state.get("attributes", {})
-        values["location"] = attrs.get("friendly_name", weather_entity)
+        if template_id != "weather" or picked or not values.get("location"):
+            values["location"] = attrs.get("friendly_name", weather_entity)
         unit = attrs.get("temperature_unit") or attrs.get("unit_of_measurement") or "°C"
         values["temperature"] = (
             f"{attrs['temperature']} {unit}" if attrs.get("temperature") is not None else ""
         )
         values["condition"] = state.get("state", "Unknown")
+        if template_id == "weather":
+            values["weather_entity_id"] = weather_entity
+            temperature = attrs.get("temperature")
+            values["temperature"] = _degrees(temperature)
+            values["forecast"] = await _forecast_text(
+                settings, weather_entity, str(values.get("period", "day")), attrs, current
+            )
 
     calendar_entity = refresh.get("calendar_entity")
     if calendar_entity:

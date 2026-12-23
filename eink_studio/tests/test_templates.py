@@ -30,6 +30,8 @@ class TemplateTests(unittest.TestCase):
         }
         source = Image.new("RGB", (400, 300), (120, 90, 70))
         for spec in TEMPLATE_SPECS:
+            if spec["id"] == "combo":  # needs two items: test_weather_combo.py
+                continue
             with self.subTest(template=spec["id"]):
                 canvas = create_template(
                     spec["id"], values.get(spec["id"], {}), source if spec["needs_image"] else None

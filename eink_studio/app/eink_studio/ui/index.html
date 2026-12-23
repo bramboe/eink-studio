@@ -28,6 +28,7 @@
     <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5L5 20"/></symbol>
     <symbol id="i-type" viewBox="0 0 24 24"><path d="M4 7V5h16v2M9 19h6M12 5v14"/></symbol>
     <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></symbol>
+    <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18a4 4 0 0 1-.6-7.95 6 6 0 0 1 11.5 1.2A3.4 3.4 0 0 1 17.5 18z"/></symbol>
     <symbol id="i-food" viewBox="0 0 24 24"><path d="M7 3v8a2 2 0 0 0 2 2v8M5 3v6M9 3v6M17 21V3c-2 1-3 3-3 6v4h3"/></symbol>
     <symbol id="i-checks" viewBox="0 0 24 24"><path d="m4 7 2 2 4-4M4 16l2 2 4-4M14 7h6M14 16h6"/></symbol>
     <symbol id="i-gauge" viewBox="0 0 24 24"><path d="m12 14 4-4"/><path d="M3.3 17a9 9 0 1 1 17.4 0"/></symbol>
@@ -283,6 +284,7 @@
         <label class="fld"><span class="lbl">Name</span><input class="in" id="item-name" maxlength="80" required placeholder="Give this item a name"></label>
         <label id="photo-field" class="group" hidden><span class="lbl">Photo</span><input id="item-photo" type="file" accept="image/*"><small class="hint">Photos fill every screen, landscape or portrait, in its own colours. Once saved, open the photo to move and zoom it per shape.</small></label>
         <div id="item-fields" class="item-fields"></div>
+        <p class="hint" id="combo-hint" hidden>When one of the two items changes, this one changes with it. On a portrait screen they always go above each other.</p>
         <section id="feed-missing" class="feed-missing" hidden><span class="grow"><b>No calendar feed yet</b><small>Connect a calendar link from Google, Outlook or iCloud once. <span id="feed-until"></span></small></span><button type="button" class="btn pri" id="feed-connect">Connect a feed</button></section>
         <section id="live-options" class="live-options" hidden>
           <label class="check"><input id="live-refresh" type="checkbox" class="sw"> Keep this item up to date</label>
@@ -317,6 +319,7 @@
           <p class="hint flow-lead" id="pick-lead"></p>
           <div class="flow-group" id="nearby-group">
             <div class="flow-group-head"><span>Discovered</span><span class="searching" id="nearby-searching"><span class="spin" aria-hidden="true"></span>Searching…</span></div>
+            <div id="fw-unfinished" class="flow-list"></div>
             <div id="nearby-results" class="flow-list" aria-live="polite"></div>
           </div>
           <div class="flow-group">
@@ -328,6 +331,15 @@
         <section data-flow="connect" class="flow-progress" hidden>
           <span class="spin big" aria-hidden="true"></span><h3 id="connect-title">Connecting…</h3>
           <p class="hint" id="connect-msg">Reading the frame over Bluetooth. Keep it close to the proxy.</p>
+        </section>
+        <section data-flow="firmware" class="flow-progress flow-firmware" hidden>
+          <span class="spin big" id="fw-spin" aria-hidden="true" hidden></span><h3 id="fw-title"></h3>
+          <div id="fw-about"><p class="hint" id="fw-about-text"></p>
+          <p class="hint">Connect the frame with a USB data cable to the computer that runs E-Ink Studio, usually your Home Assistant box, and press its button.</p></div>
+          <progress id="fw-progress" max="100" hidden></progress>
+          <p id="fw-message" role="status"></p><p class="hint" id="fw-percent"></p>
+          <p class="hint" id="fw-keep" hidden>This can take half an hour. Leave the frame connected. You can close this window; the work goes on.</p>
+          <button type="button" class="btn pri" id="fw-go"></button>
         </section>
         <section data-flow="wifi" class="flow-setup" hidden>
           <div class="flow-found" id="wifi-found"></div>
@@ -346,7 +358,7 @@
           <div class="flow-found" id="setup-found"></div>
           <div class="setup-names"><label class="fld"><span class="lbl">Name</span><input class="in" id="screen-name" required maxlength="60"></label>
           <label class="fld" id="screen-area-field" hidden><span class="lbl">Area</span><select class="in" id="screen-area"><option value="">No area</option></select></label></div>
-          <div class="group" id="screen-colors-field"><span class="lbl">Case colour</span><div class="toggles" id="screen-colors"></div></div>
+          <div class="group" id="screen-colors-field"><span class="lbl">Case colour</span><div class="toggles" id="screen-colors"></div><small class="hint" id="screen-colors-hint" hidden>This frame does not say which colour its case is. Choose it here.</small></div>
           <div class="group"><span class="lbl">How it hangs</span><div class="toggles" id="screen-orientation"><label class="tg"><input type="radio" name="orientation" value="landscape" checked>Landscape</label><label class="tg"><input type="radio" name="orientation" value="portrait">Portrait</label></div></div>
           <div class="flow-firmware" id="setup-firmware" hidden></div>
           <div class="setup-first"><label class="fld"><span class="lbl">Show first</span><select class="in" id="first-content"></select></label><img id="first-preview" alt="What this screen shows first"></div>

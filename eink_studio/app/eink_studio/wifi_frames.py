@@ -32,6 +32,10 @@ def valid_mac(value) -> str | None:
     return text if re.fullmatch(r"(?:[0-9A-F]{2}:){5}[0-9A-F]{2}", text) else None
 
 
+def valid_serial(value) -> str | None:
+    return value if isinstance(value, str) and re.fullmatch(r"[0-9A-Za-z]{1,30}", value) else None
+
+
 def is_wifi_frame(device: dict) -> bool:
     return (device.get("firmware") or {}).get("mode") == MODE
 
@@ -42,7 +46,7 @@ class Waiting:
     def __init__(self) -> None:
         self._seen: dict[str, dict] = {}
 
-    def note(self, mac: str, frame_id: str, version: str) -> int:
+    def note(self, mac: str, frame_id: str, version: str, serial: str | None = None) -> int:
         """Remember this frame and say after how many seconds it should ask again."""
         self._forget_old()
         now = time.monotonic()
@@ -51,7 +55,7 @@ class Waiting:
             if len(self._seen) >= MAX_SEEN:
                 return 900
             row = self._seen[mac] = {"first": now}
-        row.update(last=now, id=frame_id, version=version)
+        row.update(last=now, id=frame_id, version=version, serial=serial)
         # Quick while someone is probably waiting for it, then sparing with the battery.
         return 60 if now - row["first"] < 900 else 900
 
@@ -63,7 +67,13 @@ class Waiting:
         self._forget_old()
         now = time.monotonic()
         return [
-            {"mac": mac, "id": row["id"], "version": row["version"], "ago": now - row["last"]}
+            {
+                "mac": mac,
+                "id": row["id"],
+                "version": row["version"],
+                "serial": row["serial"],
+                "ago": now - row["last"],
+            }
             for mac, row in self._seen.items()
         ]
 

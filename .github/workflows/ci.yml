@@ -37,6 +37,11 @@ jobs:
       - name: Build the Home Assistant app image
         run: |
           docker build -t eink-studio:ha --build-arg BUILD_FROM="$(sed -n 's/^  amd64: *//p' eink_studio/build.yaml)" eink_studio
+      - name: The tool that installs frame firmware works in both images
+        run: |
+          for image in ci ha; do
+            docker run --rm --entrypoint python3 eink-studio:$image -m esptool version
+          done
       - name: Try to break out of the frame port
         run: |
           for image in ci ha; do

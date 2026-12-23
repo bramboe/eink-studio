@@ -29,13 +29,15 @@ const TYPES = {
   agenda: { label: "Agenda", plural: "Agendas", icon: "cal", sub: "Live from HA", subLocal: "Your events", tone: "blue" },
   weather_calendar: { label: "Weather and calendar", plural: "Weather and calendar", icon: "cal", tone: "blue" },
   drawing: { label: "Drawing", plural: "Drawings", icon: "edit", sub: "Draw by hand", tone: "yellow" },
+  weather: { label: "Weather", plural: "Weather", icon: "cloud", sub: "Hours, day or week", tone: "blue" },
+  combo: { label: "Combination", plural: "Combinations", icon: "split", sub: "Two items on one screen", tone: "ink" },
   weekly_menu: { label: "Weekly menu", plural: "Weekly menus", icon: "food", sub: "What we eat", tone: "yellow" },
   reminders: { label: "Reminders", plural: "Reminders", icon: "checks", sub: "Lists", tone: "red" },
   sensor: { label: "Sensor", plural: "Sensors", icon: "gauge", sub: "Value from HA", tone: "green" },
   energy: { label: "Energy", plural: "Energy", icon: "gauge", tone: "green" },
   notification: { label: "Notification", plural: "Notifications", icon: "bell", tone: "red" },
 };
-const TILE_TYPES = ["text", "drawing", "agenda", "weekly_menu", "reminders", "sensor"];
+const TILE_TYPES = ["text", "drawing", "combo", "agenda", "weather", "weekly_menu", "reminders", "sensor"];
 const typeOf = item => item.template || item.type || "photo";
 const typeInfo = id => TYPES[id] || { label: id.replace(/_/g, " "), plural: id.replace(/_/g, " "), icon: "image", tone: "ink" };
 const isPhoto = item => typeOf(item) === "photo" || item.type === "photo";
@@ -77,6 +79,10 @@ function ago(iso) {
 }
 /* Why a live item is not being updated, since when, and where to fix that. null when all is well. */
 function itemTrouble(item) {
+  if (item?.template === "combo") {
+    const parts = [item.config?.first, item.config?.second].map(id => state.designs.find(d => d.id === id));
+    return parts.map(itemTrouble).find(Boolean) || null;
+  }
   const error = item?.source_refresh?.enabled && item.source_refresh_error;
   if (!error) return null;
   const last = item.source_refreshed_at, reason = String(error).replace(/[.\s]+$/, "");

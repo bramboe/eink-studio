@@ -84,9 +84,10 @@ _SERIAL_COLOURS = {"N": "black", "W": "white", "B": "blue", "R": "red"}
 
 
 def colour_from_serial(serial: str | None) -> str | None:
-    """Stock serials are D2 + a 4-character unit id + the case colour (N/W/B/R), reference/device.md §9."""
+    """Stock serials are D and a digit (D2 and D6 are seen), a 4-character unit id and the case colour
+    (N/W/B/R), reference/device.md §9."""
     value = (serial or "").strip().upper()
-    if re.fullmatch(r"D2[0-9A-Z]{4}[NWBR]", value):
+    if re.fullmatch(r"D[0-9][0-9A-Z]{4}[NWBR]", value):
         return _SERIAL_COLOURS[value[-1]]
     return None
 

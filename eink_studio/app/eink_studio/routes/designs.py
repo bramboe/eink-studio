@@ -19,14 +19,16 @@ from eink_studio.panels import (
     SHAPES,
     clean_crop,
     clean_mat,
+    combo_ids,
     design_image,
     design_render,
+    draw_template,
     framed,
     photo_picture,
     render_for,
 )
 from eink_studio.ics import load_url as load_ics_url
-from eink_studio.refresh import clear_failure
+from eink_studio.refresh import clear_failure, redraw_combinations
 from eink_studio.render import (
     HEIGHT,
     COLOUR_STYLES,
@@ -50,6 +52,7 @@ from eink_studio.devices import (
 )
 
 from fastapi import APIRouter
+from eink_studio.storage import _read_json
 from eink_studio.designs_store import (
     MAX_UPLOAD,
     _design_path,
@@ -118,7 +121,9 @@ def build_router(settings: Settings):
                 raise HTTPException(400, f"Could not read image: {err}") from err
         portrait = shape == "portrait"
         try:
-            template = create_template(template_id, _parse_values(values), source, portrait=portrait)
+            template = draw_template(
+                settings.data_dir / "designs", template_id, _parse_values(values), source, portrait=portrait
+            )
             spec = next((item for item in TEMPLATE_SPECS if item["id"] == template_id), None)
             photo = bool(spec and spec.get("type") == "photo")
             result = render_for(PANELS["picpak_42"], template, photo, portrait)
@@ -162,7 +167,7 @@ def build_router(settings: Settings):
             if dynamic_sources.get("ics") and not load_ics_url(settings.data_dir):
                 raise HTTPException(422, "Connect an ICS feed before enabling automatic refresh")
         try:
-            image = create_template(template_id, template_values, source)
+            image = draw_template(settings.data_dir / "designs", template_id, template_values, source)
             spec = next((item for item in TEMPLATE_SPECS if item["id"] == template_id), None)
             design_type = spec.get("type", "photo") if spec else "photo"
             result = (render_rgb if design_type == "photo" else render_flat)(image.tobytes())
@@ -466,8 +471,8 @@ def build_router(settings: Settings):
             adjusted.save(source_path, format="PNG", optimize=True)
         else:
             try:
-                rendered = create_template(
-                    template_id, config, source, stale_since=metadata.get("stale_since")
+                rendered = draw_template(
+                    path.parent, template_id, config, source, stale_since=metadata.get("stale_since")
                 )
                 result = (
                     render_rgb(rendered.tobytes(), item_colour_style(metadata))
@@ -493,6 +498,7 @@ def build_router(settings: Settings):
             assignment = device.get("assignment") or {}
             if current.get("id") == design_id and assignment.get("type") != "playlist":
                 display_item(settings, device["id"], metadata, assignment=assignment)
+        redraw_combinations(settings, design_id)
         return metadata
 
     @router.post("/api/designs/{design_id}/duplicate", status_code=201)
@@ -516,6 +522,12 @@ def build_router(settings: Settings):
     def delete_design(design_id: str) -> Response:
         path = _design_path(settings, design_id)
         _read_design(path)
+        for other in path.parent.glob("*/design.json"):
+            combo = _read_json(other, None) or {}
+            if combo.get("template") == "combo" and design_id in combo_ids(combo.get("config")):
+                raise HTTPException(
+                    409, f"“{combo.get('name')}” uses this item. Delete that combination first"
+                )
         rules = list_rules(settings)
         if any(item.get("design_id") == design_id and not item.get("example") for item in rules):
             raise HTTPException(409, "Remove the rule that uses this design first")

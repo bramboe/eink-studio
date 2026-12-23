@@ -192,7 +192,8 @@ const signal = rssi => rssi >= -60 ? "Excellent signal" : rssi >= -70 ? "Good si
 function stopScan() { scanGeneration++; clearTimeout(scanTimer); }
 function show(step) {
   $$("[data-flow]").forEach(s => { s.hidden = s.dataset.flow !== step; });
-  $("#screen-back").hidden = $("#screen-next").hidden = !["setup", "wifi"].includes(step);
+  $("#screen-next").hidden = !["setup", "wifi"].includes(step); $("#screen-back").hidden = !["setup", "wifi", "firmware"].includes(step);
+  if (step !== "firmware") stopFirmware();
   $("#screen-next").textContent = "Finish";
   $("#screen-form").noValidate = step === "wifi"; // the name on the next step is still empty then
   $("#screen-status").textContent = "";
@@ -253,8 +254,9 @@ function firmwarePanel(id) {
   }
   box.innerHTML = `<strong>Stock firmware ${esc(sw)}</strong>
     <small>Works with images over Bluetooth. To receive a new one, the frame has to be in pairing mode: hold the round button for about 3 seconds. The photos already on it stay. E-Ink Studio firmware will add updates by itself, the button settings and playlists.</small>
-    <div class="fw-row"><button type="button" class="btn outline" disabled>Install firmware…</button><span class="chip">Coming soon</span></div>
-    <small>A full backup of the frame is made first, so it can always go back to how it came.</small>`;
+    <div class="fw-row"><button type="button" class="btn outline" id="fw-open">Install firmware…</button><span class="chip">Experimental</span></div>
+    <small>A full backup of the frame is made first, so its original firmware can be put back.</small>`;
+  $("#fw-open").onclick = () => openFirmware(chosen.row.address, "install");
 }
 function found(row, id) {
   const extra = [id.device_info?.manufacturer, id.device_info?.hardware && id.device_info.hardware !== id.hw_version ? "hardware " + id.device_info.hardware : ""].filter(Boolean).join(" · ");
@@ -263,8 +265,70 @@ function found(row, id) {
   firmwarePanel(id);
   if (row.proxy_area) setArea(row.proxy_area);
   if (id.case_color && HOUSINGS[id.case_color]) {
-    const input = $(`#screen-colors input[value="${id.case_color}"]`); if (input) { input.checked = true; updateFirstPreview(); }
+    const input = $(`#screen-colors input[value="${id.case_color}"]`); if (input) input.checked = true;
+  } else {
+    // Never guess: a wrong colour is easily missed.
+    $$("#screen-colors input").forEach(i => { i.checked = false; }); $("#screen-colors-hint").hidden = false;
   }
+  updateFirstPreview();
+}
+/* Firmware over USB: the server does the work, this only starts it and shows how far it is. */
+const FW_STEPS = { check: "Checking the frame", backup: "Making a backup", compare: "Comparing the backup with the frame", install: "Installing the firmware", restore: "Putting the original firmware back", verify: "Checking the result" };
+let working = null, workTimer; // {address, action}
+function openFirmware(address, action) {
+  working = { address, action }; chosen = null;
+  show("firmware"); drawFirmware({ connected: [], job: null, backups: [] }, true); watchFirmware();
+}
+function stopFirmware() { working = null; clearTimeout(workTimer); }
+async function watchFirmware() {
+  clearTimeout(workTimer);
+  const mine = working; if (!mine) return;
+  try { const status = await api("firmware"); if (working !== mine) return; drawFirmware(status); }
+  catch (error) { if (working !== mine) return; $("#fw-message").textContent = error.message; }
+  workTimer = setTimeout(watchFirmware, 2000);
+}
+function drawFirmware(status, first = false) {
+  const { address, action } = working, install = action === "install", name = "PicPak " + address.slice(-5);
+  const job = status.job?.address === address && (status.job.state === "running" || working.started) ? status.job : null;
+  if (job) working.started = true;
+  const backup = status.backups.find(b => b.address === address), usb = status.connected.includes(address);
+  const running = job?.state === "running", done = job?.state === "done", failed = job?.state === "failed";
+  const go = $("#fw-go"), message = $("#fw-message"), bar = $("#fw-progress");
+  $("#fw-title").textContent = done ? (install ? `${name} has new firmware` : `${name} has its original firmware`) : install ? `Install firmware on ${name}` : `Original firmware on ${name}`;
+  $("#fw-about").hidden = running || done;
+  $("#fw-about-text").textContent = install
+    ? (backup?.unfinished ? "The last attempt did not finish. The backup is safe, so this continues with the installation." : `E-Ink Studio firmware${status.version ? " " + status.version : ""} lets the frame fetch its images over Wi-Fi by itself, so playlists and its button work. The photos on the frame are removed; they stay in the backup.`)
+    : backup ? `This writes the backup of ${dayOf(backup.made_at)} back, with the photos that were on the frame then. Its Wi-Fi settings are removed.` : "The app has no backup of this frame, so it cannot put the original firmware back.";
+  bar.hidden = !running; $("#fw-spin").hidden = !running;
+  if (running) { bar.value = job.percent; bar.setAttribute("aria-label", FW_STEPS[job.step]); }
+  $("#fw-percent").textContent = running && job.percent ? job.percent + "%" : "";
+  const text = first ? "Looking for the frame…"
+    : running ? FW_STEPS[job.step] + "…"
+    : done ? (install ? "It now shows a six-digit code. Continue to connect it to your Wi-Fi." : "Remove this screen and add it again to use it over Bluetooth.")
+    : failed ? job.message : usb ? "The frame is connected." : "Waiting for the frame on USB…";
+  if (message.textContent !== text) message.textContent = text; // read out once per step
+  $("#fw-keep").hidden = !running; $("#screen-back").hidden = running;
+  go.hidden = running || (!install && done); go.disabled = first || (!done && (!usb || (!install && !backup)));
+  go.textContent = done ? "Continue" : failed ? "Try again" : install ? (backup?.unfinished ? "Continue installing" : "Back up and install") : "Put original firmware back";
+  go.onclick = done ? pick : startFirmware;
+}
+const dayOf = value => value ? new Date(value).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }) : "this frame";
+async function startFirmware() {
+  const mine = working; $("#fw-go").disabled = true;
+  try { await api(`firmware/${enc(mine.address)}/${mine.action}`, { method: "POST" }); mine.started = true; }
+  catch (error) { toast(error.message); }
+  watchFirmware();
+}
+// Back in this dialog: a frame that is being worked on, or one that was interrupted, comes first.
+async function findUnfinished() {
+  const token = scanGeneration, status = await api("firmware").catch(() => null);
+  if (!status || token !== scanGeneration || working) return;
+  if (status.job?.state === "running") { openFirmware(status.job.address, status.job.action); return; }
+  $("#fw-unfinished").replaceChildren(...status.backups.filter(b => b.unfinished).map(b => {
+    const r = document.createElement("div"); r.className = "flow-row";
+    r.innerHTML = `<span class="fr-ic"><svg class="i"><use href="#i-show"/></svg></span><div class="fr-text"><strong>PicPak ${esc(b.address.slice(-5))}</strong><small>Its firmware is not complete yet. Connect it by USB.</small></div><button type="button" class="btn tint fr-add">Continue</button>`;
+    r.querySelector("button").onclick = () => openFirmware(b.address, "install"); return r;
+  }));
 }
 let areasLoaded = null;
 function loadAreas() {
@@ -278,6 +342,7 @@ function loadAreas() {
 function setArea(id) { loadAreas().then(() => { if ([...$("#screen-area").options].some(o => o.value === id)) setField($("#screen-area"), id); }); }
 function setup(name, found) {
   $(".flow-progress .spin").hidden = false;
+  $("#screen-colors-hint").hidden = true; const first = $("#screen-colors input"); if (first) first.checked = true;
   $("#screen-colors-field").hidden = !panelById(chosen?.panel).case_colours;
   const landscape = $("#screen-orientation input[value=landscape]"); if (landscape) landscape.checked = true;
   $("#setup-firmware").hidden = true; setField($("#screen-area"), ""); loadAreas();
@@ -293,7 +358,7 @@ function pick() {
   $("#pick-lead").textContent = haMode()
     ? "Hold the round button of your PicPak for about 3 seconds until the light is on. It then appears here by itself."
     : "A frame on Wi-Fi appears here once it calls in. Bluetooth needs E-Ink Studio inside Home Assistant. A simulated screen works everywhere.";
-  $("#nearby-results").innerHTML = ""; if (lastRows.length) drawRows(lastRows); scanNearby();
+  $("#nearby-results").innerHTML = ""; if (lastRows.length) drawRows(lastRows); scanNearby(); $("#fw-unfinished").replaceChildren(); findUnfinished();
 }
 function updateFirstPreview() {
   const assignment = assignmentFor($("#first-content").value);
@@ -302,15 +367,15 @@ function updateFirstPreview() {
   const orientation = $("#screen-orientation input:checked")?.value || "landscape";
   if (id) preview.src = itemPreview(id, { panel: chosen?.panel || "picpak_42", settings: { orientation } });
   preview.classList.toggle("portrait", orientation === "portrait");
-  preview.style.borderColor = panelById(chosen?.panel).case_colours ? HOUSINGS[$("#screen-colors input:checked").value].h : HOUSINGS.black.h;
+  preview.style.borderColor = panelById(chosen?.panel).case_colours ? (HOUSINGS[$("#screen-colors input:checked")?.value]?.h || "") : HOUSINGS.black.h;
 }
 $("#first-content").onchange = updateFirstPreview;
-$("#screen-colors").addEventListener("change", updateFirstPreview);
+$("#screen-colors").addEventListener("change", () => { $("#screen-colors-hint").hidden = true; updateFirstPreview(); });
 $("#screen-orientation").addEventListener("change", updateFirstPreview);
 $("#screen-back").onclick = pick;
 $("#add-simulated").onclick = () => { chosen = { kind: "simulator", panel: "picpak_42" }; setup(nextName(), "<strong>Simulated PicPak 4.2″</strong><small>Lives in the browser. Use it to try content and the round button.</small>"); };
 $("#add-simulated-large").onclick = () => { chosen = { kind: "simulator", panel: "spectra6_133" }; setup(nextName("XIAO"), "<strong>Simulated XIAO 13.3″</strong><small>Spectra 6, 1600 × 1200, six colours. Lives in the browser: your items are drawn again at this size.</small>"); };
-$("#screen-dialog").addEventListener("close", () => { stopScan(); clearWifi(); });
+$("#screen-dialog").addEventListener("close", () => { stopScan(); clearWifi(); stopFirmware(); });
 $("#wifi-ssid").onchange = networkChanged;
 $("#wifi-reveal").onchange = e => { $("#wifi-password").type = e.target.checked ? "text" : "password"; };
 function openScreenDialog() {
@@ -321,16 +386,20 @@ function openScreenDialog() {
   Object.entries(HOUSINGS).forEach(([id, hs], i) => { const l = document.createElement("label"); l.className = "tg"; l.style.setProperty("--h", hs.h); l.innerHTML = `<input type="radio" name="case" value="${id}"${i === 0 ? " checked" : ""}><i></i>${hs.name}`; box.append(l); });
   pick(); $("#screen-dialog").showModal();
 }
+function openRestore(device) { openScreenDialog(); openFirmware(device.wifi.mac, "restore"); }
 $$(".close-screen").forEach(el => el.addEventListener("click", () => $("#screen-dialog").close()));
 $("#screen-form").addEventListener("submit", async e => {
   e.preventDefault();
   if (joining) { if (!$("#screen-next").disabled) wifiNext(); return; }
   if (!chosen || $("#screen-next").disabled) return;
+  if (!$("#screen-colors-field").hidden && !$("#screen-colors input:checked")) {
+    $("#screen-status").textContent = "Choose the colour of the case."; $("#screen-colors input").focus(); return;
+  }
   $("#screen-next").disabled = true;
   try {
     const linked = chosen.kind === "c6", first = assignmentFor($("#first-content").value);
     if (linked) $("#screen-status").textContent = "Adding the frame…";
-    const device = await api("devices", json("POST", { kind: chosen.kind, discovery_token: chosen.row?.address, name: $("#screen-name").value.trim(), case_color: $("#screen-colors input:checked").value, panel: chosen.panel || "picpak_42", orientation: $("#screen-orientation input:checked")?.value || "landscape", area_id: haMode() ? $("#screen-area").value || null : null, assignment: first }));
+    const device = await api("devices", json("POST", { kind: chosen.kind, discovery_token: chosen.row?.address, name: $("#screen-name").value.trim(), case_color: $("#screen-colors input:checked")?.value || "black", panel: chosen.panel || "picpak_42", orientation: $("#screen-orientation input:checked")?.value || "landscape", area_id: haMode() ? $("#screen-area").value || null : null, assignment: first }));
     state.sel = new Set([device.id]); state.preview = null;
     await refresh("devices", "playlists"); $("#screen-dialog").close();
     $(`[data-screen-id="${CSS.escape(device.id)}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -347,4 +416,4 @@ $("#screen-form").addEventListener("submit", async e => {
   finally { $("#screen-next").disabled = false; }
 });
 
-export { openScreenDialog };
+export { openScreenDialog, openRestore };

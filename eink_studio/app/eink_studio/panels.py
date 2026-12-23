@@ -14,6 +14,7 @@ changes.
 from __future__ import annotations
 
 import io
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -23,9 +24,12 @@ from PIL import Image, ImageDraw, ImageEnhance
 from .render import (
     HEIGHT,
     COLOUR_STYLES,
+    PALETTE,
     WIDTH,
     fit_image,
     item_colour_style,
+    quantize_dither,
+    quantize_flat,
     render_flat,
     render_rgb,
 )
@@ -339,6 +343,9 @@ def design_image(folder: Path, design: dict, panel: dict, portrait: bool = False
     shape = "portrait" if portrait else "landscape"
     if photo and template in (None, "photo") and original.is_file():
         return photo_picture(Image.open(original), shape, design, size, panel.get("colours", ())), True
+    if template == "combo":
+        values = design.get("config") or design.get("template_values") or {}
+        return combo_image(folder.parent, values, panel, portrait), False
     scale = max(1, panel["width"] // WIDTH)
     if template == "drawing":
         # The finished drawing at full size (older drawings: their 400×300 picture), fitted to this screen.
@@ -365,6 +372,127 @@ def design_image(folder: Path, design: dict, panel: dict, portrait: bool = False
             pass
     # Drawings and older items: their 400×300 picture, enlarged.
     return _upscaled(folder, size), photo
+
+
+# ---------- two items on one screen ----------
+COMBO_LAYOUTS = ("side", "stacked")
+COMBO_SPLITS = {"even": 0.5, "first": 0.6, "second": 0.4}
+
+
+def combo_ids(values: dict | None) -> list[str]:
+    return [str((values or {}).get(key) or "") for key in ("first", "second")]
+
+
+def check_combo(root: Path, values: dict) -> None:
+    """Both items exist and are not combinations themselves; else ValueError."""
+    if values.get("layout", "side") not in COMBO_LAYOUTS or values.get("split", "even") not in COMBO_SPLITS:
+        raise ValueError("Choose how the two items are placed")
+    for design_id in combo_ids(values):
+        design = _combo_part(root, design_id)
+        if design is None:
+            raise ValueError("Choose two items from your library")
+        if design.get("template") == "combo":
+            raise ValueError("A combination cannot hold another combination")
+
+
+def _combo_part(root: Path, design_id: str) -> dict | None:
+    if not re.fullmatch(r"[0-9a-f]{32}", design_id):
+        return None
+    design = _read_json(root / design_id / "design.json", None)
+    return design if isinstance(design, dict) else None
+
+
+def combo_image(root: Path, values: dict, panel: dict, portrait: bool = False) -> Image.Image:
+    """Two items laid out again for their part of the screen, in pure inks: a photo is dithered here, in its
+    own colour style, so the text beside it stays crisp. A portrait screen always puts them above each other."""
+    scale = max(1, panel["width"] // WIDTH)
+    width, height = (HEIGHT, WIDTH) if portrait else (WIDTH, HEIGHT)
+    share = COMBO_SPLITS.get(values.get("split", "even"), 0.5)
+    side = values.get("layout", "side") == "side" and not portrait
+    cut = round((width if side else height) * share)
+    boxes = (
+        ((0, 0, cut, height), (cut, 0, width, height))
+        if side
+        else ((0, 0, width, cut), (0, cut, width, height))
+    )
+    canvas = Image.new("RGB", (width * scale, height * scale), (255, 255, 255))
+    for design_id, (left, top, right, bottom) in zip(combo_ids(values), boxes):
+        design = _combo_part(root, design_id)
+        if design is None or design.get("template") == "combo":
+            continue
+        picture = _part_image(root / design_id, design, panel, (right - left, bottom - top), scale)
+        photo = design.get("type", "photo") == "photo"
+        canvas.paste(_in_inks(panel, picture, photo, item_colour_style(design)), (left * scale, top * scale))
+    line = (cut - 1, 0, cut, height) if side else (0, cut - 1, width, cut)
+    ends = (line[2] + 1, line[3]) if side else (line[2], line[3] + 1)
+    ImageDraw.Draw(canvas).rectangle(
+        (line[0] * scale, line[1] * scale, ends[0] * scale - 1, ends[1] * scale - 1), fill=(0, 0, 0)
+    )
+    return canvas
+
+
+def _part_image(folder: Path, design: dict, panel: dict, layout: tuple[int, int], scale: int) -> Image.Image:
+    size = (layout[0] * scale, layout[1] * scale)
+    template, original = design.get("template"), folder / "original.png"
+    shape = "landscape" if size[0] >= size[1] else "portrait"
+    if template in (None, "photo") and original.is_file():
+        image = Image.open(original).convert("RGB")
+        if design.get("mat"):
+            return photo_picture(image, shape, design, size, panel.get("colours", ()))
+        box = crop_box(image.size, size[0] / size[1], (design.get("crop") or {}).get(shape))
+        return _adjusted(fit_image(image.crop(box), size=size), design.get("adjust"))
+    values, source = design.get("config") or design.get("template_values") or {}, None
+    if template == "drawing":
+        values = {}
+        found = next((folder / n for n in ("full.png", "source.png") if (folder / n).is_file()), None)
+        source = Image.open(found).convert("RGB") if found else None
+    elif original.is_file():
+        source = _adjusted(Image.open(original).convert("RGB"), design.get("adjust"))
+    if template:
+        try:
+            return create_template(
+                template,
+                values,
+                source,
+                resolution=scale,
+                layout=layout,
+                stale_since=design.get("stale_since"),
+            )
+        except ValueError:
+            pass
+    return _upscaled(folder, size)
+
+
+def _in_inks(panel: dict, image: Image.Image, photo: bool, style: str) -> Image.Image:
+    """The picture in this panel's pure inks, which a later flat render leaves exactly as they are."""
+    image = image.convert("RGB")
+    if panel["id"] != DEFAULT_PANEL:
+        dither = Image.Dither.FLOYDSTEINBERG if photo else Image.Dither.NONE
+        return image.quantize(palette=_palette_image(_SPECTRA_LOGICAL), dither=dither).convert("RGB")
+    if style == "better":
+        from .render.photo import quantize_flat_inks, quantize_photo
+
+        quantize = quantize_photo if photo else quantize_flat_inks
+    else:
+        quantize = quantize_dither if photo else quantize_flat
+    codes = quantize(image.tobytes(), image.width, image.height)
+    return Image.frombytes("RGB", image.size, bytes(c for code in codes for c in PALETTE[code]))
+
+
+def draw_template(
+    root: Path,
+    template_id: str,
+    values: dict | None,
+    source: Image.Image | None = None,
+    *,
+    portrait: bool = False,
+    stale_since: str | None = None,
+) -> Image.Image:
+    """An item at the library's own size. `root` is the folder of all items: a combination draws two of them."""
+    if template_id == "combo":
+        check_combo(root, values or {})
+        return combo_image(root, values or {}, PANELS[DEFAULT_PANEL], portrait)
+    return create_template(template_id, values, source, portrait=portrait, stale_since=stale_since)
 
 
 def design_render(folder: Path, design: dict, panel: dict, orientation: str = "landscape") -> PanelRender:

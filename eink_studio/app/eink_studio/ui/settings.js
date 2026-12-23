@@ -153,7 +153,7 @@ function addressRow() {
   };
 }
 $$(".set-nav a").forEach(a => a.onclick = e => { e.preventDefault(); $(a.getAttribute("href")).scrollIntoView({ behavior: "smooth", block: "start" }); });
-$("#reload-entities").onclick = async () => { try { state.ha = {}; await Promise.all(["sensor", "todo", "calendar", "script"].map(loadEntities)); toast("Lists refreshed."); } catch (e) { toast(e.message); } };
+$("#reload-entities").onclick = async () => { try { state.ha = {}; await Promise.all(["sensor", "todo", "calendar", "weather", "script"].map(loadEntities)); toast("Lists refreshed."); } catch (e) { toast(e.message); } };
 $$(".close-settings").forEach(el => el.onclick = () => $("#settings-dialog").close());
 function syncScreenHint() {
   $("#screens-lead").textContent = touchFirst() ? "Tap screens to select them." : "Click a screen to select it. Hold ⌘ or Ctrl to select more.";

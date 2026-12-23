@@ -9,6 +9,7 @@ import { screenStatus, picker, command } from "./on-screen.js";
 import { openManage, pressScreen, batteryImpact, actionPairs, actionLabels, gestureLabels, options } from "./screen-settings.js";
 import { haMode } from "./library.js";
 import { loadEntities } from "./editor.js";
+import { openRestore } from "./add-screen.js";
 
 /* One screen on its own page: Overview (what it shows, what comes next, details), Content (its playlist
    or item), Display (how and when it updates), Button (what a press does) and Activity (what happened). Opened from Home and
@@ -174,6 +175,9 @@ function overview(d, body) {
   row("Battery", d.battery_percent != null ? d.battery_percent + "%" + (d.charging ? " · charging" : "") : "Not reported");
   if (d.rssi != null) row("Signal", (d.rssi >= -60 ? "Excellent" : d.rssi >= -70 ? "Good" : d.rssi >= -80 ? "Fair" : "Weak") + ` · ${d.rssi} dBm`);
   row("Area", d.area_id || "No area");
+  if (isWifi(d) && d.wifi?.mac) {
+    const back = el("button", "link-btn", "Put the original firmware back…"); back.type = "button"; back.onclick = () => openRestore(d); det.append(back);
+  }
   aside.append(det);
 
   const m = d.settings.checkin_minutes, impact = batteryImpact(m, isWifi(d) ? "wifi" : d.settings.connection);

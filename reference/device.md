@@ -18,7 +18,7 @@ inferred from app strings `[inf]`.
 >
 > | Field | Placeholder used | Real format it stands for |
 > |---|---|---|
-> | Serial number | `D2XXXXN` / `…W` / `…B` / `…R` | `D2` + 4-char unit id + color suffix |
+> | Serial number | `D2XXXXN` / `…W` / `…B` / `…R` | `D2` (`D6` is seen too) + 4-char unit id + color suffix |
 > | Base MAC (example) | `B0:A6:04:00:11:22` | 6-byte EUI-48, real OUI `B0:A6:04` |
 > | RF cal / cal_mac / IRK | `<…>` / size only | per-device binary blobs |
 > | Firmware image digest | `<sha256>` | 32-byte content hash |

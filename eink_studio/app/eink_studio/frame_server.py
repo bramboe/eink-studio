@@ -122,7 +122,10 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press) ->
             frame_id, key = given
             return {"registered": True, "device_id": frame_id, "device_token": key}
         retry = waiting.note(
-            mac, str(payload.get("device_id", ""))[:32], str(payload.get("fw_version", ""))[:20]
+            mac,
+            str(payload.get("device_id", ""))[:32],
+            str(payload.get("fw_version", ""))[:20],
+            wifi_frames.valid_serial(payload.get("serial")),
         )
         return {"registered": False, "discovered": True, "device_token": None, "retry_after_s": retry}
 

@@ -14,3 +14,6 @@ data/
 !firmware/picpak/main/assets/*.bin
 firmware/**/sdkconfig.*
 !firmware/**/sdkconfig.defaults
+!eink_studio/app/eink_studio/firmware/*.bin
+# Copies of frames hold data that is unique to them.
+frame-backups/
