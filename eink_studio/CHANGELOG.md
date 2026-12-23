@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.37
+
+- PicPaks that run the Tesserae client firmware can now fetch their images over Wi-Fi. In the frame's setup choose Local REST and enter `http://<your Home Assistant address>:8766`; the frame then appears in Add screen. Playlists and its button work by themselves from then on. Experimental.
+- The page of such a frame shows its battery, Wi-Fi signal, firmware and next check-in, and says when it is out of reach.
+- Frames call in on their own port, 8766. It gives content only to frames you added. Use it on your home network only: the traffic is not encrypted.
+
 ## 0.1.36
 
 ### Fixed
