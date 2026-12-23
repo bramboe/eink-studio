@@ -109,7 +109,7 @@ Before every physical-frame test:
 
 - [x] Python + FastAPI core; lightweight vanilla-JS UI, with no Node build step.
 - [ ] Adapt varanu5 firmware to stock partitions (route A), or build on open-PicPak.
-- [ ] Adopt the Tesserae device API (used by varanu5 Local REST) or define a project-owned protocol; first confirm how completely the API is documented.
+- [x] Adopt the Tesserae device API (used by varanu5 Local REST): see [decision 15](Decisions.md). Still to try on a real frame.
 - [ ] Provision Wi-Fi after flashing through varanu5's BLE maintenance protocol or Improv-BLE in stage 1.
 - [ ] Obtain an ESP32-C3 dev board for simulator/stage-1 work; consider a separate 4.2-inch BWRY panel (GDEY042F51) for driver validation.
 - [ ] Decide when/how to propose the BLE update route to varanu5.

@@ -1,4 +1,4 @@
-import { $, state, enc, esc, icon, HOUSINGS, panelOf, isPortrait, ORIENTATIONS, itemPreview, CONNECTIONS, INK_HEX } from "./state.js";
+import { $, state, enc, esc, icon, HOUSINGS, panelOf, isPortrait, ORIENTATIONS, itemPreview, CONNECTIONS, INK_HEX, isFrame, isWifi, connectionOf } from "./state.js";
 import { api, json, toast, designById, playlistById, intervalLabel } from "./api.js";
 import { renderAll, refresh, setPage } from "./navigation.js";
 import { renderRules } from "./rules.js";
@@ -22,7 +22,7 @@ const time = v => v ? new Date(v).toLocaleTimeString([], { hour: "2-digit", minu
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
 const current = () => state.devices.find(d => d.id === state.screenId);
 const minutesLabel = n => n >= 60 ? (n === 60 ? "Every hour" : `Every ${n / 60} hours`) : `Every ${n} minutes`;
-const modelOf = d => d.ble_address ? (d.firmware?.mode === "stock" ? "PicPak 4.2″" : "PicPak 4.2″ (C6 test board)") : "Simulated " + panelOf(d).name;
+const modelOf = d => isWifi(d) ? "PicPak 4.2″" : d.ble_address ? (d.firmware?.mode === "stock" ? "PicPak 4.2″" : "PicPak 4.2″ (C6 test board)") : "Simulated " + panelOf(d).name;
 const statusChip = s => /Rule|Temporary/.test(s) ? "chip bad" : /Out of reach|Battery|Waiting|Removing/.test(s) ? "chip warn" : /^▶|Linked/.test(s) ? "chip ok" : "chip";
 
 export function openScreenPage(d, tab = "overview", options) {
@@ -49,7 +49,7 @@ function renderHead(d) {
   const pl = playlistById(base(d)?.playlist_id);
   wrap.innerHTML = `<nav class="sdp-crumb" aria-label="Breadcrumb"><button type="button" class="link-btn" data-crumb>Screens</button><span aria-hidden="true">/</span><span>${esc(d.name)}</span></nav>
     <div class="sdp-head"><div class="grow sdp-title"><div class="sdp-name"><h1>${esc(d.name)}</h1><span class="${statusChip(status)}">${esc(status)}</span><span class="chip">${esc(panelOf(d).colour_label)}</span></div>
-    <p class="sdp-meta">${esc([modelOf(d), CONNECTIONS[d.settings.connection] || "Bluetooth", d.last_seen ? "checked in at " + time(d.last_seen) : "no check-in yet", d.next_checkin && Date.parse(d.next_checkin) > Date.now() ? "next at " + time(d.next_checkin) : ""].filter(Boolean).join(" · "))}</p>
+    <p class="sdp-meta">${esc([modelOf(d), connectionOf(d), d.last_seen ? "checked in at " + time(d.last_seen) : "no check-in yet", d.next_checkin && Date.parse(d.next_checkin) > Date.now() ? "next at " + time(d.next_checkin) : ""].filter(Boolean).join(" · "))}</p>
     <p class="sdp-ident" hidden></p></div>
     <div class="sdp-actions"><button type="button" class="btn more" aria-label="More for ${esc(d.name)}" aria-haspopup="menu">⋯</button><button type="button" class="btn outline" data-identify>Identify</button><button type="button" class="btn pri" data-now>${d.override ? "Back to " + (pl ? "playlist" : "item") : "Show something now"}</button></div></div>`;
   $("[data-crumb]", wrap).onclick = () => setPage("home");
@@ -82,7 +82,8 @@ async function identify(d) {
   try {
     const r = await api("devices/" + enc(d.id) + "/identify", { method: "POST" });
     note.hidden = false;
-    if (r.sent) note.textContent = `The frame shows a big ${r.number} once its refresh is done, then goes back to what it showed.`;
+    if (r.queued) note.textContent = `The frame shows a big ${r.number} at its next check-in, and its own content again at the one after. Tap its button to wake it now.`;
+    else if (r.sent) note.textContent = `The frame shows a big ${r.number} once its refresh is done, then goes back to what it showed.`;
     else { showIdentify(d.id, r.number, r.colour); note.textContent = `Showing a big ${r.number} on this screen for a moment.`; renderOverviewImage(d);
       setTimeout(() => { note.hidden = true; if (current()) renderOverviewImage(current()); }, 15100); }
   } catch (e) { toast(e.message); }
@@ -112,6 +113,10 @@ function overview(d, body) {
     text.setAttribute("role", "status");
     const send = el("button", "btn tint", "Send to frame"); send.type = "button"; send.onclick = () => sendToFrame(d, text, send);
     box.append(text, send); main.append(box);
+  }
+  if (d.waiting_for_checkin && !d.removing) {
+    const due = d.next_checkin && Date.parse(d.next_checkin) > Date.now() ? ", around " + time(d.next_checkin) : "";
+    main.append(el("p", "banner", d.last_seen && d.next_checkin ? `The frame gets this at its next check-in${due}. Tap its button to wake it now.` : "Waiting for the frame to connect. It calls again within a minute or so; tap its button to wake it now."));
   }
   const show = el("section", "card sdp-show"); show.setAttribute("aria-label", "What it shows");
   show.innerHTML = `<div class="sdp-stage"><button type="button" class="hbtn view-toggle sdp-orig"></button><div class="sdp-frame"><div class="sdp-panel"></div></div><span class="hint sdp-cap"></span></div>
@@ -164,14 +169,15 @@ function overview(d, body) {
   const hs = HOUSINGS[d.case_color] || HOUSINGS.black, panel = panelOf(d);
   row("Model", modelOf(d)); row("Panel", `${panel.size} · ${panel.colour_label}`); row("Resolution", isPortrait(d) ? `${panel.height} × ${panel.width} · portrait` : `${panel.width} × ${panel.height}`);
   if (panel.case_colours) row("Case", hs.name);
-  row("Connection", CONNECTIONS[d.settings.connection] || "Bluetooth");
-  row("Firmware", d.firmware?.version || (d.ble_address ? "" : "Simulator"));
+  row("Connection", connectionOf(d));
+  row("Firmware", isWifi(d) ? "Tesserae client " + (d.firmware.version || "") : d.firmware?.version || (d.ble_address ? "" : "Simulator"));
   row("Battery", d.battery_percent != null ? d.battery_percent + "%" + (d.charging ? " · charging" : "") : "Not reported");
+  if (d.rssi != null) row("Signal", (d.rssi >= -60 ? "Excellent" : d.rssi >= -70 ? "Good" : d.rssi >= -80 ? "Fair" : "Weak") + ` · ${d.rssi} dBm`);
   row("Area", d.area_id || "No area");
   aside.append(det);
 
-  const m = d.settings.checkin_minutes, impact = batteryImpact(m, d.settings.connection);
-  const ratio = (20 + 48) / (20 + (1440 / m) * (d.settings.connection === "ble_wifi" ? 2.5 : 1));
+  const m = d.settings.checkin_minutes, impact = batteryImpact(m, isWifi(d) ? "wifi" : d.settings.connection);
+  const ratio = (20 + 48) / (20 + (1440 / m) * (!isWifi(d) && d.settings.connection === "ble_wifi" ? 2.5 : 1));
   const ck = el("section", "card sdp-card");
   ck.innerHTML = `<h2>Check-in</h2><div class="sdp-big">${esc(minutesLabel(m))}</div>
     <div class="sdp-bar" role="img" aria-label="Battery life compared with the default"><i style="width:${Math.round(Math.min(1, ratio / 3) * 100)}%"></i></div>
@@ -249,12 +255,12 @@ function display(d, body) {
     box.innerHTML = `<div class="sdp-split"><div><span class="lbl-plain">Colours</span><div class="sdp-inks">${inksOf(d).map(([n, h]) => `<span><i style="background:${h}"></i>${n}</span>`).join("")}</div></div>
       <div><span class="lbl-plain">Orientation</span><div class="toggles sdp-orient">${ORIENTATIONS.map(([v, l]) => `<label class="tg"><input type="radio" name="orientation" value="${v}" ${(s.orientation || "landscape") === v ? "checked" : ""}>${l}</label>`).join("")}</div><label class="check"><input type="checkbox" class="sw" name="rotate_180" ${s.rotate_180 ? "checked" : ""}> Mounted upside down</label></div></div>
       <h3>Updates</h3><div class="form-grid">${fld("Check in every", sel("minutes", [5, 15, 30, 60, 180].map(n => [String(n), n >= 60 ? (n === 60 ? "1 hour" : n / 60 + " hours") : n + " minutes"]), String(s.checkin_minutes)))}
-      ${fld("Connect over", sel("connection", panel.connections.map(c => [c, CONNECTIONS[c]]), s.connection))}</div><small class="hint" data-impact></small>
+      ${fld("Connect over", sel("connection", isWifi(d) ? [[s.connection, "Wi-Fi"]] : panel.connections.map(c => [c, CONNECTIONS[c]]), s.connection))}</div><small class="hint" data-impact></small>
       <h3>Quiet hours</h3><p class="hint">No changes reach the screen between these times. Leave empty to use the playlist's.</p><div class="form-grid">${fld("From", timeIn("quietFrom", s.quiet?.from))}${fld("To", timeIn("quietTo", s.quiet?.to))}</div>
       <h3>Night mode</h3><p class="hint">The screen sleeps and skips check-ins.</p><div class="form-grid">${fld("From", timeIn("nightFrom", s.night?.from))}${fld("To", timeIn("nightTo", s.night?.to))}</div>
       <h3>Status light</h3><div class="form-grid">${fld("Light", sel("led", [["on_press", "On press"], ["off", "Off"]], s.led))}</div>
       <label class="check"><input type="checkbox" class="sw" name="wake_on_motion" ${s.wake_on_motion ? "checked" : ""}> Wake on motion</label>`;
-    const est = () => { const c = form.elements; $("[data-impact]", box).textContent = batteryImpact(c.minutes.value, c.connection.value).line; };
+    const est = () => { const c = form.elements; $("[data-impact]", box).textContent = batteryImpact(c.minutes.value, isWifi(d) ? "wifi" : c.connection.value).line; };
     est(); box.addEventListener("change", est);
   }, (cfg, c) => {
     cfg.orientation = c.orientation.value; cfg.rotate_180 = c.rotate_180.checked; cfg.wake_on_motion = c.wake_on_motion.checked;
@@ -268,9 +274,9 @@ function display(d, body) {
 function buttonTab(d, body) {
   const s = d.settings;
   const pairs = Object.entries(actionLabels).filter(([a]) => haMode() || !["send_to_ha", "run_script"].includes(a));
-  settingsForm(d, body, "Button", d.ble_address ? "What a press on the round button does." : "What a press does. This screen is simulated, so Try presses it here.", (box, form) => {
-    box.innerHTML = Object.entries(gestureLabels).map(([g, label]) => `<div class="sdp-gesture"><div class="grow">${fld(label, sel(g, actionPairs(g, pairs), s.button[g].action))}<div data-target="${g}"></div></div><button type="button" class="btn outline" data-try="${g}">Try</button></div>`).join("") +
-      '<small class="hint">Hold 10 seconds: setup mode (always).' + (haMode() ? " Every press is also sent to Home Assistant." : "") + "</small>";
+  settingsForm(d, body, "Button", isWifi(d) ? "This firmware knows two presses: hold for about a second (single) and for about 5 seconds (long). A quick tap only checks for new content." : isFrame(d) ? "What a press on the round button does." : "What a press does. This screen is simulated, so Try presses it here.", (box, form) => {
+    box.innerHTML = Object.entries(gestureLabels).map(([g, label]) => `<div class="sdp-gesture"${isWifi(d) && g === "double" ? " hidden" : ""}><div class="grow">${fld(label, sel(g, actionPairs(g, pairs), s.button[g].action))}<div data-target="${g}"></div></div><button type="button" class="btn outline" data-try="${g}">Try</button></div>`).join("") +
+      `<small class="hint">${isWifi(d) ? "Hold 20 seconds: Wi-Fi setup (always)." : "Hold 10 seconds: setup mode (always)."}` + (haMode() ? " Every press is also sent to Home Assistant." : "") + "</small>";
     const target = async g => {
       const action = form.elements[g].value, t = $(`[data-target="${g}"]`, box); t.replaceChildren();
       let values, key;

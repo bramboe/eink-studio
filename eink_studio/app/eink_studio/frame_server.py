@@ -1,0 +1,206 @@
+"""The server that Wi-Fi frames talk to, on a port of its own.
+
+The app itself has no login of its own (Home Assistant guards it), so it must not be reachable from the
+network. This server only knows the few requests a frame makes, and answers with content only to a frame
+that was added in the app.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import secrets
+import time
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse, Response
+
+from . import __version__, wifi_frames
+from .config import Settings
+from .devices import checkin, get_device, get_device_state, image_path, update_device
+from .render import FRAME_BYTES, render_flat
+from .render.identify import identify_image
+from .start_screen import start_screen
+
+_LOGGER = logging.getLogger(__name__)
+MAX_BODY = 4096
+DOWNLOAD_FOR = 120
+# The two gestures this firmware can report, and the button setting each one follows.
+PRESSES = {"right": "single", "refresh": "long"}
+
+
+async def _body(request: Request) -> dict:
+    data = b""
+    async for part in request.stream():
+        data += part
+        if len(data) > MAX_BODY:
+            raise HTTPException(413, "Too large")
+    try:
+        value = json.loads(data)
+    except ValueError as err:
+        raise HTTPException(400, "Not JSON") from err
+    if not isinstance(value, dict):
+        raise HTTPException(400, "Not an object")
+    return value
+
+
+# Four pixels in a byte, two bits each: the same byte with its pixels in reverse order.
+_MIRRORED = bytes((b & 3) << 6 | (b & 12) << 2 | (b & 48) >> 2 | b >> 6 for b in range(256))
+
+
+def upside_down(frame: bytes) -> bytes:
+    return frame[::-1].translate(_MIRRORED)
+
+
+def _number(value, low: int, high: int) -> int | None:
+    return value if type(value) is int and low <= value <= high else None
+
+
+def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press) -> FastAPI:
+    """`press(device_id, {"press": …})` does what the button is set to, as in the app."""
+    app = FastAPI(
+        title="E-Ink Studio frames", version=__version__, docs_url=None, redoc_url=None, openapi_url=None
+    )
+    downloads: dict[str, dict] = {}
+
+    def screen_for(request: Request, frame_id: str) -> dict:
+        scheme, _, key = request.headers.get("authorization", "").partition(" ")
+        device_id = wifi_frames.device_for_key(settings, frame_id, key if scheme.lower() == "bearer" else "")
+        if device_id:
+            try:
+                return get_device(settings, device_id)
+            except HTTPException:
+                wifi_frames.unlink(settings, device_id)
+        raise HTTPException(401, "Unknown frame")
+
+    async def handle_press(device: dict, name, event_id) -> dict:
+        """Do a press once, also when the frame reports it twice."""
+        gesture = PRESSES.get(name)
+        event_id = _number(event_id, 0, 2**32 - 1)
+        if gesture is None or event_id is None or device.get("removing"):
+            return device
+        if device.get("last_button_event") == event_id:
+            return device
+        update_device(settings, device["id"], {"last_button_event": event_id})
+        try:
+            await press(device["id"], {"press": gesture})
+        except HTTPException as err:  # the frame still gets its image when the action fails
+            _LOGGER.warning("Button action on %s failed: %s", device["name"], err.detail)
+        return get_device(settings, device["id"])
+
+    def current_frame(device: dict) -> tuple[bytes, str | None] | None:
+        """What the frame should show, and which state of the screen that is."""
+        if device.get("removing"):
+            return render_flat(bytes([255]) * (400 * 300 * 3)).frame, "removing"
+        path = image_path(settings, device["id"], "frame.bin")
+        if device.get("identify"):
+            data, shown = render_flat(identify_image(*device["identify"]).tobytes()).frame, "identify"
+        elif path.is_file():
+            data, shown = path.read_bytes(), get_device_state(settings, device["id"]).get("updated_at")
+        else:
+            start = start_screen(settings, device)
+            if start is None:
+                return None
+            data, shown = start.frame, None
+        # This firmware does not turn the image itself, so an upside-down frame gets it turned.
+        return (upside_down(data) if device["settings"]["rotate_180"] else data), shown
+
+    @app.get("/")
+    async def hello() -> dict:
+        return {"service": "E-Ink Studio frames"}
+
+    @app.post("/api/v1/device/discover")
+    async def discover(request: Request) -> dict:
+        payload = await _body(request)
+        mac = wifi_frames.valid_mac(payload.get("mac"))
+        if mac is None or payload.get("kind") != wifi_frames.KIND:
+            raise HTTPException(422, "Unknown kind of frame")
+        given = wifi_frames.hand_out_key(settings, mac)
+        if given:
+            waiting.drop(mac)
+            frame_id, key = given
+            return {"registered": True, "device_id": frame_id, "device_token": key}
+        retry = waiting.note(
+            mac, str(payload.get("device_id", ""))[:32], str(payload.get("fw_version", ""))[:20]
+        )
+        return {"registered": False, "discovered": True, "device_token": None, "retry_after_s": retry}
+
+    @app.post("/api/v1/device/register")
+    async def register() -> Response:
+        # Pairing codes are not used here: the frame drops the code and announces itself instead.
+        return JSONResponse({"status": 403, "error": "add this frame in E-Ink Studio"}, 403)
+
+    @app.get("/api/v1/device/{frame_id}/frame")
+    async def frame(request: Request, frame_id: str) -> Response:
+        device = screen_for(request, frame_id)
+        query = request.query_params
+        event = query.get("button_event_id", "")
+        device = await handle_press(
+            device, query.get("button"), int(event) if event.isascii() and event.isdigit() else None
+        )
+        now = current_frame(device)
+        if now is None:
+            return Response(status_code=204)
+        data, shown = now
+        if len(data) != FRAME_BYTES:
+            _LOGGER.error("The image for %s has the wrong size", device["name"])
+            return Response(status_code=204)
+        etag = f'"{hashlib.sha256(data).hexdigest()[:32]}"'
+        if request.headers.get("if-none-match") == etag:
+            update_device(settings, device["id"], {"sent_state": shown})
+            return Response(status_code=304, headers={"ETag": etag})
+        # The firmware downloads the image without its key, so the address itself is the secret.
+        for name in [
+            n for n, d in downloads.items() if d["until"] < time.monotonic() or d["id"] == device["id"]
+        ]:
+            del downloads[name]
+        name = secrets.token_urlsafe(24)
+        downloads[name] = {
+            "id": device["id"],
+            "data": data,
+            "shown": shown,
+            "until": time.monotonic() + DOWNLOAD_FOR,
+        }
+        return JSONResponse({"url": f"/api/v1/image/{name}"}, headers={"ETag": etag})
+
+    @app.get("/api/v1/image/{name}")
+    async def image(name: str) -> Response:
+        found = downloads.get(name)
+        if found is None or found["until"] < time.monotonic():
+            raise HTTPException(404, "This image is no longer available")
+        got = {"sent_state": found["shown"]}
+        if found["shown"] == "identify":
+            got["identify"] = None  # once is enough; the next check-in brings its content back
+        update_device(settings, found["id"], got)
+        return Response(found["data"], media_type="application/octet-stream")
+
+    @app.post("/api/v1/device/{frame_id}/status")
+    async def status(request: Request, frame_id: str) -> dict:
+        device = screen_for(request, frame_id)
+        payload = await _body(request)
+        device = await handle_press(device, payload.get("button"), payload.get("button_event_id"))
+        seen = {"rssi": _number(payload.get("rssi"), -127, 0)}
+        battery = _number(payload.get("battery_pct"), 0, 100)
+        if battery is not None:
+            seen["battery_percent"] = battery
+        version = payload.get("fw_version")
+        if isinstance(version, str) and version:
+            seen["firmware"] = {"mode": wifi_frames.MODE, "version": version[:20]}
+        update_device(settings, device["id"], seen)
+        if device.get("removing"):
+            if device.get("sent_state") != "removing":  # it has not had the blank image yet
+                return {"next_poll_s": 60, "server_time": int(time.time())}
+            checkin(settings, device["id"])
+            wifi_frames.unlink(settings, device["id"])
+            return {"next_poll_s": 86400, "server_time": int(time.time())}
+        device = checkin(settings, device["id"])
+        seconds = wifi_frames.next_wake(device["settings"])
+        update_device(settings, device["id"], {"next_checkin": wifi_frames.expected_at(seconds)})
+        return {
+            "config": {"sleep_interval_s": device["settings"]["checkin_minutes"] * 60},
+            "next_poll_s": seconds,
+            "server_time": int(time.time()),
+        }
+
+    return app

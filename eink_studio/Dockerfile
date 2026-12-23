@@ -20,5 +20,5 @@ COPY rootfs/run.sh /run.sh
 RUN chmod a+x /run.sh
 
 ENV PYTHONUNBUFFERED=1
-EXPOSE 8099
+EXPOSE 8099 8766
 CMD [ "/run.sh" ]

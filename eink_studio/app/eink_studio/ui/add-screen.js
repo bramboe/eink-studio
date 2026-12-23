@@ -11,7 +11,7 @@ let chosen = null, scanGeneration = 0, scanTimer;
 let identities = new Map(), reading = false;
 // A serial of only zeros is a placeholder (the C6 test board sends SN000000000000): leave it out.
 const serialText = sn => !sn || /^(SN)?0+$/i.test(sn.trim()) ? "" : /^SN/i.test(sn) ? sn : "SN " + sn;
-const details = id => [
+const details = id => id.kind === "wifi" ? `Tesserae client ${id.sw_version || ""} · on Wi-Fi` : [
   id.device_info?.model || (id.kind === "frame" ? id.hw_version && "hardware " + id.hw_version : id.hw_version),
   id.device_info?.firmware || id.sw_version ? "firmware " + (id.device_info?.firmware || id.sw_version) : "",
   id.battery_percent != null ? id.battery_percent + "% battery" : "",
@@ -20,7 +20,7 @@ const details = id => [
 // Read frames one at a time in the background (read-only: device version and Device Information).
 async function readNext(rows) {
   if (reading) return;
-  const row = rows.find(r => !r.already_added && !identities.has(r.address));
+  const row = rows.find(r => r.kind !== "wifi" && !r.already_added && !identities.has(r.address));
   if (!row) return;
   reading = true;
   const promise = api("devices/discovered/" + enc(row.address) + "/identify", { method: "POST" });
@@ -56,12 +56,28 @@ function identifyRow(r, row, number, reopen = false) {
     } catch (error) { identifyBusy = null; if (box.isConnected) { msg.textContent = error.message; go.disabled = false; } }
   };
 }
+// A frame with the Tesserae client firmware calls in by itself, once it knows where this app is.
+const wifiHelp = `<p class="flow-empty">Frame with the Tesserae client firmware? In its setup, choose Local REST and enter this server: <b>http://${esc(location.hostname)}:8766</b>, or the local address of this computer if you opened the app another way. Leave the pairing code empty.</p>`;
+function wifiRow(row) {
+  const r = document.createElement("div"); r.className = "flow-row";
+  r.innerHTML = `<span class="fr-ic"><svg class="i"><use href="#i-show"/></svg></span><div class="fr-text"><strong>${esc(row.name)}</strong><small>${esc(details(row.identity))}${row.already_added ? " · asks to connect again" : ""}</small></div>
+    <button type="button" class="btn tint fr-add">${row.already_added ? "Reconnect" : "Add"}</button>`;
+  const go = r.querySelector("button"); go.setAttribute("aria-label", go.textContent + " " + row.name);
+  go.onclick = async () => {
+    if (!row.already_added) { chosen = { kind: "wifi", row }; found(row, row.identity); return; }
+    go.disabled = true;
+    try { await api("devices/" + enc(row.device_id) + "/reconnect", { method: "POST" }); toast("The frame connects again at its next call."); }
+    catch (error) { toast(error.message); go.disabled = false; }
+  };
+  return r;
+}
 function drawRows(rows) {
   lastRows = rows;
   const results = $("#nearby-results");
   results.replaceChildren();
-  if (!rows.length) { results.innerHTML = '<p class="flow-empty">No frames found yet. Hold the round button for about 3 seconds until the light is on, and keep the frame within a few metres of a Bluetooth proxy.</p>'; return; }
+  if (!rows.length) { results.innerHTML = !haMode() ? '<p class="flow-empty">No frames have called in yet.</p>' + wifiHelp : '<p class="flow-empty">No frames found yet. Hold the round button for about 3 seconds until the light is on, and keep the frame within a few metres of a Bluetooth proxy.</p>' + wifiHelp + ''; return; }
   for (const row of rows) {
+    if (row.kind === "wifi") { results.append(wifiRow(row)); continue; }
     const known = identities.get(row.address), id = known?.id;
     const colour = id?.case_color && HOUSINGS[id.case_color];
     const sub = row.already_added ? `${signal(row.rssi)} · already added`
@@ -134,6 +150,10 @@ function uniqueName(name) {
 function firmwarePanel(id) {
   const box = $("#setup-firmware"), sw = id.device_info?.firmware || id.sw_version || "";
   box.hidden = false;
+  if (id.kind === "wifi") {
+    box.innerHTML = `<strong>Tesserae client ${esc(sw)}</strong><small>This frame fetches its images over Wi-Fi by itself, so playlists and its button work without you. After Finish it connects within a minute or so.</small>`;
+    return;
+  }
   if (id.hw_version === "C6-SIM") {
     box.innerHTML = `<strong>Test board</strong><small>Simulator firmware ${esc(sw)}. Images go over Bluetooth like on a stock frame.</small>`;
     return;
@@ -176,11 +196,11 @@ function nextName(prefix = "PicPak") { let n = 1; while (state.devices.some(d =>
 function pick() {
   chosen = null; $(".flow-progress .spin").hidden = false;
   show("pick");
-  $("#nearby-group").hidden = !haMode();
+  $("#nearby-group").hidden = false;
   $("#pick-lead").textContent = haMode()
     ? "Hold the round button of your PicPak for about 3 seconds until the light is on. It then appears here by itself."
-    : "Adding a real frame needs E-Ink Studio inside Home Assistant. A simulated screen works everywhere.";
-  if (haMode()) { $("#nearby-results").innerHTML = ""; lastRows.length ? drawRows(lastRows) : null; scanNearby(); }
+    : "A frame on Wi-Fi appears here once it calls in. Bluetooth needs E-Ink Studio inside Home Assistant. A simulated screen works everywhere.";
+  $("#nearby-results").innerHTML = ""; if (lastRows.length) drawRows(lastRows); scanNearby();
 }
 function updateFirstPreview() {
   const assignment = assignmentFor($("#first-content").value);
@@ -226,7 +246,7 @@ $("#screen-form").addEventListener("submit", async e => {
       toast("Screen added. Sending it a code to scan…");
       try { await api("devices/" + enc(device.id) + "/send-frame", { method: "POST" }); toast("Scan the code on the frame to choose what it shows."); }
       catch (error) { toast("Screen added. Choose its content here. " + error.message); }
-    } else toast("Screen added.");
+    } else toast(chosen.kind === "wifi" ? "Screen added. The frame connects within a minute or so." : "Screen added.");
   } catch (error) { $("#screen-status").textContent = error.message; }
   finally { $("#screen-next").disabled = false; }
 });

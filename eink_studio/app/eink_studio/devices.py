@@ -11,7 +11,7 @@ from pathlib import Path
 from fastapi import HTTPException
 from PIL import Image
 
-from . import activity
+from . import activity, wifi_frames
 from .config import Settings
 from .storage import _read_json as _read, write_json as _write, transaction
 from .panels import DEFAULT_PANEL, ORIENTATIONS, PANELS, design_render, design_slice, panel_for
@@ -246,7 +246,10 @@ def list_devices(settings: Settings) -> list[dict]:
         if night:
             start, end = night["from"], night["to"]
             sleeping = start <= local_time < end if start < end else local_time >= start or local_time < end
-        if due and not sleeping and datetime.fromisoformat(due) <= datetime.now(timezone.utc):
+        wifi = wifi_frames.is_wifi_frame(device)  # checks in by itself, the others are played along
+        late = timedelta(minutes=2 * device["settings"]["checkin_minutes"])
+        overdue = bool(wifi and due) and datetime.fromisoformat(due) + late < datetime.now(timezone.utc)
+        if due and not wifi and not sleeping and datetime.fromisoformat(due) <= datetime.now(timezone.utc):
             device = checkin(settings, device["id"])
             if device.get("removed"):
                 continue
@@ -264,7 +267,7 @@ def list_devices(settings: Settings) -> list[dict]:
                 "order": device["order"],
                 "kind": device.get("kind", "simulator"),
                 "assignment": device.get("assignment"),
-                "available": True,
+                "available": not overdue,
                 "status": "ok",
                 "state": state.get("state", "idle"),
                 "current_item": state.get("current_item"),
@@ -273,6 +276,10 @@ def list_devices(settings: Settings) -> list[dict]:
                 "updated_at": state.get("updated_at"),
                 "battery_percent": device.get("battery_percent"),
                 "needs_send": bool(device.get("ble_address"))
+                and state.get("updated_at") is not None
+                and state["updated_at"] != device.get("sent_state"),
+                "rssi": device.get("rssi") if wifi else None,
+                "waiting_for_checkin": wifi
                 and state.get("updated_at") is not None
                 and state["updated_at"] != device.get("sent_state"),
                 "charging": None,

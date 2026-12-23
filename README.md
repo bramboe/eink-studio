@@ -81,7 +81,7 @@ Content is made from items. Every item is rendered into the panel's four colours
 3. **Compose.** You build items in the library, put them in playlists and add rules.
 4. **Render.** The app renders each item into the frame's exact 400×300, four-colour image.
 5. **Deliver.** At each check-in the screen gets its next image. Button presses come back as events.
-6. **Firmware (next).** Stock frames work over Bluetooth today. The next stage is installing E-Ink Studio firmware, always with a verified backup of the frame first and a one-click restore of the stock firmware.
+6. **Firmware (next).** Stock frames work over Bluetooth today. Frames that already run the [Tesserae client firmware](https://github.com/varanu5/picpak-tesserae-client) can fetch their images over Wi-Fi: choose Local REST in the frame's setup and enter `http://<your Home Assistant address>:8766` (experimental, not yet tried on a real frame). The next stage is installing firmware from the app, always with a verified backup of the frame first and a one-click restore of the stock firmware.
 
 ## Install in Home Assistant
 
@@ -99,7 +99,7 @@ From `eink_studio/`, install `app/requirements.txt` in a virtual environment and
 PYTHONPATH=app python -m eink_studio
 ```
 
-Open http://127.0.0.1:8099. With Docker, publish the port on loopback only: `-p 127.0.0.1:8099:8099`.
+Open http://127.0.0.1:8099. With Docker, publish the port on loopback only: `-p 127.0.0.1:8099:8099`. Frames on Wi-Fi need a second port that the network can reach: `-p 8766:8766`.
 
 Standalone mode has no login and no Home Assistant data, so items that need Home Assistant are hidden. Keep its data directory private: the ICS feed URL and the Immich API key are stored there.
 

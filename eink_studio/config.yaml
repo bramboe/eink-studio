@@ -11,6 +11,10 @@ startup: application
 boot: auto
 ingress: true
 ingress_port: 8099
+ports:
+  8766/tcp: 8766
+ports_description:
+  8766/tcp: Frames on Wi-Fi fetch their images here
 panel_icon: mdi:image-frame
 panel_title: E-Ink Studio
 homeassistant_api: true
