@@ -82,9 +82,10 @@ function wifiProblem(message, field) {
 }
 function askCode(row) {
   clearWifi(); joining = { row };
+  route = row.already_added ? null : route === "own" ? "own" : "wifi";
   $("#wifi-found").innerHTML = `<span class="fr-ic"><svg class="i"><use href="#i-show"/></svg></span><div class="fr-text"><strong>${esc(row.name)}</strong><small>Connect it to your Wi-Fi. This takes about a minute.</small></div>`;
   $("#wifi-code-field").hidden = false; $("#wifi-network").hidden = true;
-  show("wifi"); $("#screen-next").textContent = "Continue"; $("#wifi-code").focus();
+  show("wifi"); $("#wifi-code").focus();
 }
 function networkChanged() {
   const option = $("#wifi-ssid").selectedOptions[0], other = option?.value === OTHER, open = option?.dataset.open === "yes";
@@ -189,13 +190,33 @@ function drawRows(rows) {
   }
 }
 export const signal = rssi => rssi >= -60 ? "Excellent signal" : rssi >= -70 ? "Good signal" : rssi >= -80 ? "Fair signal" : "Weak signal";
+/* The way to a new screen, one question per step. Only a frame with its original firmware has something to choose. */
+const ROUTES = {
+  own: ["choice", "firmware", "wifi", "setup", "content"], original: ["choice", "setup", "content"],
+  wifi: ["wifi", "setup", "content"], ready: ["setup", "content"],
+};
+const STEP_NAMES = { choice: "Firmware", firmware: "Install", wifi: "Wi-Fi", setup: "Name and place", content: "First content" };
+let route = null, flowStep = "pick", offered = null; // offered: the frame that can still choose its firmware
+function drawStep() {
+  const steps = ROUTES[route] || (flowStep === "choice" ? ROUTES.original : []), at = steps.indexOf(flowStep), box = $("#flow-step");
+  if (flowStep === "connect" && route) return; // between two steps
+  box.hidden = at < 0;
+  // How many steps there are depends on the first answer.
+  box.textContent = at < 0 ? "" : `Step ${at + 1}${route ? " of " + steps.length : ""} · ${STEP_NAMES[flowStep]}`;
+}
+function back() {
+  if (flowStep === "content") { show("setup"); return; }
+  if (offered && (flowStep === "firmware" || (flowStep === "setup" && route === "original"))) { chosen = offered; show("choice"); return; }
+  pick();
+}
 function stopScan() { scanGeneration++; clearTimeout(scanTimer); }
 function show(step) {
   $$("[data-flow]").forEach(s => { s.hidden = s.dataset.flow !== step; });
-  $("#screen-next").hidden = !["setup", "wifi"].includes(step); $("#screen-back").hidden = !["setup", "wifi", "firmware"].includes(step);
+  flowStep = step; drawStep();
+  $("#screen-next").hidden = !["choice", "setup", "content", "wifi"].includes(step); $("#screen-back").hidden = ["pick", "connect"].includes(step);
   if (step !== "firmware") stopFirmware();
-  $("#screen-next").textContent = "Finish";
-  $("#screen-form").noValidate = step === "wifi"; // the name on the next step is still empty then
+  $("#screen-next").textContent = step === "content" ? "Finish" : "Continue";
+  $("#screen-form").noValidate = step !== "setup"; // the name is asked there
   $("#screen-status").textContent = "";
   if (step !== "pick") stopScan();
 }
@@ -241,29 +262,15 @@ function uniqueName(name) {
   if (!state.devices.some(d => d.name === name)) return name;
   let n = 2; while (state.devices.some(d => d.name === `${name} ${n}`)) n++; return `${name} ${n}`;
 }
-function firmwarePanel(id) {
-  const box = $("#setup-firmware"), sw = id.device_info?.firmware || id.sw_version || "";
-  box.hidden = false;
-  if (id.kind === "wifi") {
-    box.innerHTML = `<strong>Wi-Fi firmware ${esc(sw)}</strong><small>This frame fetches its images over Wi-Fi by itself, so playlists and its button work without you. After Finish it connects within a minute or so.</small>`;
-    return;
-  }
-  if (id.hw_version === "C6-SIM") {
-    box.innerHTML = `<strong>Test board</strong><small>Simulator firmware ${esc(sw)}. Images go over Bluetooth like on a stock frame.</small>`;
-    return;
-  }
-  box.innerHTML = `<strong>Stock firmware ${esc(sw)}</strong>
-    <small>Works with images over Bluetooth. To receive a new one, the frame has to be in pairing mode: hold the round button for about 3 seconds. The photos already on it stay. E-Ink Studio firmware will add updates by itself, the button settings and playlists.</small>
-    <div class="fw-row"><button type="button" class="btn outline" id="fw-open">Install firmware…</button><span class="chip">Experimental</span></div>
-    <small>The original firmware stays on the frame, so you can go back to it.</small>`;
-  $("#fw-open").onclick = () => openBluetooth(chosen.row.address);
-}
 function found(row, id) {
   const extra = [id.device_info?.manufacturer, id.device_info?.hardware && id.device_info.hardware !== id.hw_version ? "hardware " + id.device_info.hardware : ""].filter(Boolean).join(" · ");
   const colour = HOUSINGS[id.case_color];
+  // The C6 test board has nothing to install.
+  const choose = id.kind !== "wifi" && id.hw_version !== "C6-SIM";
+  if (choose) { offered = chosen; route = null; $$("input[name=firmware]").forEach(i => { i.checked = false; }); }
+  else if (!["own", "wifi"].includes(route)) route = "ready";
   // Name: the area of the proxy that hears the frame best, else PicPak + the unit id from the serial.
-  setup(uniqueName(row.proxy_area_name || id.suggested_name || nextName()), `<strong>${esc(row.name)}</strong><small>${esc(details(id))}</small>${extra ? `<small>${esc(extra)}</small>` : ""}${colour ? `<small class="found-colour"><i class="case-dot" style="--h:${colour.h}"></i>${esc(colour.name)} case</small>` : ""}`);
-  firmwarePanel(id);
+  setup(uniqueName(row.proxy_area_name || id.suggested_name || nextName()), `<strong>${esc(row.name)}</strong><small>${esc(details(id))}</small>${extra ? `<small>${esc(extra)}</small>` : ""}${colour ? `<small class="found-colour"><i class="case-dot" style="--h:${colour.h}"></i>${esc(colour.name)} case</small>` : ""}`, choose ? "choice" : "setup");
   if (row.proxy_area) setArea(row.proxy_area);
   if (colour) {
     // The frame says it, so there is nothing to choose.
@@ -278,7 +285,7 @@ function found(row, id) {
 const FW_STEPS = { check: "Checking the frame", backup: "Making a backup", compare: "Comparing the backup with the frame", install: "Installing the firmware", restore: "Putting the original firmware back", verify: "Checking the result" };
 let working = null, workTimer; // {address, action}
 function openFirmware(address, action) {
-  working = { address, action }; chosen = null;
+  working = { address, action }; chosen = null; route = action === "install" ? "own" : null;
   $("#fw-how-usb").hidden = false; $("#fw-how-ble").hidden = $("#fw-usb").hidden = true;
   $("#fw-keep").textContent = "This can take half an hour. Leave the frame connected. You can close this window; the work goes on.";
   show("firmware"); drawFirmware({ connected: [], job: null, backups: [] }, true); watchFirmware();
@@ -295,6 +302,7 @@ function drawFirmware(status, first = false) {
   const { address, action } = working, install = action === "install", name = "PicPak " + address.slice(-5);
   const job = status.job?.address === address && (status.job.state === "running" || working.started) ? status.job : null;
   if (job) working.started = true;
+  if (job?.state === "done") offered = null; // nothing left to choose
   const backup = status.backups.find(b => b.address === address), usb = status.connected.includes(address);
   const running = job?.state === "running", done = job?.state === "done", failed = job?.state === "failed";
   const go = $("#fw-go"), message = $("#fw-message"), bar = $("#fw-progress");
@@ -314,7 +322,7 @@ function drawFirmware(status, first = false) {
   $("#fw-keep").hidden = !running; $("#screen-back").hidden = running;
   go.hidden = running || (!install && done); go.disabled = first || (!done && (!usb || (!install && !backup)));
   go.textContent = done ? "Continue" : failed ? "Try again" : install ? (backup?.unfinished ? "Continue installing" : "Back up and install") : "Put original firmware back";
-  go.onclick = done ? pick : startFirmware;
+  go.onclick = done ? () => toWifi(address) : startFirmware;
 }
 const dayOf = value => value ? new Date(value).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }) : "this frame";
 async function startFirmware() {
@@ -332,10 +340,10 @@ const batteryText = percent => percent === null ? `The frame needs at least ${MI
   : `Battery ${percent}%, enough to install.`;
 export const bluetoothRunning = job => !!job && job.state in BLE_STATES;
 export function openBluetooth(address, job = null) {
-  const mine = working = { address, action: "bluetooth", started: !!job }; chosen = null;
+  const mine = working = { address, action: "bluetooth", started: !!job }; chosen = null; route = "own";
   $("#fw-how-usb").hidden = true; $("#fw-how-ble").hidden = false;
   $("#fw-keep").textContent = "This can take 10 to 30 minutes. Keep the frame near the proxy. You can close this window; the work goes on.";
-  $("#fw-about-text").textContent = "E-Ink Studio firmware lets the frame fetch its images over Wi-Fi by itself, so playlists and its button work. The original firmware and the photos stay on the frame. To go back, hold its button for 20 seconds until the light stays on, then let go.";
+  $("#fw-about-text").textContent = "The original firmware and the photos stay on the frame. To go back, hold its button for 20 seconds until the light stays on, then let go.";
   $("#fw-usb").onclick = () => openFirmware(address, "install");
   show("firmware"); drawBluetooth(job);
   if (job) workTimer = setTimeout(() => watchBluetooth(mine), 2000);
@@ -353,6 +361,7 @@ async function watchBluetooth(mine) {
 function drawBluetooth(job) {
   const name = "PicPak " + working.address.slice(-5), running = bluetoothRunning(job), done = job?.state === "done", failed = job?.state === "failed";
   const go = $("#fw-go"), bar = $("#fw-progress"), message = $("#fw-message");
+  if (done) offered = null; // nothing left to choose
   const battery = batteryOf(working.address), empty = !job && battery !== null && battery < MIN_BATTERY;
   $("#fw-title").textContent = done ? `${name} has new firmware` : `Install firmware on ${name}`;
   $("#fw-about").hidden = running || done; $("#fw-spin").hidden = $("#fw-keep").hidden = !running;
@@ -362,7 +371,7 @@ function drawBluetooth(job) {
   if (message.textContent !== text) message.textContent = text;
   $("#screen-back").hidden = running; $("#fw-usb").hidden = running || done;
   go.hidden = running; go.disabled = false; go.textContent = done ? "Continue" : failed ? "Try again" : empty ? "Check battery again" : "Install over Bluetooth";
-  go.onclick = done ? pick : empty ? checkBattery : startBluetooth;
+  go.onclick = done ? () => toWifi(working.address) : empty ? checkBattery : startBluetooth;
 }
 async function checkBattery() {
   const mine = working, go = $("#fw-go"), message = $("#fw-message");
@@ -380,6 +389,25 @@ async function startBluetooth() {
     if (working !== mine) return;
     drawBluetooth(job); workTimer = setTimeout(() => watchBluetooth(mine), 2000);
   } catch (error) { if (working === mine) drawBluetooth({ state: "failed", message: error.message }); }
+}
+// With its new firmware the frame announces itself again, as one that wants to be connected to Wi-Fi.
+async function toWifi(address) {
+  show("connect"); $(".flow-progress .spin").hidden = false;
+  $("#connect-title").textContent = "Looking for the frame…";
+  $("#connect-msg").textContent = "It shows a six-digit code when it is ready.";
+  const token = scanGeneration;
+  for (let left = 20; left; left--) {
+    const rows = await api("devices/discovered").catch(() => []);
+    if (token !== scanGeneration) return;
+    const row = rows.find(r => r.address === address && r.kind === "studio");
+    if (row) { askCode(row); return; }
+    await new Promise(done => setTimeout(done, 2000));
+    if (token !== scanGeneration) return;
+  }
+  $(".flow-progress .spin").hidden = true;
+  $("#connect-title").textContent = "The frame was not found yet";
+  $("#connect-msg").innerHTML = 'Press its button once, so it shows its code. It then appears in the list.<br><button type="button" class="btn text">Back to the list</button>';
+  $("#connect-msg button").onclick = pick;
 }
 // Back in this dialog: a frame that is being worked on, or one that was interrupted, comes first.
 async function findUnfinished() {
@@ -405,19 +433,20 @@ function loadAreas() {
   }).catch(() => { areasLoaded = null; });
 }
 function setArea(id) { loadAreas().then(() => { if ([...$("#screen-area").options].some(o => o.value === id)) setField($("#screen-area"), id); }); }
-function setup(name, found) {
+function setup(name, found, step = "setup") {
   $(".flow-progress .spin").hidden = false;
   $("#screen-colors-hint").hidden = true; const first = $("#screen-colors input"); if (first) first.checked = true;
   $("#screen-colors-field").hidden = !panelById(chosen?.panel).case_colours;
   const landscape = $("#screen-orientation input[value=landscape]"); if (landscape) landscape.checked = true;
-  $("#setup-firmware").hidden = true; setField($("#screen-area"), ""); loadAreas();
+  setField($("#screen-area"), ""); loadAreas();
   setField($("#screen-name"), name);
-  $("#setup-found").innerHTML = `<span class="ok-ic"><svg class="i"><use href="#i-check"/></svg></span><div class="fr-text">${found}</div>`;
-  show("setup"); updateFirstPreview(); $("#screen-name").focus(); $("#screen-name").select();
+  $("#setup-found").innerHTML = $("#choice-found").innerHTML = `<span class="ok-ic"><svg class="i"><use href="#i-check"/></svg></span><div class="fr-text">${found}</div>`;
+  show(step); updateFirstPreview(); if (step === "setup") askName();
 }
+function askName() { $("#screen-name").focus(); $("#screen-name").select(); }
 function nextName(prefix = "PicPak") { let n = 1; while (state.devices.some(d => d.name === prefix + " " + n)) n++; return prefix + " " + n; }
 function pick() {
-  chosen = null; clearWifi(); $(".flow-progress .spin").hidden = false;
+  chosen = offered = route = null; clearWifi(); $(".flow-progress .spin").hidden = false;
   show("pick");
   $("#nearby-group").hidden = false;
   $("#pick-lead").textContent = haMode()
@@ -437,9 +466,9 @@ function updateFirstPreview() {
 $("#first-content").onchange = updateFirstPreview;
 $("#screen-colors").addEventListener("change", () => { $("#screen-colors-hint").hidden = true; updateFirstPreview(); });
 $("#screen-orientation").addEventListener("change", updateFirstPreview);
-$("#screen-back").onclick = pick;
-$("#add-simulated").onclick = () => { chosen = { kind: "simulator", panel: "picpak_42" }; setup(nextName(), "<strong>Simulated PicPak 4.2″</strong><small>Lives in the browser. Use it to try content and the round button.</small>"); };
-$("#add-simulated-large").onclick = () => { chosen = { kind: "simulator", panel: "spectra6_133" }; setup(nextName("XIAO"), "<strong>Simulated XIAO 13.3″</strong><small>Spectra 6, 1600 × 1200, six colours. Lives in the browser: your items are drawn again at this size.</small>"); };
+$("#screen-back").onclick = back;
+$("#add-simulated").onclick = () => { route = "ready"; chosen = { kind: "simulator", panel: "picpak_42" }; setup(nextName(), "<strong>Simulated PicPak 4.2″</strong><small>Lives in the browser. Use it to try content and the round button.</small>"); };
+$("#add-simulated-large").onclick = () => { route = "ready"; chosen = { kind: "simulator", panel: "spectra6_133" }; setup(nextName("XIAO"), "<strong>Simulated XIAO 13.3″</strong><small>Spectra 6, 1600 × 1200, six colours. Lives in the browser: your items are drawn again at this size.</small>"); };
 $("#screen-dialog").addEventListener("close", () => { stopScan(); clearWifi(); stopFirmware(); });
 $("#wifi-ssid").onchange = networkChanged;
 $("#wifi-reveal").onchange = e => { $("#wifi-password").type = e.target.checked ? "text" : "password"; };
@@ -463,9 +492,21 @@ $("#screen-form").addEventListener("submit", async e => {
   e.preventDefault();
   if (joining) { if (!$("#screen-next").disabled) wifiNext(); return; }
   if (!chosen || $("#screen-next").disabled) return;
+  if (flowStep === "choice") {
+    const firmware = $("input[name=firmware]:checked")?.value;
+    if (!firmware) { $("#screen-status").textContent = "Choose one of the two."; $("input[name=firmware]").focus(); return; }
+    route = firmware;
+    if (firmware === "own") openBluetooth(chosen.row.address); else { show("setup"); askName(); }
+    return;
+  }
   if (!$("#screen-colors-field").hidden && !$("#screen-colors input:checked")) {
     $("#screen-status").textContent = "Choose the colour of the case."; $("#screen-colors input").focus(); return;
   }
+  if (flowStep === "setup") {
+    if (!$("#screen-name").value.trim()) { $("#screen-status").textContent = "Give the screen a name."; $("#screen-name").focus(); return; }
+    $("#content-hint").hidden = route !== "original"; show("content"); updateFirstPreview(); $("#first-content").focus(); return;
+  }
+  if (flowStep !== "content") return;
   $("#screen-next").disabled = true;
   try {
     const linked = chosen.kind === "c6", first = assignmentFor($("#first-content").value);

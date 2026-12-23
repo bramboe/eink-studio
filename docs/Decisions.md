@@ -28,5 +28,6 @@
 23. **23 December 2026.** Installing over Bluetooth needs at least 40% battery. The window says so before you start, with the battery of the frame when it was read, and then offers to check again instead of to install. The integration reads the battery once more on the frame right before it sends anything. Over USB there is no limit, because the cable powers the frame.
 24. **23 December 2026.** When a frame says the colour of its case, Add screen shows that colour and does not ask for it. It asks only when the colour is unknown.
 25. **23 December 2026.** A Bluetooth proxy is named and placed by the device Home Assistant links to its radio, not by its address: the radio has another address than the proxy, and a technical name.
+26. **23 December 2026.** Add screen asks one thing per step: the firmware, the name and place, the first content. A frame with its original firmware starts with a choice between E-Ink Studio firmware and the original one, each with what it gives and what it costs. Neither is chosen beforehand, and installing stays optional. After an installation the steps go on by themselves with the code and Wi-Fi.
 
 See the [screen handover](Screens%20and%20button%20handover.md) for the intended hardware behaviour and the [changelog](../eink_studio/CHANGELOG.md) for shipped features.

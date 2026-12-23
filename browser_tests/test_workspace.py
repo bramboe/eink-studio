@@ -92,7 +92,10 @@ def test_desktop_screen(page, app_url):
     page.locator(".side-nav [data-page=home]").click()
     page.locator(".add-screen").click()
     page.get_by_role("button", name="Add simulated PicPak 4.2″").click()
+    expect(page.locator("#flow-step")).to_have_text("Step 1 of 2 · Name and place")
     page.locator("#screen-name").fill("Browser screen")
+    page.locator("#screen-next").click()
+    expect(page.locator("#flow-step")).to_have_text("Step 2 of 2 · First content")
     page.get_by_role("button", name="Finish").click()
     card = page.locator("[data-screen-id]").filter(has_text="Browser screen").first
     expect(card.get_by_role("button")).to_have_count(1)
@@ -152,6 +155,7 @@ def test_large_screen(page, app_url):
     page.locator("#add-simulated-large").click()
     expect(page.locator("#screen-colors-field")).to_be_hidden()
     page.locator("#screen-next").click()
+    page.locator("#screen-next").click()
     expect(page.locator("#screen-dialog")).not_to_be_visible()
     page.locator("#dash-screens .mini", has_text="XIAO 1").click()
     detail = page.locator("#screen-detail")
@@ -173,7 +177,12 @@ def test_portrait_screen(page, app_url):
     page.locator("#dash-screens .mini-add").click()
     page.locator("#add-simulated").click()
     page.locator("#screen-orientation label", has_text="Portrait").click()
+    page.locator("#screen-next").click()
+    expect(page.locator("#first-preview")).to_be_visible()
+    page.locator("#screen-back").click()  # what was filled in stays
+    expect(page.locator("#screen-orientation input[value=portrait]")).to_be_checked()
     expect(page.locator("#first-preview")).to_have_class(re.compile(r"\bportrait\b"))
+    page.locator("#screen-next").click()
     page.locator("#screen-next").click()
     expect(page.locator("#screen-dialog")).not_to_be_visible()
     mini = page.locator("#dash-screens .mini", has_text="PicPak 1")
@@ -267,6 +276,7 @@ def test_six_colour_drawing_palette(page, app_url):
     expect(page.locator("#greeting")).to_be_visible()
     page.locator("#dash-screens .mini-add").click()
     page.locator("#add-simulated-large").click()
+    page.locator("#screen-next").click()
     page.locator("#screen-next").click()
     expect(page.locator("#screen-dialog")).not_to_be_visible()
     page.evaluate(
@@ -659,7 +669,7 @@ def test_a_frame_gets_its_wifi_from_add_screen(page, app_url):
     page.locator("#wifi-password").fill("correct horse")
     go.click()
     expect(page.locator("#screen-name")).to_be_visible(timeout=10000)
-    expect(go).to_have_text("Finish")
+    expect(page.locator("#flow-step")).to_have_text("Step 2 of 3 · Name and place")
     expect(page.locator("#setup-found")).to_contain_text("PicPak 33:9E")
     assert page.locator("#wifi-password").input_value() == ""
     expected = {"code": "482915", "ssid": "Home <b>", "password": "correct horse"}
@@ -793,8 +803,13 @@ def test_install_firmware_over_usb(page, app_url):
     status["job"] = {**status["job"], "state": "done", "step": "verify", "percent": 100}
     status["backups"][0]["unfinished"] = False
     expect(page.locator("#fw-title")).to_have_text("PicPak 33:9E has new firmware")
+    rows = [
+        {"address": address, "name": "PicPak 33:9E", "kind": "studio", "rssi": -60, "already_added": False}
+    ]
+    page.route("**/api/devices/discovered", lambda route: route.fulfill(json=rows))
     go.click()
-    expect(page.locator("#pick-lead")).to_be_visible()
+    expect(page.locator("#wifi-code")).to_be_visible()
+    expect(page.locator("#flow-step")).to_have_text("Step 3 of 5 · Wi-Fi")
     assert started == ["install"]
     assert not errors, errors
 
@@ -826,6 +841,9 @@ def test_a_new_frame_shows_itself(page, app_url):
 
     page.locator(".tabbar [data-page=home]").click()
     page.locator("#page-home .nearby-found").get_by_role("button", name="Add PicPak 33:9E").click()
+    expect(page.locator("#choice-found")).to_contain_text("Red case")
+    page.locator(".fw-choice", has=page.locator("[value=original]")).click()
+    page.locator("#screen-next").click()
     expect(page.locator("#screen-name")).to_have_value("PicPak AB12")
     expect(page.locator("#screen-colors input[value=red]")).to_be_checked()
     # The frame says its colour, so it is shown and not asked.
@@ -850,6 +868,70 @@ def test_a_new_frame_shows_itself(page, app_url):
     assert not errors, errors
 
 
+def test_add_screen_asks_one_thing_at_a_time(page, app_url):
+    """A stock frame: first which firmware, then its name, then what it shows. Going back keeps the answers."""
+    errors, added = [], []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.set_viewport_size({"width": 375, "height": 812})
+    address = "02:00:00:00:33:9E"
+    frame = {"address": address, "name": "PicPak 33:9E", "kind": "frame", "rssi": -67, "already_added": False}
+    identity = {"kind": "frame", "hw_version": "v0.0.1", "sw_version": "1.1.26", "battery_percent": 87}
+    identity |= {"case_color": "red", "suggested_name": "PicPak AB12", "device_info": {}}
+    page.route("**/api/devices/discovered", lambda route: route.fulfill(json=[frame]))
+    page.route("**/api/devices/discovered/*/identify", lambda route: route.fulfill(json=identity))
+
+    def devices(route):
+        if route.request.method != "POST":
+            route.fallback()
+            return
+        added.append(route.request.post_data_json)
+        route.fulfill(status=409, json={"detail": "Only a test."})
+
+    page.route("**/api/devices", devices)
+    page.goto(app_url)
+    page.locator("#page-dash .nearby-found").get_by_role("button", name="Add PicPak 33:9E").click()
+    step, go, back = page.locator("#flow-step"), page.locator("#screen-next"), page.locator("#screen-back")
+    expect(step).to_have_text("Step 1 · Firmware")
+    expect(page.locator("#screen-name")).to_be_hidden()
+    assert page.locator("input[name=firmware]:checked").count() == 0  # it is up to you
+    go.click()
+    expect(page.locator("#screen-status")).to_have_text("Choose one of the two.")
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+    own = page.locator(".fw-choice", has=page.locator("[value=own]"))
+    own.click()
+    go.click()
+    expect(step).to_have_text("Step 2 of 5 · Install")
+    expect(page.locator("#fw-message")).to_have_text("Battery 87%, enough to install.")
+    back.click()
+    expect(own.locator("input")).to_be_checked()
+
+    page.locator(".fw-choice", has=page.locator("[value=original]")).click()
+    go.click()
+    expect(step).to_have_text("Step 2 of 3 · Name and place")
+    page.locator("#screen-name").fill(" ")
+    go.click()
+    expect(page.locator("#screen-status")).to_have_text("Give the screen a name.")
+    page.locator("#screen-name").fill("Kids")
+    page.locator("#screen-name").press("Enter")
+    expect(step).to_have_text("Step 3 of 3 · First content")
+    expect(go).to_have_text("Finish")
+    expect(page.locator("#content-hint")).to_be_visible()
+    back.click()
+    expect(page.locator("#screen-name")).to_have_value("Kids")
+    assert not added
+    go.click()
+    go.click()
+    expect(page.locator("#screen-status")).to_have_text("Only a test.")
+    assert [(a["name"], a["case_color"], a["discovery_token"]) for a in added] == [("Kids", "red", address)]
+    back.click()
+    back.click()
+    back.click()
+    expect(page.locator("#pick-lead")).to_be_visible()
+    expect(step).to_be_hidden()
+    assert not errors, errors
+
+
 def test_a_frame_with_a_low_battery_is_charged_first(page, app_url):
     """The window says so before anything starts, and checks again after charging."""
     errors, installs = [], []
@@ -871,7 +953,8 @@ def test_a_frame_with_a_low_battery_is_charged_first(page, app_url):
     page.route("**/api/firmware/02*/bluetooth", lambda route: installs.append(route.request.url))
     page.goto(app_url)
     page.locator("#page-dash .nearby-found").get_by_role("button", name="Add PicPak 33:9E").click()
-    page.locator("#fw-open").click()
+    page.locator(".fw-choice", has=page.locator("[value=own]")).click()
+    page.locator("#screen-next").click()
     message, go = page.locator("#fw-message"), page.locator("#fw-go")
     low = "Charge this frame first. It has 25% battery and needs at least 40%."
     expect(message).to_have_text(low)
@@ -920,8 +1003,13 @@ def test_install_firmware_over_bluetooth(page, app_url):
     expect(page.locator("#fw-percent")).to_have_text("40%")
     job |= {"state": "done", "percent": 100}
     expect(page.locator("#fw-title")).to_have_text("PicPak 33:9E has new firmware")
+    rows = [
+        {"address": address, "name": "PicPak 33:9E", "kind": "studio", "rssi": -60, "already_added": False}
+    ]
+    page.route("**/api/devices/discovered", lambda route: route.fulfill(json=rows))
     go.click()
-    expect(page.locator("#pick-lead")).to_be_visible()
+    expect(page.locator("#wifi-code")).to_be_visible()
+    expect(page.locator("#flow-step")).to_have_text("Step 3 of 5 · Wi-Fi")
     page.evaluate("async a => (await import('/ui/add-screen.js')).openBluetooth(a)", address)
     page.get_by_role("button", name="Use a USB cable instead").click()
     expect(page.locator("#fw-how-usb")).to_be_visible()

@@ -315,7 +315,7 @@
 
   <dialog id="screen-dialog" class="flow-dialog" aria-labelledby="screen-title">
     <form id="screen-form">
-      <header class="flow-head"><h2 id="screen-title">Add screen</h2><button type="button" class="hbtn close-screen" aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button></header>
+      <header class="flow-head"><div class="grow"><h2 id="screen-title">Add screen</h2><p class="flow-step" id="flow-step" aria-live="polite" hidden></p></div><button type="button" class="hbtn close-screen" aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button></header>
       <div class="flow-body">
         <section data-flow="pick">
           <p class="hint flow-lead" id="pick-lead"></p>
@@ -333,6 +333,22 @@
         <section data-flow="connect" class="flow-progress" hidden>
           <span class="spin big" aria-hidden="true"></span><h3 id="connect-title">Connecting…</h3>
           <p class="hint" id="connect-msg">Reading the frame over Bluetooth. Keep it close to the proxy.</p>
+        </section>
+        <section data-flow="choice" class="flow-setup" hidden>
+          <div class="flow-found" id="choice-found"></div>
+          <fieldset class="fw-choices"><legend>Which firmware should this frame use?</legend>
+            <label class="fw-choice"><input type="radio" name="firmware" value="own"><span class="fw-choice-text">
+              <span class="fw-choice-head"><strong>E-Ink Studio firmware</strong><span class="chip">Experimental</span></span>
+              <span class="fw-choice-plus">New content arrives by itself, over Wi-Fi</span>
+              <span class="fw-choice-plus">Playlists move on by themselves</span>
+              <span class="fw-choice-plus">You choose what the button does</span>
+              <small>Installing takes 10 to 30 minutes. The original firmware and the photos stay on the frame, so you can go back.</small></span></label>
+            <label class="fw-choice"><input type="radio" name="firmware" value="original"><span class="fw-choice-text">
+              <span class="fw-choice-head"><strong>Original firmware</strong></span>
+              <span class="fw-choice-plus">Nothing to install, ready right away</span>
+              <span class="fw-choice-plus">The frame stays as it is</span>
+              <small>For every new image you hold the round button for about 3 seconds and send it from here. Playlists and the button settings do not work.</small></span></label>
+          </fieldset>
         </section>
         <section data-flow="firmware" class="flow-progress flow-firmware" hidden>
           <span class="spin big" id="fw-spin" aria-hidden="true" hidden></span><h3 id="fw-title"></h3>
@@ -364,8 +380,11 @@
           <label class="fld" id="screen-area-field" hidden><span class="lbl">Area</span><select class="in" id="screen-area"><option value="">No area</option></select></label></div>
           <div class="group" id="screen-colors-field"><span class="lbl">Case colour</span><div class="toggles" id="screen-colors"></div><small class="hint" id="screen-colors-hint" hidden>This frame does not say which colour its case is. Choose it here.</small></div>
           <div class="group"><span class="lbl">How it hangs</span><div class="toggles" id="screen-orientation"><label class="tg"><input type="radio" name="orientation" value="landscape" checked>Landscape</label><label class="tg"><input type="radio" name="orientation" value="portrait">Portrait</label></div></div>
-          <div class="flow-firmware" id="setup-firmware" hidden></div>
-          <div class="setup-first"><label class="fld"><span class="lbl">Show first</span><select class="in" id="first-content"></select></label><img id="first-preview" alt="What this screen shows first"></div>
+        </section>
+        <section data-flow="content" class="flow-setup" hidden>
+          <label class="fld"><span class="lbl">Show first</span><select class="in" id="first-content"></select></label>
+          <img id="first-preview" alt="What this screen shows first">
+          <p class="hint" id="content-hint" hidden>Finish sends this to the frame over Bluetooth. Hold its round button for about 3 seconds first, until the light is on.</p>
         </section>
       </div>
       <footer class="flow-foot"><span id="screen-status" class="muted grow" role="status"></span><button class="btn text" type="button" id="screen-back" hidden>Back</button><button class="btn pri" id="screen-next" type="submit" hidden>Finish</button></footer>
