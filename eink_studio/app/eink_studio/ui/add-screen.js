@@ -260,12 +260,14 @@ function firmwarePanel(id) {
 }
 function found(row, id) {
   const extra = [id.device_info?.manufacturer, id.device_info?.hardware && id.device_info.hardware !== id.hw_version ? "hardware " + id.device_info.hardware : ""].filter(Boolean).join(" · ");
+  const colour = HOUSINGS[id.case_color];
   // Name: the area of the proxy that hears the frame best, else PicPak + the unit id from the serial.
-  setup(uniqueName(row.proxy_area_name || id.suggested_name || nextName()), `<strong>${esc(row.name)}</strong><small>${esc(details(id))}</small>${extra ? `<small>${esc(extra)}</small>` : ""}`);
+  setup(uniqueName(row.proxy_area_name || id.suggested_name || nextName()), `<strong>${esc(row.name)}</strong><small>${esc(details(id))}</small>${extra ? `<small>${esc(extra)}</small>` : ""}${colour ? `<small class="found-colour"><i class="case-dot" style="--h:${colour.h}"></i>${esc(colour.name)} case</small>` : ""}`);
   firmwarePanel(id);
   if (row.proxy_area) setArea(row.proxy_area);
-  if (id.case_color && HOUSINGS[id.case_color]) {
-    const input = $(`#screen-colors input[value="${id.case_color}"]`); if (input) input.checked = true;
+  if (colour) {
+    // The frame says it, so there is nothing to choose.
+    $(`#screen-colors input[value="${id.case_color}"]`).checked = true; $("#screen-colors-field").hidden = true;
   } else {
     // Never guess: a wrong colour is easily missed.
     $$("#screen-colors input").forEach(i => { i.checked = false; }); $("#screen-colors-hint").hidden = false;

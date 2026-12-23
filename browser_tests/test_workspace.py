@@ -747,6 +747,7 @@ def test_weather_and_a_frame_that_hides_its_colour(page, app_url):
 
     page.evaluate("async () => (await import('/ui/add-screen.js')).openScreenDialog()")
     page.locator("#nearby-results .fr-add").click()
+    expect(page.locator("#screen-colors-field")).to_be_visible()
     expect(page.locator("#screen-colors-hint")).to_be_visible()
     assert page.locator("#screen-colors input:checked").count() == 0
     page.locator("#screen-next").click()
@@ -827,6 +828,9 @@ def test_a_new_frame_shows_itself(page, app_url):
     page.locator("#page-home .nearby-found").get_by_role("button", name="Add PicPak 33:9E").click()
     expect(page.locator("#screen-name")).to_have_value("PicPak AB12")
     expect(page.locator("#screen-colors input[value=red]")).to_be_checked()
+    # The frame says its colour, so it is shown and not asked.
+    expect(page.locator("#setup-found")).to_contain_text("Red case")
+    expect(page.locator("#screen-colors-field")).to_be_hidden()
     assert len(asked) == 1
     # With new firmware the same frame asks for the next step.
     frame["kind"] = "studio"
