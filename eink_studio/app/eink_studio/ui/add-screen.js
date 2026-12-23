@@ -17,6 +17,11 @@ const details = id => id.kind === "wifi" ? `Wi-Fi firmware ${id.sw_version || ""
   id.battery_percent != null ? id.battery_percent + "% battery" : "",
   serialText(id.device_info?.serial || id.serial),
 ].filter(Boolean).join(" · ");
+// picpak-red-FE:3A: the server makes it, from the colour it knows and the end of the address.
+const names = new Map();
+function learnNames(rows) { for (const row of rows || []) if (row?.address && row.name) names.set(row.address.replace("wifi:", ""), row.name); }
+export const frameName = address => names.get(address) || `picpak-${address.slice(-5)}`;
+function learnColour(row, id) { if (id.suggested_name) { row.name = id.suggested_name; learnNames([row]); } }
 // Read frames one at a time in the background (read-only: device version and Device Information).
 async function readNext(rows) {
   if (reading) return;
@@ -25,7 +30,7 @@ async function readNext(rows) {
   reading = true;
   const promise = api("devices/discovered/" + enc(row.address) + "/identify", { method: "POST" });
   identities.set(row.address, { state: "reading", promise }); drawRows(rows);
-  try { identities.set(row.address, { state: "done", id: await promise }); }
+  try { const id = await promise; identities.set(row.address, { state: "done", id }); learnColour(row, id); }
   catch (error) { identities.set(row.address, { state: "failed", error: error.message }); }
   reading = false;
   if (!$("#screen-dialog").open) return;
@@ -169,6 +174,7 @@ function wifiRow(row) {
   return r;
 }
 function drawRows(all) {
+  learnNames(all);
   lastRows = all;
   const rows = all.filter(row => !installing.has(row.address));
   $("#several-open").hidden = rows.filter(row => !row.already_added).length < 2;
@@ -260,7 +266,7 @@ async function connect(row) {
     // Never open a second Bluetooth connection while the background read of this frame is running.
     const id = await (known?.state === "reading" ? known.promise : api("devices/discovered/" + enc(row.address) + "/identify", { method: "POST" }));
     if (token !== scanGeneration) return;
-    identities.set(row.address, { state: "done", id });
+    identities.set(row.address, { state: "done", id }); learnColour(row, id);
     chosen = { kind: "c6", row }; found(row, id);
   } catch (error) {
     if (token !== scanGeneration) return;
@@ -281,8 +287,7 @@ function found(row, id) {
   const choose = id.kind !== "wifi" && id.hw_version !== "C6-SIM";
   if (choose) { offered = chosen; route = null; $$("input[name=firmware]").forEach(i => { i.checked = false; }); }
   else if (!["own", "wifi"].includes(route)) route = "ready";
-  // Name: the area of the proxy that hears the frame best, else PicPak + the unit id from the serial.
-  setup(uniqueName(row.proxy_area_name || id.suggested_name || nextName()), `<strong>${esc(row.name)}</strong><small>${esc(details(id))}</small>${extra ? `<small>${esc(extra)}</small>` : ""}${colour ? `<small class="found-colour"><i class="case-dot" style="--h:${colour.h}"></i>${esc(colour.name)} case</small>` : ""}`, choose ? "choice" : "setup");
+  setup(uniqueName(id.suggested_name || nextName()), `<strong>${esc(row.name)}</strong><small>${esc(details(id))}</small>${extra ? `<small>${esc(extra)}</small>` : ""}${colour ? `<small class="found-colour"><i class="case-dot" style="--h:${colour.h}"></i>${esc(colour.name)} case</small>` : ""}`, choose ? "choice" : "setup");
   if (row.proxy_area) setArea(row.proxy_area);
   if (colour) {
     // The frame says it, so there is nothing to choose.
@@ -311,7 +316,8 @@ async function watchFirmware() {
   workTimer = setTimeout(watchFirmware, 2000);
 }
 function drawFirmware(status, first = false) {
-  const { address, action } = working, install = action === "install", name = "PicPak " + address.slice(-5);
+  learnNames([status.job, ...status.backups]);
+  const { address, action } = working, install = action === "install", name = frameName(address);
   const job = status.job?.address === address && (status.job.state === "running" || working.started) ? status.job : null;
   if (job) working.started = true;
   if (install && job?.state === "done") { toWifi(address); return; }
@@ -372,7 +378,7 @@ async function watchBluetooth(mine) {
   workTimer = setTimeout(() => watchBluetooth(mine), 2000);
 }
 function drawBluetooth(job) {
-  const name = "PicPak " + working.address.slice(-5), running = bluetoothRunning(job), failed = job?.state === "failed";
+  const name = frameName(working.address), running = bluetoothRunning(job), failed = job?.state === "failed";
   const go = $("#fw-go"), bar = $("#fw-progress"), message = $("#fw-message");
   const battery = batteryOf(working.address), empty = !job && battery !== null && battery < MIN_BATTERY;
   $("#fw-title").textContent = `Install firmware on ${name}`;
@@ -406,7 +412,7 @@ async function startBluetooth() {
    Frames with their original firmware can be ticked to install ours; Home Assistant sends two at a time. */
 let together = false; // adding several, also while one of them is being set up
 let several = null; // {picked, errors, started, rows, jobs, timer}
-export const jobsOf = answer => answer?.jobs || (answer?.job ? [answer.job] : []); // before its restart Home Assistant knows one
+export const jobsOf = answer => { const jobs = answer?.jobs || (answer?.job ? [answer.job] : []); learnNames(jobs); return jobs; }; // before its restart Home Assistant knows one
 export function openSeveral(added = false) {
   together = true; clearWifi();
   several = { added: added === true, picked: new Set(), errors: new Map(), started: new Set(), rows: lastRows, jobs: [], drawn: new Map() };
@@ -419,7 +425,7 @@ async function watchSeveral() {
   clearTimeout(mine.timer);
   const [rows, answer] = await Promise.all([api("devices/discovered").catch(() => null), api("firmware/bluetooth").catch(() => null)]);
   if (several !== mine) return;
-  if (rows) mine.rows = lastRows = rows;
+  if (rows) { mine.rows = lastRows = rows; learnNames(rows); }
   if (answer) { mine.jobs = jobsOf(answer); busyFrames(mine.jobs); }
   if (rows && mine.added && !severalFrames().length) { $("#screen-dialog").close(); return; } // that was the last one
   drawSeveral(); readNext(mine.rows);
@@ -433,7 +439,7 @@ function severalFrames() {
     // A frame with our firmware asks for its code, whatever became of its installation.
     if (!bluetoothRunning(job) && ready) { ready.installed = job.state === "done"; continue; }
     if (job.state === "done" || (job.state === "failed" && !there && !several.started.has(job.address))) continue;
-    frames.set(job.address, { ...frames.get(job.address), address: job.address, name: there?.name || `PicPak ${job.address.slice(-5)}`, job, ready: null });
+    frames.set(job.address, { ...frames.get(job.address), address: job.address, name: there?.name || frameName(job.address), job, ready: null });
   }
   return [...frames.values()].sort((a, b) => a.address.localeCompare(b.address)).map(frame => {
     const known = identities.get(frame.address), battery = batteryOf(frame.address), { job } = frame;
@@ -497,7 +503,7 @@ async function startSeveral() {
 async function toWifi(address) {
   offered = null; // the firmware is chosen now
   show("connect"); $(".flow-progress .spin").hidden = false;
-  $("#connect-title").textContent = `PicPak ${address.slice(-5)} has new firmware`;
+  $("#connect-title").textContent = `${frameName(address)} has new firmware`;
   $("#connect-msg").textContent = "It is starting. When it is ready it shows a six-digit code.";
   const token = scanGeneration;
   for (let left = 20; left; left--) {
@@ -531,7 +537,7 @@ async function findUnfinished(jump) {
   if (status.job?.state === "running") { openFirmware(status.job.address, status.job.action); return; }
   box.append(...status.backups.filter(b => b.unfinished).map(b => {
     const r = document.createElement("div"); r.className = "flow-row";
-    r.innerHTML = `<span class="fr-ic"><svg class="i"><use href="#i-show"/></svg></span><div class="fr-text"><strong>PicPak ${esc(b.address.slice(-5))}</strong><small>Its firmware is not complete yet. Connect it by USB.</small></div><button type="button" class="btn tint fr-add">Continue</button>`;
+    r.innerHTML = `<span class="fr-ic"><svg class="i"><use href="#i-show"/></svg></span><div class="fr-text"><strong>${esc(b.name || frameName(b.address))}</strong><small>Its firmware is not complete yet. Connect it by USB.</small></div><button type="button" class="btn tint fr-add">Continue</button>`;
     r.querySelector("button").onclick = () => openFirmware(b.address, "install"); return r;
   }));
 }
@@ -577,7 +583,11 @@ function updateFirstPreview() {
   preview.style.borderColor = panelById(chosen?.panel).case_colours ? (HOUSINGS[$("#screen-colors input:checked")?.value]?.h || "") : HOUSINGS.black.h;
 }
 $("#first-content").onchange = updateFirstPreview;
-$("#screen-colors").addEventListener("change", () => { $("#screen-colors-hint").hidden = true; updateFirstPreview(); });
+$("#screen-colors").addEventListener("change", () => {
+  // The name it starts with says the colour, unless you typed another.
+  const name = $("#screen-name"), colour = $("#screen-colors input:checked")?.value;
+  if (colour) name.value = name.value.replace(/^picpak-(?:(?:black|white|blue|red)-)?(?=[0-9A-F]{2}:[0-9A-F]{2}$)/, `picpak-${colour}-`);
+  $("#screen-colors-hint").hidden = true; updateFirstPreview(); });
 $("#screen-orientation").addEventListener("change", updateFirstPreview);
 $("#screen-back").onclick = back;
 $("#several-open").onclick = () => openSeveral();
@@ -595,6 +605,7 @@ function openScreenDialog(row = null) {
   Object.entries(HOUSINGS).forEach(([id, hs], i) => { const l = document.createElement("label"); l.className = "tg"; l.style.setProperty("--h", hs.h); l.innerHTML = `<input type="radio" name="case" value="${id}"${i === 0 ? " checked" : ""}><i></i>${hs.name}`; box.append(l); });
   pick(); $("#screen-dialog").showModal();
   if (!row) return;
+  learnNames([row]);
   if (row.several) openSeveral();
   else if (row.job) openBluetooth(row.address, row.job);
   else start(row);

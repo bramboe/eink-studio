@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException
 
 from eink_studio import ha_client, wifi_frames
 from eink_studio.config import Settings
+from eink_studio.devices import frame_name
 from eink_studio.flasher import APP, Flasher, FlashError, bundled_firmware
 from eink_studio.render import render_flat
 from eink_studio.render.installing import installing_image
@@ -17,7 +18,11 @@ def build_router(settings: Settings, flasher: Flasher | None = None):
 
     @router.get("/api/firmware")
     def firmware_status() -> dict:
-        return flasher.status()
+        status = flasher.status()
+        return {**status, "backups": [named(b) for b in status["backups"]], "job": named(status["job"])}
+
+    def named(row: dict | None) -> dict | None:
+        return {**row, "name": frame_name(settings, row["address"])} if row else row
 
     async def ask_home_assistant(call) -> dict:
         try:
@@ -30,7 +35,9 @@ def build_router(settings: Settings, flasher: Flasher | None = None):
             raise HTTPException(502, "Home Assistant gave no answer")
         if answer.get("error"):
             raise HTTPException(409, answer["error"])
-        return answer
+        if "jobs" in answer:
+            answer = {**answer, "jobs": [named(job) for job in answer["jobs"]]}
+        return {**answer, "job": named(answer.get("job"))}
 
     @router.get("/api/firmware/bluetooth")
     async def bluetooth_status() -> dict:

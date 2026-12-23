@@ -92,10 +92,31 @@ def colour_from_serial(serial: str | None) -> str | None:
     return None
 
 
-def name_from_serial(serial: str | None) -> str | None:
-    """PicPak + the unit id, for a stock serial; None for anything else."""
-    value = (serial or "").strip().upper()
-    return f"PicPak {value[2:6]}" if colour_from_serial(value) else None
+_COLOUR_FILE = "frame-colours.json"
+
+
+def remember_colour(settings: Settings, address: str, colour: str | None) -> None:
+    """Which colour the case of this frame has. Kept after it is removed: the case stays as it is."""
+    if colour in _SERIAL_COLOURS.values() and frame_colour(settings, address) != colour:
+        _save_colour(settings, address, colour)
+
+
+@transaction(_COLOUR_FILE)
+def _save_colour(settings: Settings, address: str, colour: str) -> None:
+    path = settings.data_dir / _COLOUR_FILE
+    _write(path, {**_read(path, {}), address.upper(): colour})
+
+
+def frame_colour(settings: Settings, address: str) -> str | None:
+    return _read(settings.data_dir / _COLOUR_FILE, {}).get(address.upper())
+
+
+def frame_name(settings: Settings, address: str) -> str:
+    """What a frame is called until it gets a name: picpak-red-FE:3A, or picpak-FE:3A without a known colour.
+
+    The router shows the same name, as picpak-red-fe3a: a colon is not allowed there (frame_name.c)."""
+    colour = frame_colour(settings, address)
+    return "-".join(part for part in ("picpak", colour, address.upper()[-5:]) if part)
 
 
 def frame_slot(settings: Settings, address: str) -> int | None:

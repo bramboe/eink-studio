@@ -212,7 +212,7 @@ class ApiTests(unittest.TestCase):
             chip.lost = True
             app = FastAPI()
             work = Flasher(Path(temp), run=chip, ports=chip.ports, pause=0)
-            app.include_router(firmware.build_router(None, work))
+            app.include_router(firmware.build_router(SimpleNamespace(data_dir=work.root), work))
             client = TestClient(app)
             self.assertEqual(client.get("/api/firmware").json()["connected"], [])
             self.assertEqual(client.post(f"/api/firmware/{BLUETOOTH}/install").status_code, 409)
@@ -262,7 +262,7 @@ class OverBluetooth(unittest.TestCase):
         job = {"address": BLUETOOTH, "state": "connecting", "percent": 0, "message": None}
         with patch.object(firmware.ha_client, "_ha_api_post", AsyncMock(return_value={"job": job})) as post:
             answer = self.client().post(f"/api/firmware/{BLUETOOTH}/bluetooth")
-        self.assertEqual((answer.status_code, answer.json()), (202, {"job": job}))
+        self.assertEqual((answer.status_code, answer.json()), (202, {"job": {**job, "name": "picpak-33:9E"}}))
         endpoint, payload = post.call_args.args[1:]
         self.assertEqual((endpoint, payload["address"]), ("eink_studio/frame_install", BLUETOOTH))
         image = base64.b64decode(payload["image"])

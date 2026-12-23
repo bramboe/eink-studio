@@ -575,10 +575,14 @@ class AddingAndSending(unittest.TestCase):
         return next(d for d in self.client.get("/api/devices").json() if d["id"] == device_id)
 
     def test_add_reads_once_then_send_uses_and_remembers_our_slot(self):
+        names = lambda: [r["name"] for r in self.client.get("/api/devices/discovered").json()]  # noqa: E731
+        self.assertEqual(names(), ["picpak-33:9E"])
         found = self.client.post(f"/api/devices/discovered/{_ADDRESS}/identify").json()
-        self.assertEqual((found["case_color"], found["suggested_name"]), ("white", "PicPak AB12"))
+        self.assertEqual(names(), ["picpak-white-33:9E"])  # the colour is remembered
+        self.assertEqual((found["case_color"], found["suggested_name"]), ("white", "picpak-white-33:9E"))
         device_id = self._add()
         self.assertEqual(len(self.calls), 1)  # the dialog's read is reused
+        self.assertEqual(names(), ["picpak-white-33:9E"])  # not the default colour of a screen
         device = self._device(device_id)
         self.assertEqual((device["firmware"]["mode"], device["battery_percent"]), ("stock", 82))
         self.assertTrue(device["needs_send"])
