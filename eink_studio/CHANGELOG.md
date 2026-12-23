@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.1.39
+
+### Added
+- Weather: the next three hours, the day or the week, from a weather service in Home Assistant.
+- Combination: two items from your library on one screen, side by side or above each other. It changes along when one of its items changes.
+- Install E-Ink Studio firmware on a PicPak from the app (experimental). Connect the frame by USB to the computer that runs the app, usually your Home Assistant box, and choose "Install firmware" in Add screen. The app first makes a full backup and checks it with the frame.
+- "Put the original firmware back" on the page of such a frame, from that backup.
+
+### Changed
+- The case colour is also recognised for serial numbers that start with D6. When a frame does not say its colour, the app asks for it instead of choosing one.
+- The app now has access to serial devices, for the firmware installation. It only opens the USB port of the frame you chose.
+
+### Fixed
+- Long item names made the list in a playlist too wide, and on a phone the Save button fell partly off the screen.
+
+### Good to know
+- Installing and putting back firmware has been tested with a simulated frame only, not on a real one yet.
+- A frame that already has E-Ink Studio firmware cannot be updated from the app yet.
+
 ## 0.1.38
 
 - Port 8766, where frames on Wi-Fi call in, now runs in a process of its own without rights: no files, no Home Assistant token and no way to connect to anything else. If it cannot be shielded, the port stays closed.
