@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.44
+
+### Added
+- Two or more new frames are now one message on Home and Screens, with *Start adding*. It opens an overview of all of them and what each still needs: firmware, its code and Wi-Fi, or only a name. After each frame you return to the overview, and the last one closes it.
+- Add screen has the same overview under *Add several at once*.
+
+### Good to know
+- Did you not restart Home Assistant after 0.1.43? Do that once now. Until then only one frame can be installed at a time.
+- Firmware stays optional: choose *Add* for a frame to keep its original firmware.
+- Adding several frames has not been tried with real frames yet.
+
 ## 0.1.43
 
 ### Added
