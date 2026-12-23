@@ -34,3 +34,10 @@ jobs:
           path: test-results/
       - name: Build standalone app image
         run: docker build -t eink-studio:ci eink_studio
+      - name: Build the Home Assistant app image
+        run: docker build -t eink-studio:ha --build-arg BUILD_FROM="$(sed -n 's/^  amd64: *//p' eink_studio/build.yaml)" eink_studio
+      - name: Try to break out of the frame port
+        run: |
+          for image in ci ha; do
+            bash eink_studio/tests/try_frame_port.sh eink-studio:$image
+          done
