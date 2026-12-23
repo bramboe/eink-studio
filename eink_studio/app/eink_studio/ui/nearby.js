@@ -27,13 +27,24 @@ function rowFor(row, rows) {
   if (skip) skip.onclick = () => { later(key(row)); draw(rows.filter(x => x !== row)); };
   return r;
 }
+// Two or more new frames are one message, with one button that goes through all of them.
+function togetherRow(fresh, rows) {
+  const r = document.createElement("div"), what = fresh.every(row => row.name.startsWith("PicPak")) ? "PicPaks" : "frames";
+  r.className = "flow-row together";
+  r.innerHTML = `<span class="fr-ic"><svg class="i"><use href="#i-show"/></svg></span><div class="fr-text"><strong>${fresh.length} ${what} found</strong><small>${esc(fresh.map(row => row.name.replace(/^PicPak /, "")).join(" · "))}</small></div>
+    <div class="together-go"><button type="button" class="btn text" aria-label="Not now, ${fresh.length} ${what}">Not now</button><button type="button" class="btn pri fr-add">Start adding</button></div>`;
+  r.querySelector(".fr-add").onclick = () => openScreenDialog({ several: true });
+  r.querySelector(".text").onclick = () => { fresh.forEach(row => later(key(row))); draw(rows.filter(x => x.job)); };
+  return r;
+}
 function draw(rows) {
-  const now = JSON.stringify(rows.map(row => [row.address, row.name, ...about(row)]));
+  const fresh = rows.filter(row => !row.job), together = fresh.length > 1;
+  const now = JSON.stringify(rows.map(row => together && !row.job ? row.name : [row.address, row.name, ...about(row)]));
   if (now === drawn) return; // keeps the focus on a button
   drawn = now;
   for (const box of $$(".nearby-found")) {
     box.hidden = !rows.length;
-    box.replaceChildren(...rows.map(row => rowFor(row, rows)));
+    box.replaceChildren(...rows.filter(row => row.job || !together).map(row => rowFor(row, rows)), ...(together ? [togetherRow(fresh, rows)] : []));
   }
 }
 async function look() {

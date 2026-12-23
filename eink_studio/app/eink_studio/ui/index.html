@@ -323,7 +323,7 @@
             <div class="flow-group-head"><span>Discovered</span><span class="searching" id="nearby-searching"><span class="spin" aria-hidden="true"></span>Searching…</span></div>
             <div id="fw-unfinished" class="flow-list"></div>
             <div id="nearby-results" class="flow-list" aria-live="polite"></div>
-            <button type="button" class="btn text" id="several-open" hidden>Install firmware on several frames</button>
+            <button type="button" class="btn text" id="several-open" hidden>Add several at once</button>
           </div>
           <div class="flow-group">
             <div class="flow-group-head"><span>Without a frame</span></div>
@@ -363,10 +363,11 @@
           <button type="button" class="btn text" id="fw-usb" hidden>Use a USB cable instead</button>
         </section>
         <section data-flow="several" class="flow-setup" hidden>
-          <div><h3 class="several-title">Install E-Ink Studio firmware</h3>
-          <p class="hint">Hold the round button of each frame for about 3 seconds until the light is on, and keep them near a Bluetooth proxy. Then choose the frames. The original firmware and the photos stay on them.</p></div>
+          <div><h3 class="several-title">Add your frames</h3>
+          <p class="hint">Tick frames to install E-Ink Studio firmware on them: new content then arrives by itself, over Wi-Fi. The original firmware and the photos stay on them, so you can go back. Without it, choose Add.</p></div>
           <div id="several-list" class="flow-list" role="group" aria-label="Frames" hidden></div>
           <p class="flow-empty" id="several-empty">Looking for frames…</p>
+          <p class="hint">Is one missing? Hold its round button for about 3 seconds until the light is on, near a Bluetooth proxy.</p>
           <p class="hint" id="several-keep" hidden>Two frames are installed at the same time, the others follow. Each takes 10 to 30 minutes or longer. You can close this window; the work goes on.</p>
         </section>
         <section data-flow="wifi" class="flow-setup" hidden>
