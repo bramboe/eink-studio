@@ -342,9 +342,7 @@ def choose_slot(used: set[int], own: int | None) -> int:
 
 
 def stock_chunk(mtu: int) -> int:
-    """Image bytes per write: like the vendor app where the connection allows, else the minimum."""
-    if mtu >= CHUNK + 12:
-        return CHUNK
+    """Image bytes per write: the fewest that fit the u8 packet index, as picpak-ble sends them."""
     smallest = -(-FRAME_BYTES // 255)
     if mtu >= smallest + 12:
         return smallest

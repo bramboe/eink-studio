@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.36
+
+### Fixed
+- Sending an image to a real PicPak stopped halfway: the app took any message from the frame for a refusal. It now only stops when the frame really answers the upload.
+
+### Changed
+- Images go out in smaller packets, the size known to work with real frames. Sending can take longer.
+- When sending fails, the message says at which step, and the log holds the details.
+
 ## 0.1.35
 
 ### Added
