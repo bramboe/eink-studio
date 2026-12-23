@@ -37,8 +37,12 @@ def check_frame(identity: dict) -> None:
     if not identity["sw_version"].lstrip("vV").startswith("1.1."):
         raise FrameError(f"This is not known to work with firmware {identity['sw_version'] or '(unknown)'}.")
     battery = identity["battery_percent"]
-    if battery is None or battery < MIN_BATTERY:
-        raise FrameError(f"Charge the frame first: it needs at least {MIN_BATTERY}% battery.")
+    if battery is None:
+        raise FrameError(f"The frame did not say how full its battery is. It needs at least {MIN_BATTERY}%.")
+    if battery < MIN_BATTERY:
+        raise FrameError(
+            f"Charge the frame first. It has {battery}% battery and needs at least {MIN_BATTERY}%."
+        )
 
 
 async def _answer(session: _Session, index: int, timeout: float) -> None:

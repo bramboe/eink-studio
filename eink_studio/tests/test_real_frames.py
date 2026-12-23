@@ -354,7 +354,7 @@ class InstallingOverBluetooth(unittest.TestCase):
 
     def test_nothing_is_sent_to_a_frame_that_should_not_have_it(self):
         for frame, reason in (
-            (InstallFrame(battery=39), "Charge the frame"),
+            (InstallFrame(battery=39), "It has 39% battery and needs at least 40%"),
             (InstallFrame(version="2.0.0"), "not known to work"),
             (InstallFrame(mtu=23), "too narrow"),
         ):

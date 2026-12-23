@@ -188,7 +188,7 @@ function drawRows(rows) {
     if (openIdentify === row.address) identifyRow(r, row, rows.indexOf(row) + 1, true);
   }
 }
-const signal = rssi => rssi >= -60 ? "Excellent signal" : rssi >= -70 ? "Good signal" : rssi >= -80 ? "Fair signal" : "Weak signal";
+export const signal = rssi => rssi >= -60 ? "Excellent signal" : rssi >= -70 ? "Good signal" : rssi >= -80 ? "Fair signal" : "Weak signal";
 function stopScan() { scanGeneration++; clearTimeout(scanTimer); }
 function show(step) {
   $$("[data-flow]").forEach(s => { s.hidden = s.dataset.flow !== step; });
@@ -323,7 +323,12 @@ async function startFirmware() {
 }
 /* Firmware over Bluetooth: Home Assistant sends it, next to the original program on the frame. */
 const BLE_STATES = { connecting: "Connecting to the frame…", preparing: "Showing on the frame that it is being installed…", sending: "Sending the firmware…", checking: "The frame is checking the firmware…", starting: "The frame is starting. Its screen flashes for a while…" };
-const bluetoothRunning = job => !!job && job.state in BLE_STATES;
+const MIN_BATTERY = 40; // the integration checks this again, on the frame itself (stock_install.py)
+const batteryOf = address => identities.get(address)?.id?.battery_percent ?? null;
+const batteryText = percent => percent === null ? `The frame needs at least ${MIN_BATTERY}% battery.`
+  : percent < MIN_BATTERY ? `Charge this frame first. It has ${percent}% battery and needs at least ${MIN_BATTERY}%.`
+  : `Battery ${percent}%, enough to install.`;
+export const bluetoothRunning = job => !!job && job.state in BLE_STATES;
 export function openBluetooth(address, job = null) {
   const mine = working = { address, action: "bluetooth", started: !!job }; chosen = null;
   $("#fw-how-usb").hidden = true; $("#fw-how-ble").hidden = false;
@@ -346,15 +351,25 @@ async function watchBluetooth(mine) {
 function drawBluetooth(job) {
   const name = "PicPak " + working.address.slice(-5), running = bluetoothRunning(job), done = job?.state === "done", failed = job?.state === "failed";
   const go = $("#fw-go"), bar = $("#fw-progress"), message = $("#fw-message");
+  const battery = batteryOf(working.address), empty = !job && battery !== null && battery < MIN_BATTERY;
   $("#fw-title").textContent = done ? `${name} has new firmware` : `Install firmware on ${name}`;
   $("#fw-about").hidden = running || done; $("#fw-spin").hidden = $("#fw-keep").hidden = !running;
   bar.hidden = job?.state !== "sending"; bar.value = job?.percent || 0; bar.setAttribute("aria-label", "Sending the firmware");
   $("#fw-percent").textContent = bar.hidden ? "" : job.percent + "%";
-  const text = running ? BLE_STATES[job.state] : done ? "It now shows a six-digit code. Continue to connect it to your Wi-Fi." : failed ? job.message : "";
+  const text = running ? BLE_STATES[job.state] : done ? "It now shows a six-digit code. Continue to connect it to your Wi-Fi." : failed ? job.message : batteryText(battery);
   if (message.textContent !== text) message.textContent = text;
   $("#screen-back").hidden = running; $("#fw-usb").hidden = running || done;
-  go.hidden = running; go.disabled = false; go.textContent = done ? "Continue" : failed ? "Try again" : "Install over Bluetooth";
-  go.onclick = done ? pick : startBluetooth;
+  go.hidden = running; go.disabled = false; go.textContent = done ? "Continue" : failed ? "Try again" : empty ? "Check battery again" : "Install over Bluetooth";
+  go.onclick = done ? pick : empty ? checkBattery : startBluetooth;
+}
+async function checkBattery() {
+  const mine = working, go = $("#fw-go"), message = $("#fw-message");
+  go.disabled = true; message.textContent = "Reading the battery…";
+  try {
+    const id = await api("devices/discovered/" + enc(mine.address) + "/identify", { method: "POST" });
+    if (working !== mine) return;
+    identities.set(mine.address, { state: "done", id }); drawBluetooth(null);
+  } catch (error) { if (working === mine) { message.textContent = error.message; go.disabled = false; } }
 }
 async function startBluetooth() {
   const mine = working; $("#fw-go").disabled = true;
@@ -426,13 +441,19 @@ $("#add-simulated-large").onclick = () => { chosen = { kind: "simulator", panel:
 $("#screen-dialog").addEventListener("close", () => { stopScan(); clearWifi(); stopFirmware(); });
 $("#wifi-ssid").onchange = networkChanged;
 $("#wifi-reveal").onchange = e => { $("#wifi-password").type = e.target.checked ? "text" : "password"; };
-function openScreenDialog() {
+/* With a row from the list of frames nearby it starts with that frame; Back leads to the whole list. */
+function openScreenDialog(row = null) {
   identities = new Map(); lastRows = []; openIdentify = null;
   const choices = contentChoices(), examples = state.playlists.find(p => p.name === "Examples");
   $("#first-content").innerHTML = options(choices, examples ? "playlist:" + examples.id : choices[0][0]);
   const box = $("#screen-colors"); box.replaceChildren();
   Object.entries(HOUSINGS).forEach(([id, hs], i) => { const l = document.createElement("label"); l.className = "tg"; l.style.setProperty("--h", hs.h); l.innerHTML = `<input type="radio" name="case" value="${id}"${i === 0 ? " checked" : ""}><i></i>${hs.name}`; box.append(l); });
   pick(); $("#screen-dialog").showModal();
+  if (!row) return;
+  if (row.job) openBluetooth(row.address, row.job);
+  else if (row.kind === "studio") askCode(row);
+  else if (row.kind === "wifi") { chosen = { kind: "wifi", row }; found(row, row.identity); }
+  else connect(row);
 }
 function openRestore(device) { openScreenDialog(); openFirmware(device.wifi.mac, "restore"); }
 $$(".close-screen").forEach(el => el.addEventListener("click", () => $("#screen-dialog").close()));

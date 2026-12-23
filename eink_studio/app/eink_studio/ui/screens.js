@@ -105,7 +105,7 @@ function renderScreens() {
     };
     wrap.append(el); list.append(wrap);
   });
-  const add = document.createElement("button"); add.type = "button"; add.className = "add-screen"; add.innerHTML = icon("plus") + "Add screen"; add.title = "Add a PicPak or a simulated screen"; add.onclick = openScreenDialog; list.append(add);
+  const add = document.createElement("button"); add.type = "button"; add.className = "add-screen"; add.innerHTML = icon("plus") + "Add screen"; add.title = "Add a PicPak or a simulated screen"; add.onclick = () => openScreenDialog(); list.append(add);
   $("#dev-count").textContent = String(state.devices.length);
   if (isRow()) list.scrollLeft = keep; else list.scrollTop = keep;
 }

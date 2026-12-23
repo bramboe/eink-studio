@@ -80,8 +80,8 @@ function renderMiniScreens() {
 /* "Later" hides a row for a day, remembered in this browser. */
 const LATER = "eink-studio-later";
 const laterMap = () => { try { return JSON.parse(localStorage.getItem(LATER) || "{}"); } catch (_) { return {}; } };
-const isLater = key => (laterMap()[key] || 0) > Date.now();
-function later(key) { const m = laterMap(); m[key] = Date.now() + 864e5; try { localStorage.setItem(LATER, JSON.stringify(m)); } catch (_) { /* private mode */ } }
+export const isLater = key => (laterMap()[key] || 0) > Date.now();
+export function later(key) { const m = laterMap(); m[key] = Date.now() + 864e5; try { localStorage.setItem(LATER, JSON.stringify(m)); } catch (_) { /* private mode */ } }
 /* Battery cost model shared with Screen settings: a fixed daily cost plus a cost per check-in. */
 const checkinCost = (m, connection) => 20 + (1440 / m) * (connection === "ble" ? 1 : 2.5);
 const putJson = (path, body) => api(path, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });

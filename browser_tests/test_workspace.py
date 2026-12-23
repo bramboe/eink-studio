@@ -632,7 +632,7 @@ def test_a_frame_gets_its_wifi_from_add_screen(page, app_url):
     page.route("**/api/devices/discovered/*/wifi", answer)
     page.goto(app_url)
     page.locator(".mini-add").first.click()
-    page.get_by_role("button", name="Set up PicPak 33:9E").click()
+    page.locator("#screen-dialog").get_by_role("button", name="Set up PicPak 33:9E").click()
     code, status, go = (
         page.locator("#wifi-code"),
         page.locator("#screen-status"),
@@ -798,6 +798,94 @@ def test_install_firmware_over_usb(page, app_url):
     assert not errors, errors
 
 
+def test_a_new_frame_shows_itself(page, app_url):
+    """Home and Screens name a frame nearby; its button goes straight to the next step for that frame."""
+    errors, asked = [], []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.set_viewport_size({"width": 375, "height": 812})
+    address = "02:00:00:00:33:9E"
+    frame = {"address": address, "name": "PicPak 33:9E", "kind": "frame", "rssi": -67, "already_added": False}
+    rows = [frame, {**frame, "address": "02:00:00:00:00:01", "name": "Old one", "already_added": True}]
+    identity = {"kind": "frame", "hw_version": "v0.0.1", "sw_version": "1.1.26", "serial": "D6AB12R"}
+    identity |= {"case_color": "red", "suggested_name": "PicPak AB12", "device_info": {}}
+    page.route("**/api/devices/discovered", lambda route: route.fulfill(json=rows))
+
+    def identify(route):
+        asked.append(route.request.url)
+        route.fulfill(json=identity)
+
+    page.route("**/api/devices/discovered/*/identify", identify)
+    page.goto(app_url)
+    found = page.locator("#page-dash .nearby-found")
+    expect(found).to_contain_text("PicPak 33:9E")
+    expect(found).to_contain_text("Found nearby · Good signal")
+    expect(found).not_to_contain_text("Old one")
+    assert not asked  # only looking does not connect to the frame
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+    page.locator(".tabbar [data-page=home]").click()
+    page.locator("#page-home .nearby-found").get_by_role("button", name="Add PicPak 33:9E").click()
+    expect(page.locator("#screen-name")).to_have_value("PicPak AB12")
+    expect(page.locator("#screen-colors input[value=red]")).to_be_checked()
+    assert len(asked) == 1
+    # With new firmware the same frame asks for the next step.
+    frame["kind"] = "studio"
+    page.locator("#screen-dialog .close-screen").first.click()
+    page.locator("#page-home .nearby-found").get_by_role("button", name="Set up PicPak 33:9E").click()
+    expect(page.locator("#wifi-code")).to_be_visible()
+    page.locator("#screen-dialog .close-screen").first.click()
+    page.locator("#page-home .nearby-found").get_by_role("button", name="Not now").click()
+    expect(page.locator("#page-home .nearby-found")).to_be_hidden()
+    page.reload()
+    expect(page.locator("#screen-list .device").first).to_be_visible()
+    page.wait_for_timeout(500)
+    expect(page.locator("#page-home .nearby-found")).to_be_hidden()
+    # The ordinary button still opens the whole list.
+    page.locator("#screen-list .add-screen").click()
+    expect(page.locator("#pick-lead")).to_be_visible()
+    assert not errors, errors
+
+
+def test_a_frame_with_a_low_battery_is_charged_first(page, app_url):
+    """The window says so before anything starts, and checks again after charging."""
+    errors, installs = [], []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    address = "02:00:00:00:33:9E"
+    frame = {"address": address, "name": "PicPak 33:9E", "kind": "frame", "rssi": -67, "already_added": False}
+    identity = {"kind": "frame", "hw_version": "v0.0.1", "sw_version": "1.1.26", "battery_percent": 25}
+    identity |= {"case_color": "red", "suggested_name": "PicPak AB12", "device_info": {}}
+    out_of_reach = []
+    page.route("**/api/devices/discovered", lambda route: route.fulfill(json=[frame]))
+
+    def identify(route):
+        if out_of_reach:
+            route.fulfill(status=502, json={"detail": out_of_reach.pop()})
+        else:
+            route.fulfill(json=identity)
+
+    page.route("**/api/devices/discovered/*/identify", identify)
+    page.route("**/api/firmware/02*/bluetooth", lambda route: installs.append(route.request.url))
+    page.goto(app_url)
+    page.locator("#page-dash .nearby-found").get_by_role("button", name="Add PicPak 33:9E").click()
+    page.locator("#fw-open").click()
+    message, go = page.locator("#fw-message"), page.locator("#fw-go")
+    low = "Charge this frame first. It has 25% battery and needs at least 40%."
+    expect(message).to_have_text(low)
+    expect(go).to_have_text("Check battery again")
+    expect(page.locator("#fw-usb")).to_be_visible()
+    out_of_reach.append("The frame is not in reach.")
+    go.click()
+    expect(message).to_have_text("The frame is not in reach.")
+    go.click()
+    expect(message).to_have_text(low)
+    identity["battery_percent"] = 40
+    go.click()
+    expect(message).to_have_text("Battery 40%, enough to install.")
+    expect(go).to_have_text("Install over Bluetooth")
+    assert not installs
+    assert not errors, errors
+
+
 def test_install_firmware_over_bluetooth(page, app_url):
     """The steps on screen, with Home Assistant's answers faked."""
     errors = []
@@ -817,6 +905,7 @@ def test_install_firmware_over_bluetooth(page, app_url):
     go = page.locator("#fw-go")
     expect(page.locator("#fw-how-ble")).to_be_visible()
     expect(page.locator("#fw-how-usb")).to_be_hidden()
+    expect(page.locator("#fw-message")).to_have_text("The frame needs at least 40% battery.")
     go.click()
     expect(page.locator("#fw-message")).to_have_text("The frame is not in reach.")
     expect(go).to_have_text("Try again")
