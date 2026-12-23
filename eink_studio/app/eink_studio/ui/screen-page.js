@@ -170,7 +170,7 @@ function overview(d, body) {
   row("Model", modelOf(d)); row("Panel", `${panel.size} · ${panel.colour_label}`); row("Resolution", isPortrait(d) ? `${panel.height} × ${panel.width} · portrait` : `${panel.width} × ${panel.height}`);
   if (panel.case_colours) row("Case", hs.name);
   row("Connection", connectionOf(d));
-  row("Firmware", isWifi(d) ? "Tesserae client " + (d.firmware.version || "") : d.firmware?.version || (d.ble_address ? "" : "Simulator"));
+  row("Firmware", isWifi(d) ? "Wi-Fi firmware " + (d.firmware.version || "") : d.firmware?.version || (d.ble_address ? "" : "Simulator"));
   row("Battery", d.battery_percent != null ? d.battery_percent + "%" + (d.charging ? " · charging" : "") : "Not reported");
   if (d.rssi != null) row("Signal", (d.rssi >= -60 ? "Excellent" : d.rssi >= -70 ? "Good" : d.rssi >= -80 ? "Fair" : "Weak") + ` · ${d.rssi} dBm`);
   row("Area", d.area_id || "No area");

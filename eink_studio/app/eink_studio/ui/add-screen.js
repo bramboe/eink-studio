@@ -11,7 +11,7 @@ let chosen = null, scanGeneration = 0, scanTimer;
 let identities = new Map(), reading = false;
 // A serial of only zeros is a placeholder (the C6 test board sends SN000000000000): leave it out.
 const serialText = sn => !sn || /^(SN)?0+$/i.test(sn.trim()) ? "" : /^SN/i.test(sn) ? sn : "SN " + sn;
-const details = id => id.kind === "wifi" ? `Tesserae client ${id.sw_version || ""} · on Wi-Fi` : [
+const details = id => id.kind === "wifi" ? `Wi-Fi firmware ${id.sw_version || ""}` : [
   id.device_info?.model || (id.kind === "frame" ? id.hw_version && "hardware " + id.hw_version : id.hw_version),
   id.device_info?.firmware || id.sw_version ? "firmware " + (id.device_info?.firmware || id.sw_version) : "",
   id.battery_percent != null ? id.battery_percent + "% battery" : "",
@@ -56,8 +56,8 @@ function identifyRow(r, row, number, reopen = false) {
     } catch (error) { identifyBusy = null; if (box.isConnected) { msg.textContent = error.message; go.disabled = false; } }
   };
 }
-// A frame with the Tesserae client firmware calls in by itself, once it knows where this app is.
-const wifiHelp = `<p class="flow-empty">Frame with the Tesserae client firmware? In its setup, choose Local REST and enter this server: <b>http://${esc(location.hostname)}:8766</b>, or the local address of this computer if you opened the app another way. Leave the pairing code empty.</p>`;
+// A frame with Wi-Fi firmware calls in by itself, once it knows where this app is.
+const wifiHelp = `<p class="flow-empty">Frame with Wi-Fi firmware? In its setup, choose Local REST and enter this server: <b>http://${esc(location.hostname)}:8766</b>, or the local address of this computer if you opened the app another way. Leave the pairing code empty.</p>`;
 function wifiRow(row) {
   const r = document.createElement("div"); r.className = "flow-row";
   r.innerHTML = `<span class="fr-ic"><svg class="i"><use href="#i-show"/></svg></span><div class="fr-text"><strong>${esc(row.name)}</strong><small>${esc(details(row.identity))}${row.already_added ? " · asks to connect again" : ""}</small></div>
@@ -151,7 +151,7 @@ function firmwarePanel(id) {
   const box = $("#setup-firmware"), sw = id.device_info?.firmware || id.sw_version || "";
   box.hidden = false;
   if (id.kind === "wifi") {
-    box.innerHTML = `<strong>Tesserae client ${esc(sw)}</strong><small>This frame fetches its images over Wi-Fi by itself, so playlists and its button work without you. After Finish it connects within a minute or so.</small>`;
+    box.innerHTML = `<strong>Wi-Fi firmware ${esc(sw)}</strong><small>This frame fetches its images over Wi-Fi by itself, so playlists and its button work without you. After Finish it connects within a minute or so.</small>`;
     return;
   }
   if (id.hw_version === "C6-SIM") {

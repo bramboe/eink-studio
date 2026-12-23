@@ -1,6 +1,6 @@
 """PicPaks that fetch their own images over Wi-Fi.
 
-They run the Tesserae client firmware (github.com/varanu5/picpak-tesserae-client) in its Local REST mode.
+They run firmware by varanu5 in its Local REST mode; docs/Decisions.md, item 15, has the details.
 A frame announces itself, waits until it is added in the app, and then gets a key of its own. The app keeps
 only a hash of that key. Keys live in their own file, so they never travel along with the screen list.
 """
@@ -17,7 +17,7 @@ from datetime import datetime, timedelta, timezone
 from .config import Settings
 from .storage import _read_json as _read, transaction, write_json as _write
 
-MODE = "tesserae"
+MODE = "wifi"
 KIND = "picpak_client"
 SEEN_FOR = 1800  # a frame that has not called for this long is no longer "nearby"
 MAX_SEEN = 20

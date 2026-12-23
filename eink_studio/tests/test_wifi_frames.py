@@ -25,7 +25,7 @@ MAC = "02:00:00:00:33:9E"
 
 
 class Frame:
-    """Behaves like varanu5/picpak-tesserae-client 0.9.17 in Local REST mode."""
+    """Behaves like the PicPak firmware 0.9.17 by varanu5 in Local REST mode."""
 
     def __init__(self, http, mac=MAC):
         self.http, self.mac = http, mac
@@ -58,7 +58,7 @@ class Frame:
         return True
 
     def auth(self):
-        return {"Authorization": "Bearer " + self.token, "X-Tesserae-Token": self.token}
+        return {"Authorization": "Bearer " + self.token}
 
     def wake(self, lost_answer=False):
         """One wake-up: pair if needed, fetch, paint, report. Returns the status of the fetch."""
@@ -160,7 +160,7 @@ class WifiFrameTests(unittest.TestCase):
         shown = self.device(device)
         self.assertFalse(shown["waiting_for_checkin"])
         self.assertEqual((shown["battery_percent"], shown["rssi"]), (61, -58))
-        self.assertEqual(shown["firmware"], {"mode": "tesserae", "version": "0.9.17"})
+        self.assertEqual(shown["firmware"], {"mode": "wifi", "version": "0.9.17"})
         self.assertIsNotNone(shown["next_checkin"])
         self.assertEqual(self.frame.sleep, shown["expected_checkin_seconds"])
         self.show(device, self.item("black"))

@@ -87,7 +87,7 @@ const upToDate = d => d.available !== false && !d.removing && !d.pending?.length
   && !itemTrouble(state.designs.find(it => it.id === d.current_item.id));
 const CONNECTIONS = { ble: "Bluetooth", ble_wifi: "Bluetooth and Wi-Fi", wifi: "Wi-Fi" };
 // Real frames: over Bluetooth the app sends, on Wi-Fi the frame fetches by itself.
-const isWifi = d => d.firmware?.mode === "tesserae";
+const isWifi = d => d.firmware?.mode === "wifi";
 const isFrame = d => !!d.ble_address || isWifi(d);
 const connectionOf = d => isWifi(d) ? "Wi-Fi" : CONNECTIONS[d.settings.connection] || "Bluetooth";
 const INK_HEX = { black: "#17171a", white: "#f4f3ee", red: "#d8342a", yellow: "#f2c230", blue: "#2f5fb3", green: "#2f8a4c" };

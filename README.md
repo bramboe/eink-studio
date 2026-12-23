@@ -81,7 +81,7 @@ Content is made from items. Every item is rendered into the panel's four colours
 3. **Compose.** You build items in the library, put them in playlists and add rules.
 4. **Render.** The app renders each item into the frame's exact 400×300, four-colour image.
 5. **Deliver.** At each check-in the screen gets its next image. Button presses come back as events.
-6. **Firmware (next).** Stock frames work over Bluetooth today. Frames that already run the [Tesserae client firmware](https://github.com/varanu5/picpak-tesserae-client) can fetch their images over Wi-Fi: choose Local REST in the frame's setup and enter `http://<your Home Assistant address>:8766` (experimental, not yet tried on a real frame). The next stage is installing firmware from the app, always with a verified backup of the frame first and a one-click restore of the stock firmware.
+6. **Firmware (next).** Stock frames work over Bluetooth today. Frames that already run Wi-Fi firmware with Local REST support ([decision 15](docs/Decisions.md)) can fetch their images over Wi-Fi: choose Local REST in the frame's setup and enter `http://<your Home Assistant address>:8766` (experimental, not yet tried on a real frame). The next stage is installing firmware from the app, always with a verified backup of the frame first and a one-click restore of the stock firmware.
 
 ## Install in Home Assistant
 
