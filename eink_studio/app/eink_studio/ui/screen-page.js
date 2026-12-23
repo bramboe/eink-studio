@@ -22,7 +22,7 @@ const time = v => v ? new Date(v).toLocaleTimeString([], { hour: "2-digit", minu
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
 const current = () => state.devices.find(d => d.id === state.screenId);
 const minutesLabel = n => n >= 60 ? (n === 60 ? "Every hour" : `Every ${n / 60} hours`) : `Every ${n} minutes`;
-const modelOf = d => d.ble_address ? "PicPak 4.2″ (C6 test board)" : "Simulated " + panelOf(d).name;
+const modelOf = d => d.ble_address ? (d.firmware?.mode === "stock" ? "PicPak 4.2″" : "PicPak 4.2″ (C6 test board)") : "Simulated " + panelOf(d).name;
 const statusChip = s => /Rule|Temporary/.test(s) ? "chip bad" : /Out of reach|Battery|Waiting|Removing/.test(s) ? "chip warn" : /^▶|Linked/.test(s) ? "chip ok" : "chip";
 
 export function openScreenPage(d, tab = "overview", options) {
@@ -88,6 +88,15 @@ async function identify(d) {
   } catch (e) { toast(e.message); }
 }
 
+// A frame with its own firmware only listens in pairing mode, so new content waits for a send.
+async function sendToFrame(d, note, button) {
+  button.disabled = true; note.textContent = "Sending over Bluetooth. This takes about half a minute; keep the frame close.";
+  try {
+    await api("devices/" + enc(d.id) + "/send-frame", { method: "POST" });
+    toast(`${d.name} has its new image. The panel needs about 20 seconds to draw it.`); await refresh("devices");
+  } catch (e) { note.textContent = e.message; button.disabled = false; }
+}
+
 /* ---------- Overview ---------- */
 function overview(d, body) {
   const pl = playlistById(base(d)?.playlist_id), items = pl?.design_ids || [], idx = d.playback?.index ?? 0;
@@ -97,6 +106,12 @@ function overview(d, body) {
   if (d.removing) {
     const note = el("div", "banner"); note.textContent = "This screen gets a blank image at its next check-in and is then removed.";
     main.append(note);
+  }
+  if (d.needs_send && !d.removing) {
+    const box = el("div", "banner sdp-send"), text = el("p", "", `The frame does not show this yet. ${d.firmware?.mode === "stock" ? "Hold its round button for about 3 seconds until the light is on, then send." : ""}`);
+    text.setAttribute("role", "status");
+    const send = el("button", "btn tint", "Send to frame"); send.type = "button"; send.onclick = () => sendToFrame(d, text, send);
+    box.append(text, send); main.append(box);
   }
   const show = el("section", "card sdp-show"); show.setAttribute("aria-label", "What it shows");
   show.innerHTML = `<div class="sdp-stage"><button type="button" class="hbtn view-toggle sdp-orig"></button><div class="sdp-frame"><div class="sdp-panel"></div></div><span class="hint sdp-cap"></span></div>
@@ -162,7 +177,8 @@ function overview(d, body) {
     <div class="sdp-bar" role="img" aria-label="Battery life compared with the default"><i style="width:${Math.round(Math.min(1, ratio / 3) * 100)}%"></i></div>
     <p class="hint">${esc(impact.line)}</p>`;
   const edit = el("button", "link-btn", "Change in Display"); edit.type = "button"; edit.onclick = () => { state.screenTab = "display"; renderScreenPage(); writeRoute(true); };
-  ck.append(edit); aside.append(ck);
+  ck.append(edit);
+  if (d.firmware?.mode !== "stock") aside.append(ck); // stock firmware never checks in by itself
 }
 
 function renderOverviewImage(d) {

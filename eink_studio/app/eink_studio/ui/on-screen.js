@@ -38,6 +38,7 @@ export function screenStatus(d) {
   if (d.pending?.length) return "Waiting for screen";
   const pl = playlistById(base(d)?.playlist_id);
   if (pl) return (d.paused || !pl.enabled ? "Paused · " : "▶ ") + pl.name + " " + ((d.playback?.index ?? 0) + 1) + "/" + pl.design_ids.length;
+  if (d.needs_send) return "Waiting to be sent";
   return d.ble_address ? "Linked" : "Simulated";
 }
 function statusTone(text) {
@@ -214,7 +215,7 @@ export function renderPanel() {
     const n = state.rules.filter(r => r.enabled && r.target_device_ids?.includes(d.id)).length;
     const r = fact(dl, "Rules", n ? n + (n === 1 ? " rule can interrupt" : " rules can interrupt") : "None can interrupt");
     if (n) inlineLink(r, "View", () => { state.ruleScreen = d.id; setPage("rules"); renderRules(); });
-    fact(dl, "Status", [d.last_seen ? "Seen " + time(d.last_seen) : "No check-in yet", d.battery_percent != null ? "battery " + d.battery_percent + "%" : "", d.ble_address ? "linked board" : "simulated"].filter(Boolean).join(" · "));
+    fact(dl, "Status", [d.last_seen ? "Seen " + time(d.last_seen) : "No check-in yet", d.battery_percent != null ? "battery " + d.battery_percent + "%" : "", d.ble_address ? "over Bluetooth" : "simulated"].filter(Boolean).join(" · "));
   } else {
     const names = el("div", "sp-names"); devices.forEach(x => names.append(el("span", "chip", x.name))); body.append(names);
     const same = devices.every(x => JSON.stringify(base(x)) === JSON.stringify(base(d)));

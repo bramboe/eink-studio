@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.35
+
+### Added
+- Real PicPaks with their own firmware can be added over Bluetooth. Hold the round button for about 3 seconds and the frame appears in Add screen, with its firmware, battery, serial number and case colour.
+- "Send to frame" on a screen's page, shown while the frame does not have the latest content yet. If sending fails, the app says why.
+- The photos already on a frame stay: the app uses one free slot and only ever replaces its own image. A full frame is refused.
+
+### Changed
+- Frames are recognised by the name they send, so other Bluetooth devices on the same service, such as a battery pack, no longer get a signal sensor.
+
+### Good to know
+- A PicPak with its own firmware only listens in pairing mode, so every update needs a press on its button. Playlists do not advance on the frame by themselves.
+
 ## 0.1.34
 
 ### Changed

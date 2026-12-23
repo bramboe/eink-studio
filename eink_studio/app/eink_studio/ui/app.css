@@ -1123,3 +1123,5 @@ body[data-page=playlists] .content-head [data-upload],body[data-page=playlists] 
 .photo-colours[hidden]{display:none}
 .photo-colours .seg .chip{margin-left:6px;padding:0 8px;font-size:11px}
 .photo-colours>.lbl{font-size:13px;font-weight:600;color:var(--fg)}
+.sdp-send{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.sdp-send p{margin:0;flex:1 1 240px}

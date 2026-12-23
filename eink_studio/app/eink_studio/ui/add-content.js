@@ -127,10 +127,10 @@ function showDone(done, list) {
   const box = $("#place-done");
   const fresh = state.devices.filter(d => list.some(x => x.id === d.id));
   const rows = done.rule ? "" : fresh.map(d => {
-    const when = !d.ble_address ? "Showing it now" : d.next_checkin ? `Changes at its next check-in, around ${clock(d.next_checkin)}` : "Changes at its next check-in";
+    const when = !d.ble_address ? "Showing it now" : d.firmware?.mode === "stock" ? "Ready to send. Open this screen to put it on the frame" : d.next_checkin ? `Changes at its next check-in, around ${clock(d.next_checkin)}` : "Changes at its next check-in";
     return `<li><span class="done-dot" aria-hidden="true">${icon("check")}</span><span class="grow"><b>${esc(d.name)}</b><small>${esc(when)}</small></span></li>`;
   }).join("");
-  box.innerHTML = `<div class="done-head"><span class="done-big" aria-hidden="true">${icon("check")}</span><div><h3>${esc(done.lead)}</h3><p class="hint">${done.rule ? "You can change it on the Rules page." : "Screens wake up on their own to save battery."}</p></div></div>${rows ? `<ul class="done-list">${rows}</ul>` : ""}<div class="done-actions"><button type="button" class="btn" id="place-undo">Undo</button></div>`;
+  box.innerHTML = `<div class="done-head"><span class="done-big" aria-hidden="true">${icon("check")}</span><div><h3>${esc(done.lead)}</h3><p class="hint">${done.rule ? "You can change it on the Rules page." : fresh.some(d => d.firmware?.mode === "stock") ? "A PicPak with its own firmware needs a press on its button to receive this." : "Screens wake up on their own to save battery."}</p></div></div>${rows ? `<ul class="done-list">${rows}</ul>` : ""}<div class="done-actions"><button type="button" class="btn" id="place-undo">Undo</button></div>`;
   $("#place-undo").onclick = async () => {
     try { await done.undo(); await refresh("devices", "playlists", "rules"); toast("Change undone."); dlg.close(); } catch (error) { toast(error.message); }
   };
