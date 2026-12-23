@@ -1,0 +1,137 @@
+"""Draw the firmware's own screens with the app's fonts and logo.
+
+    python firmware/picpak/tools/make_screens.py [--preview DIR]
+
+Writes main/assets/*.bin (400x300, 2 bits per pixel, bottom row first) and main/screen_glyphs.h, the characters
+the frame fills in itself: the setup code and the end of its name.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from PIL import Image, ImageDraw
+
+HERE = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(HERE.parents[1] / "eink_studio" / "app"))
+from eink_studio.render import render_flat  # noqa: E402
+from eink_studio.render.templates import _load_font  # noqa: E402
+
+BLACK, WHITE, YELLOW, RED = (0, 0, 0), (255, 255, 255), (255, 255, 0), (255, 0, 0)
+CODE_BOX = (24, 106, 376, 178)  # keep in step with CODE_* in screens.c
+NAME_AT = (24, 262)  # keep in step with NAME_* in screens.c
+CODE_SIZE, NAME_SIZE = 64, 18
+
+
+def font(size: int, bold: bool = False):
+    return _load_font(size, "sans", bold)
+
+
+def text_mask(text: str, size: int, bold: bool) -> Image.Image:
+    """Crisp letters without greys: drawn four times as large, so dots and thin strokes survive the step down."""
+    face = font(size * 4, bold)
+    stroke = 1 + size // 12 if getattr(face, "faux_bold", False) else 0
+    ascent, descent = face.getmetrics()
+    height = ascent + descent + (-(ascent + descent)) % 4
+    width = round(face.getlength(text)) + 2 * stroke
+    big = Image.new("L", (width + (-width) % 4, height), 0)
+    ImageDraw.Draw(big).text((stroke, 0), text, font=face, fill=255, stroke_width=stroke)
+    return big.resize((big.width // 4, big.height // 4), Image.BOX).point(lambda v: 255 if v >= 112 else 0)
+
+
+def write(draw, x: int, baseline: int, text: str, size: int, bold: bool = False) -> int:
+    mask = text_mask(text, size, bold)
+    ascent = font(size * 4, bold).getmetrics()[0] // 4
+    draw.bitmap((x, baseline - ascent), mask, fill=BLACK)
+    return mask.width
+
+
+def canvas() -> tuple[Image.Image, ImageDraw.ImageDraw]:
+    img = Image.new("RGB", (400, 300), WHITE)
+    draw = ImageDraw.Draw(img)
+    # The logo: the four colours of the panel in one square.
+    for x, y, colour in ((24, 24, BLACK), (35, 24, WHITE), (24, 35, RED), (35, 35, YELLOW)):
+        draw.rectangle((x, y, x + 10, y + 10), fill=colour)
+    draw.rectangle((23, 23, 46, 46), outline=BLACK)
+    write(draw, 56, 41, "E-Ink Studio", 18, True)
+    return img, draw
+
+
+def lines(draw, y: int, rows: list[str], size: int = 17, step: int = 24, bold: bool = False) -> None:
+    for i, row in enumerate(rows):
+        assert write(draw, 24, y + i * step, row, size, bold) <= 356, row
+
+
+def setup() -> Image.Image:
+    img, draw = canvas()
+    lines(draw, 88, ["Enter this code in the app"], 22, bold=True)
+    draw.rectangle(CODE_BOX, outline=BLACK, width=2)
+    lines(draw, 208, ["In E-Ink Studio, open Add screen and", "choose this frame. Not listed? Press its button."], 16, 22)
+    return img
+
+
+def ready() -> Image.Image:
+    img, draw = canvas()
+    lines(draw, 108, ["Connected to Wi-Fi"], 30, bold=True)
+    lines(draw, 150, ["In E-Ink Studio, open Add screen and add", "this frame. Then press its button."])
+    return img
+
+
+def battery() -> Image.Image:
+    img, draw = canvas()
+    draw.rounded_rectangle((24, 78, 124, 126), 6, outline=BLACK, width=4)
+    draw.rectangle((125, 92, 132, 112), fill=BLACK)
+    draw.rectangle((32, 86, 44, 118), fill=RED)
+    lines(draw, 172, ["Battery empty"], 30, bold=True)
+    lines(draw, 208, ["Charge this frame. Your content comes back", "by itself, or press the button after charging."], 16)
+    return img
+
+
+def glyphs(chars: str, size: int, bold: bool) -> list[tuple[str, int, int, bytes]]:
+    rows = []
+    for ch in chars:
+        img = text_mask(ch, size, bold).convert("1")
+        data = img.tobytes()
+        assert len(data) == (img.width + 7) // 8 * img.height
+        rows.append((ch, img.width, img.height, data))
+    return rows
+
+
+def c_font(name: str, rows) -> str:
+    out = []
+    for i, (_, _, _, data) in enumerate(rows):
+        body = ",".join(str(b) for b in data)
+        out.append(f"static const uint8_t {name}_{i}[] = {{{body}}};")
+    table = ", ".join(f"{{'{ch}', {w}, {h}, {name}_{i}}}" for i, (ch, w, h, _) in enumerate(rows))
+    out.append(f"static const screen_glyph_t {name}[] = {{{table}}};")
+    return "\n".join(out)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--preview", type=Path)
+    args = parser.parse_args()
+    assets = HERE / "main" / "assets"
+    assets.mkdir(exist_ok=True)
+    for name, draw in {"setup": setup, "ready": ready, "battery": battery}.items():
+        img = draw()
+        (assets / f"screen_{name}.bin").write_bytes(render_flat(img.tobytes()).frame)
+        if args.preview:
+            args.preview.mkdir(parents=True, exist_ok=True)
+            img.save(args.preview / f"{name}.png")
+    header = (
+        "// Generated by tools/make_screens.py. Do not edit.\n"
+        "// SPDX-License-Identifier: AGPL-3.0-or-later\n#pragma once\n#include <stdint.h>\n"
+        "typedef struct { char ch; uint8_t width, height; const uint8_t *bits; } screen_glyph_t;\n"
+        + c_font("code_font", glyphs("0123456789", CODE_SIZE, True))
+        + "\n"
+        + c_font("name_font", glyphs("PicPak 0123456789ABCDEF:", NAME_SIZE, True))
+        + "\n"
+    )
+    (HERE / "main" / "screen_glyphs.h").write_text(header, encoding="ascii")
+
+
+if __name__ == "__main__":
+    main()

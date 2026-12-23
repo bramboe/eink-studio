@@ -61,6 +61,8 @@ async def exchange(hass, address, frame=None, slot=None):
     info = nearby(hass).get(address.upper())
     if not info:
         raise HomeAssistantError(f"The frame is not in reach. {PAIRING_HINT}")
+    if kind_of(info) == "studio":
+        raise HomeAssistantError("This frame has E-Ink Studio firmware. Connect it to Wi-Fi from Add screen.")
     if kind_of(info) == "frame":
         return await exchange_stock(info, frame, slot)
     return await _exchange_simulator(info, frame)

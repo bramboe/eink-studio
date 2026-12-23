@@ -205,6 +205,8 @@ def build_router(settings: Settings, waiting: wifi_frames.Waiting | None = None)
         ]
         if not settings.is_ha_app:
             return wifi
+        # After its setup a frame calls over Wi-Fi while Home Assistant still remembers its Bluetooth.
+        calling = {row["mac"] for row in waiting.rows() if row["ago"] < 120}
         try:
             rows = (await c6_service("nearby", {})).get("screens", [])
         except HTTPException:
@@ -212,7 +214,42 @@ def build_router(settings: Settings, waiting: wifi_frames.Waiting | None = None)
                 return wifi  # Bluetooth trouble does not hide a frame on Wi-Fi
             raise
         linked = {d.get("ble_address") for d in devices}
-        return wifi + [{**r, "already_added": r["address"] in linked} for r in rows]
+        found, setting_up = [], set()
+        for row in rows:
+            if row.get("kind") != "studio":
+                found.append({**row, "already_added": row["address"] in linked})
+            elif row["address"] not in calling:
+                setting_up.add(row["address"])
+                added = by_mac.get(row["address"])
+                found.append({**row, "already_added": added is not None, "device_id": added})
+        return [r for r in wifi if r["address"].removeprefix("wifi:") not in setting_up] + found
+
+    @router.post("/api/devices/discovered/{address}/wifi")
+    async def connect_to_wifi(address: str, payload: dict = Body(...)) -> dict:
+        """Set up a frame with our firmware: with only the code it lists the networks, with the rest it joins one.
+
+        The password only passes through. It is not kept or logged here, in Home Assistant or in an error.
+        """
+        fields = {"code", "ssid", "password", "server"}
+        if set(payload) - fields or not all(isinstance(v, str) for v in payload.values()):
+            raise HTTPException(422, "Incomplete request")
+        try:
+            result = await ha_client._ha_api_post(
+                settings, "eink_studio/frame_setup", {**payload, "address": address}, timeout=250
+            )
+        except HTTPException as err:
+            if err.status_code == 404:
+                raise HTTPException(502, "Restart Home Assistant once to load the new integration") from err
+            raise
+        if not isinstance(result, dict):
+            raise HTTPException(502, "Home Assistant gave no answer")
+        if result.get("connected"):
+            # Whoever typed the code stood in front of the frame, so it may have a new key.
+            mac = wifi_frames.valid_mac(address)
+            for device in get_devices(settings):
+                if mac and (device.get("wifi") or {}).get("mac") == mac:
+                    wifi_frames.allow_again(settings, device["id"])
+        return result
 
     @router.post("/api/devices/discovered/{address}/identify")
     async def identify_nearby(address: str):

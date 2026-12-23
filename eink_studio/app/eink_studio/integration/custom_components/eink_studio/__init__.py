@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import base64
 
+from .frame_setup import FrameSetupView
 from .nearby import exchange, kind_of, nearby
 from .protocol import stock_name
 
@@ -37,6 +38,7 @@ _LOGGER = logging.getLogger(__name__)
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     """Set up the integration domain."""
     hass.data.setdefault(DOMAIN, {})
+    hass.http.register_view(FrameSetupView(hass))
     return True
 
 
@@ -67,7 +69,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 "screens": [
                     {
                         "address": address,
-                        "name": stock_name(address) if kind_of(info) == "frame" else info.name,
+                        "name": info.name if kind_of(info) == "simulator" else stock_name(address),
                         "kind": kind_of(info),
                         "rssi": info.rssi,
                         "proxy": info.source,

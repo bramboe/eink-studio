@@ -1,7 +1,7 @@
 {
   "domain": "eink_studio",
   "name": "E-Ink Studio",
-  "dependencies": ["bluetooth", "bluetooth_adapters"],
+  "dependencies": ["bluetooth", "bluetooth_adapters", "http", "network"],
   "codeowners": ["@bramboe"],
   "config_flow": true,
   "documentation": "https://github.com/bramboe/eink-studio",

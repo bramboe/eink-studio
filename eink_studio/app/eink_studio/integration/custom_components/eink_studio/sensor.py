@@ -69,8 +69,8 @@ async def async_setup_entry(
         service_info: bluetooth.BluetoothServiceInfoBleak,
         change: bluetooth.BluetoothChange,
     ) -> None:
-        if kind_of(service_info) is None:
-            return  # another device that happens to use the same service, such as a battery pack
+        if kind_of(service_info) in (None, "studio"):
+            return  # not a PicPak, or one that only uses Bluetooth while it is set up
         address = service_info.address.upper()
         entity = ble_entities.get(address)
         if entity is None:

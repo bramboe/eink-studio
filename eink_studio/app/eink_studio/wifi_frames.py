@@ -1,6 +1,6 @@
 """PicPaks that fetch their own images over Wi-Fi.
 
-They run firmware by varanu5 in its Local REST mode; docs/Decisions.md, item 15, has the details.
+They run the firmware in firmware/picpak; docs/Decisions.md, items 15 and 16, have the details.
 A frame announces itself, waits until it is added in the app, and then gets a key of its own. The app keeps
 only a hash of that key. Keys live in their own file, so they never travel along with the screen list.
 """
@@ -18,7 +18,8 @@ from .config import Settings
 from .storage import _read_json as _read, transaction, write_json as _write
 
 MODE = "wifi"
-KIND = "picpak_client"
+# Our own firmware, and the one by varanu5 that its hardware side is based on.
+KINDS = {"picpak_studio", "picpak_client"}
 SEEN_FOR = 1800  # a frame that has not called for this long is no longer "nearby"
 MAX_SEEN = 20
 SLEEP_MIN, SLEEP_MAX = 60, 7 * 86400
@@ -60,7 +61,11 @@ class Waiting:
 
     def rows(self) -> list[dict]:
         self._forget_old()
-        return [{"mac": mac, "id": row["id"], "version": row["version"]} for mac, row in self._seen.items()]
+        now = time.monotonic()
+        return [
+            {"mac": mac, "id": row["id"], "version": row["version"], "ago": now - row["last"]}
+            for mac, row in self._seen.items()
+        ]
 
     def drop(self, mac: str) -> None:
         self._seen.pop(mac, None)

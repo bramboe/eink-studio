@@ -329,6 +329,19 @@
           <span class="spin big" aria-hidden="true"></span><h3 id="connect-title">Connecting…</h3>
           <p class="hint" id="connect-msg">Reading the frame over Bluetooth. Keep it close to the proxy.</p>
         </section>
+        <section data-flow="wifi" class="flow-setup" hidden>
+          <div class="flow-found" id="wifi-found"></div>
+          <div id="wifi-code-field"><label class="fld"><span class="lbl">Code on the frame</span><input class="in wifi-code" id="wifi-code" inputmode="numeric" autocomplete="off" maxlength="7" placeholder="000 000" aria-describedby="wifi-code-hint"></label>
+          <p class="hint" id="wifi-code-hint">Six digits, on the frame's own screen. No code there? Press its button. Already in use? Hold the button for 10 seconds.</p></div>
+          <div id="wifi-network" class="flow-setup" hidden>
+            <label class="fld"><span class="lbl">Wi-Fi network</span><select class="in" id="wifi-ssid"></select></label>
+            <label class="fld" id="wifi-other-field" hidden><span class="lbl">Network name</span><input class="in" id="wifi-other" maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+            <label class="fld" id="wifi-password-field"><span class="lbl">Password</span><input class="in" id="wifi-password" type="password" maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+            <label class="wifi-reveal" id="wifi-reveal-field"><input type="checkbox" id="wifi-reveal">Show password</label>
+            <p class="hint">Goes encrypted to this frame only. E-Ink Studio and Home Assistant do not keep it.</p>
+            <details id="wifi-advanced"><summary>Address of this app</summary><label class="fld"><input class="in" id="wifi-server" maxlength="127" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Address of this app"><small class="hint">Where the frame gets its images. Usually right as it is.</small></label></details>
+          </div>
+        </section>
         <section data-flow="setup" class="flow-setup" hidden>
           <div class="flow-found" id="setup-found"></div>
           <div class="setup-names"><label class="fld"><span class="lbl">Name</span><input class="in" id="screen-name" required maxlength="60"></label>

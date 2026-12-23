@@ -10,3 +10,7 @@ data/
 *.elf
 *.map
 /spreadsheets/
+.pio/
+!firmware/picpak/main/assets/*.bin
+firmware/**/sdkconfig.*
+!firmware/**/sdkconfig.defaults

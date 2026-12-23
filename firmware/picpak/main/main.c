@@ -1,0 +1,143 @@
+// main.c - one wake of an E-Ink Studio frame: listen to the button, visit the app, show what is new, sleep.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 bramboe <https://github.com/bramboe>
+// The hardware side (panel, battery, power, Wi-Fi) is based on work by varanu5 <https://github.com/varanu5>.
+//
+// The radios and the panel never run at the same time: together they pull the battery below what the board needs.
+#include "app_link.h"
+#include "button_event.h"
+#include "config_store.h"
+#include "defaults.h"
+#include "epd_driver.h"
+#include "framebuf.h"
+#include "led.h"
+#include "lowbatt.h"
+#include "power.h"
+#include "screens.h"
+#include "setup.h"
+#include "wifi_manager.h"
+
+#include <stdio.h>
+#include "esp_attr.h"
+#include "esp_log.h"
+#include "esp_random.h"
+#include "esp_system.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+static const char *TAG = "frame";
+
+// Kept while the frame sleeps, empty after any other start.
+RTC_DATA_ATTR static uint32_t s_press_number;
+RTC_DATA_ATTR static uint8_t s_failed_visits, s_unknown_visits;
+RTC_DATA_ATTR static char s_setup_code[7];
+RTC_DATA_ATTR static unsigned s_wrong_codes;
+// Survives the restart that ends the setup.
+#define JUST_SET_UP 0x53545544u
+RTC_NOINIT_ATTR static uint32_t s_just_set_up;
+
+static void new_code(void) {
+    snprintf(s_setup_code, sizeof s_setup_code, "%06lu", (unsigned long)(esp_random() % 1000000));
+    s_wrong_codes = 0;
+}
+
+static void __attribute__((noreturn)) run_setup(void) {
+    for (;;) {
+        // The code on the panel stays good through a nap, so waking up to go on does not redraw it.
+        if (!s_setup_code[0] || s_wrong_codes >= SETUP_MAX_WRONG_CODES || config_get_splash() != SPLASH_SETUP) {
+            new_code();
+            if (screen_show_setup(s_setup_code) != ESP_OK) break;   // nobody can read the code
+        }
+        setup_result_t result = setup_run(s_setup_code, &s_wrong_codes);
+        if (result == SETUP_NEW_CODE) esp_restart();   // a clean start; it comes back here if still not set up
+        if (result == SETUP_SAVED) {
+            s_just_set_up = JUST_SET_UP;
+            esp_restart();
+        }
+        break;
+    }
+    if (config_is_set_up()) esp_restart();   // cancelled a change: carry on as before
+    power_sleep_until_button();
+    for (;;) vTaskDelay(portMAX_DELAY);
+}
+
+static void battery_gate(btn_gesture_t gesture) {
+    // A long press tries once more, also when the frame believes it is empty.
+    lowbatt_action_t state = lowbatt_gate(power_battery_mv(), gesture == BTN_GESTURE_LONG);
+    if (state == LOWBATT_NORMAL) return;
+    ESP_LOGW(TAG, "battery empty (%d mV)", power_battery_mv());
+    if (config_get_splash() != SPLASH_LOW_BATTERY) screen_show_battery();
+    power_deep_sleep(lowbatt_wake_s());
+}
+
+static link_result_t visit(press_t press, uint32_t *next_s, bool just_set_up) {
+    *next_s = 0;
+    vTaskDelay(pdMS_TO_TICKS(WIFI_SETTLE_MS));
+    link_result_t result = wifi_start_sta() == ESP_OK ? app_link_visit(press, next_s) : LINK_FAILED;
+    if (just_set_up) {
+        // The app is asking for a name right now. Wait for it, so the first image follows at once.
+        int64_t until = esp_timer_get_time() + FIRST_LINK_WAIT_S * 1000000LL;
+        while (result == LINK_UNKNOWN && esp_timer_get_time() < until) {
+            vTaskDelay(pdMS_TO_TICKS(FIRST_LINK_POLL_MS));
+            result = app_link_visit(press, next_s);
+        }
+    }
+    wifi_stop();
+    return result;
+}
+
+static uint32_t sleep_after(link_result_t result, uint32_t asked_s) {
+    uint32_t usual = config_get_sleep_s();
+    if (result == LINK_FAILED) {
+        if (s_failed_visits < 3) s_failed_visits++;
+        return s_failed_visits == 1 ? 120 : s_failed_visits == 2 ? 600 : usual > 900 ? usual : 900;
+    }
+    s_failed_visits = 0;
+    if (result == LINK_UNKNOWN) {
+        if (s_unknown_visits < UNKNOWN_WAKES) s_unknown_visits++;
+        return s_unknown_visits >= UNKNOWN_WAKES ? UNKNOWN_SLEEP_S : asked_s ? asked_s : 900;
+    }
+    s_unknown_visits = 0;
+    return asked_s ? asked_s : usual;
+}
+
+void app_main(void) {
+    esp_reset_reason_t reason = esp_reset_reason();
+    ESP_LOGI(TAG, "E-Ink Studio frame %s, start reason %d", FW_VERSION, (int)reason);
+    ESP_ERROR_CHECK(config_init());
+    led_init();
+    led_ack();
+    bool just_set_up = reason == ESP_RST_SW && s_just_set_up == JUST_SET_UP;
+    s_just_set_up = 0;
+
+    btn_gesture_t gesture = power_boot_gesture();
+    power_measure_battery();
+    power_prepare_button();
+    if (reason == ESP_RST_BROWNOUT) {
+        ESP_LOGW(TAG, "the supply dropped; resting first");
+        power_deep_sleep(BROWNOUT_RECOVERY_SLEEP_S);
+    }
+    battery_gate(gesture);
+    if (gesture == BTN_GESTURE_SETUP || !config_is_set_up()) run_setup();
+
+    press_t press = {0};
+    if (gesture == BTN_GESTURE_SINGLE) press.name = "right";
+    if (gesture == BTN_GESTURE_LONG) press.name = "refresh";
+    if (press.name) {
+        press.event = button_event_next(&s_press_number, esp_random());
+        s_unknown_visits = 0;   // someone is standing next to it
+    }
+
+    uint32_t asked_s;
+    link_result_t result = visit(press, &asked_s, just_set_up);
+    if (result == LINK_NEW_IMAGE) {
+        esp_err_t err = config_set_splash(SPLASH_UNKNOWN);
+        if (err == ESP_OK) err = epd_present(framebuf());
+        if (err == ESP_OK) app_link_painted();
+        else ESP_LOGW(TAG, "image not shown: %s; trying again next time", esp_err_to_name(err));
+    } else if (result == LINK_UNKNOWN && config_get_splash() != SPLASH_READY) {
+        screen_show_ready();
+    }
+    power_deep_sleep(sleep_after(result, asked_s));
+}

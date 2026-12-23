@@ -114,7 +114,7 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press) ->
     async def discover(request: Request) -> dict:
         payload = await _body(request)
         mac = wifi_frames.valid_mac(payload.get("mac"))
-        if mac is None or payload.get("kind") != wifi_frames.KIND:
+        if mac is None or payload.get("kind") not in wifi_frames.KINDS:
             raise HTTPException(422, "Unknown kind of frame")
         given = wifi_frames.hand_out_key(settings, mac)
         if given:
