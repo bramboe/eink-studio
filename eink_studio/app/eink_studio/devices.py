@@ -15,6 +15,7 @@ from . import activity, wifi_frames
 from .config import Settings
 from .storage import _read_json as _read, write_json as _write, transaction
 from .panels import DEFAULT_PANEL, ORIENTATIONS, PANELS, design_render, design_slice, panel_for
+from .render import item_colour_style
 
 _SEED = (
     ("simulator", "Living room", "black", 0),
@@ -424,7 +425,8 @@ def display_item(
             raise HTTPException(422, "Invalid split assignment") from err
         if count < 2 or count > 4 or index < 0 or index >= count:
             raise HTTPException(422, "Split count must be 2–4 and the slice index must be valid")
-        if panel["id"] == DEFAULT_PANEL and orientation == "landscape":
+        classic = item_colour_style(design) == "classic"
+        if panel["id"] == DEFAULT_PANEL and orientation == "landscape" and classic:
             # The PicPak keeps slicing its own 400×300 picture, as before.
             from .render import fit_image, render_flat, render_rgb
 

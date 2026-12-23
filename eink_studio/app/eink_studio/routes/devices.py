@@ -42,8 +42,13 @@ from eink_studio.devices import (
     set_assignments,
 )
 from eink_studio.frame_updates import Updates
-from eink_studio.panels import default_colour_style, photo_style_compare, save_default_colour_style
-from eink_studio.render import COLOUR_STYLES, render_flat
+from eink_studio.panels import (
+    ORIENTATIONS,
+    default_colour_style,
+    photo_style_compare,
+    save_default_colour_style,
+)
+from eink_studio.render import COLOUR_STYLES, UNKNOWN_STYLE, render_flat
 from eink_studio.render.identify import identify_image
 from eink_studio.start_screen import app_address, save_app_address, start_screen, start_version
 
@@ -685,13 +690,18 @@ def build_router(
         return {"style": default_colour_style(settings)}
 
     @router.get("/api/settings/colours/compare/{style}")
-    async def photo_compare(style: str, item: str | None = None) -> Response:
-        """A photo as the panel shows it in this style: item `item`, else the newest photo (or a sample)."""
+    async def photo_compare(style: str, item: str | None = None, shape: str = "landscape") -> Response:
+        """An item as the panel shows it in this style: item `item`, else the newest photo (or a sample)."""
+        if shape not in ORIENTATIONS:
+            raise HTTPException(422, "Choose landscape or portrait")
         if style not in COLOUR_STYLES:
             raise HTTPException(404, "Unknown photo style")
         if item is not None and not re.fullmatch(r"[0-9a-f]{32}", item):
             raise HTTPException(404, "Item not found")
-        png = await asyncio.to_thread(photo_style_compare, settings, style, item)
+        try:
+            png = await asyncio.to_thread(photo_style_compare, settings, style, item, shape)
+        except FileNotFoundError as err:
+            raise HTTPException(404, "Item not found") from err
         return Response(png, media_type="image/png", headers={"Cache-Control": "no-store"})
 
     @router.put("/api/settings/colours")
@@ -699,7 +709,7 @@ def build_router(
         """Choose the photo style new photos start with; photos you already have keep theirs."""
         style = payload.get("style")
         if style not in COLOUR_STYLES:
-            raise HTTPException(422, "Choose classic or better")
+            raise HTTPException(422, UNKNOWN_STYLE)
         save_default_colour_style(settings, style)
         return {"style": style}
 

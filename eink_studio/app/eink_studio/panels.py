@@ -9,6 +9,9 @@ changes.
 - spectra6_133: a Seeed XIAO ePaper kit with a 13.3″ E Ink Spectra 6 panel. 1600×1200, six colours, Wi-Fi,
   no button. Frame bytes are two pixels per byte with the colour codes Spectra 6 controllers use; this has
   not been checked on a real panel yet, and the preview colours are approximate.
+
+`palette` holds the inks as the panel really shows them (sRGB, black and white first), and where they were measured.
+The colour styles need it, so a panel without one renders an item one way.
 """
 
 from __future__ import annotations
@@ -24,15 +27,18 @@ from PIL import Image, ImageDraw, ImageEnhance
 from .render import (
     HEIGHT,
     COLOUR_STYLES,
+    NEW_ITEM_STYLE,
     PALETTE,
+    PANEL_COLORS,
+    UNKNOWN_STYLE,
     WIDTH,
     fit_image,
     item_colour_style,
-    quantize_dither,
-    quantize_flat,
+    quantize,
     render_flat,
     render_rgb,
 )
+from .render.inks import scale_photo
 from .render.templates import create_template
 from .storage import _read_json, write_json
 
@@ -53,6 +59,10 @@ PANELS: dict[str, dict] = {
         "connections": ["ble", "ble_wifi"],
         "button": True,
         "case_colours": True,
+        "palette": {
+            "inks": PANEL_COLORS,
+            "source": "GottZ/open-PicPak, documentation/device.md",
+        },
     },
     "spectra6_133": {
         "id": "spectra6_133",
@@ -66,6 +76,7 @@ PANELS: dict[str, dict] = {
         "connections": ["wifi"],
         "button": False,
         "case_colours": False,
+        "palette": None,  # not measured yet
     },
 }
 
@@ -84,6 +95,11 @@ _SPECTRA_CODES = np.array([0x0, 0x1, 0x2, 0x3, 0x5, 0x6], dtype=np.uint8)
 
 def panel_for(device: dict) -> dict:
     return PANELS.get(device.get("panel") or DEFAULT_PANEL, PANELS[DEFAULT_PANEL])
+
+
+def panel_style(panel: dict, design: dict | None) -> str:
+    """The colour style this item gets on this panel: its own where the inks are measured, else the one way."""
+    return item_colour_style(design) if panel["palette"] else "classic"
 
 
 def public_panels() -> list[dict]:
@@ -128,7 +144,7 @@ def _render_native(panel: dict, image: Image.Image, photo: bool, style: str = "c
     if panel["id"] == "picpak_42":
         small = image if image.size == (WIDTH, HEIGHT) else fit_image(image)
         rgb = small.convert("RGB").tobytes()
-        result = render_rgb(rgb, style) if photo else render_flat(rgb, style)
+        result = (render_rgb if photo else render_flat)(rgb, style, panel["palette"]["inks"])
         return PanelRender(result.frame, result.preview_png())
     size = (panel["width"], panel["height"])
     rgb = image.convert("RGB")
@@ -277,29 +293,40 @@ def mat_window(size: tuple[int, int], aspect: float, scale: float) -> tuple[int,
     return (left, top, left + win_w, top + win_h)
 
 
+def _scaled(image: Image.Image, size: tuple[int, int], style: str) -> Image.Image:
+    """A photo already cut to the shape of `size`, at that size."""
+    if style == "measured":
+        return scale_photo(image, size)
+    return fit_image(image, size=size)
+
+
 def photo_picture(
     image: Image.Image,
     shape: str,
     design: dict,
     size: tuple[int, int],
     inks: tuple[str, ...] | list[str] = (),
+    style: str = "classic",
 ) -> Image.Image:
     """A photo for a screen of `size` and `shape` with these `inks`: framed the way the user chose, adjusted,
-    and, with a passe-partout, set in a mat (the mat itself is never adjusted, so it stays one clean colour)."""
+    and, with a passe-partout, set in a mat (the mat itself is never adjusted, so it stays one clean colour).
+    The measured colour style has its own way to shrink a photo."""
     image = image.convert("RGB")
     framing = (design.get("crop") or {}).get(shape)
     mat = design.get("mat")
     if not mat:
         return _adjusted(
-            fit_image(image.crop(crop_box(image.size, SHAPES[shape], framing)), size=size),
+            _scaled(image.crop(crop_box(image.size, SHAPES[shape], framing)), size, style),
             design.get("adjust"),
         )
     scale = float((mat.get("size") or {}).get(shape, MAT_DEFAULT_SIZE))
     left, top, right, bottom = mat_window(size, mat_aspect(mat, shape, image.width / image.height), scale)
     window = (right - left, bottom - top)
-    photo = image.crop(crop_box(image.size, window[0] / window[1], framing)).resize(
-        window, Image.Resampling.LANCZOS
-    )
+    photo = image.crop(crop_box(image.size, window[0] / window[1], framing))
+    if style == "measured":
+        photo = scale_photo(photo, window)
+    else:
+        photo = photo.resize(window, Image.Resampling.LANCZOS)
     colour = mat.get("colour", "white") if mat.get("colour") in MAT_COLOURS else "white"
     if inks and colour not in inks:
         colour = "black"  # blue or green on a four-colour screen, as drawings do
@@ -342,7 +369,8 @@ def design_image(folder: Path, design: dict, panel: dict, portrait: bool = False
     original = folder / "original.png"
     shape = "portrait" if portrait else "landscape"
     if photo and template in (None, "photo") and original.is_file():
-        return photo_picture(Image.open(original), shape, design, size, panel.get("colours", ())), True
+        style = panel_style(panel, design)
+        return photo_picture(Image.open(original), shape, design, size, panel["colours"], style), True
     if template == "combo":
         values = design.get("config") or design.get("template_values") or {}
         return combo_image(folder.parent, values, panel, portrait), False
@@ -438,9 +466,9 @@ def _part_image(folder: Path, design: dict, panel: dict, layout: tuple[int, int]
     if template in (None, "photo") and original.is_file():
         image = Image.open(original).convert("RGB")
         if design.get("mat"):
-            return photo_picture(image, shape, design, size, panel.get("colours", ()))
+            return photo_picture(image, shape, design, size, panel["colours"], panel_style(panel, design))
         box = crop_box(image.size, size[0] / size[1], (design.get("crop") or {}).get(shape))
-        return _adjusted(fit_image(image.crop(box), size=size), design.get("adjust"))
+        return _adjusted(_scaled(image.crop(box), size, panel_style(panel, design)), design.get("adjust"))
     values, source = design.get("config") or design.get("template_values") or {}, None
     if template == "drawing":
         values = {}
@@ -469,13 +497,7 @@ def _in_inks(panel: dict, image: Image.Image, photo: bool, style: str) -> Image.
     if panel["id"] != DEFAULT_PANEL:
         dither = Image.Dither.FLOYDSTEINBERG if photo else Image.Dither.NONE
         return image.quantize(palette=_palette_image(_SPECTRA_LOGICAL), dither=dither).convert("RGB")
-    if style == "better":
-        from .render.photo import quantize_flat_inks, quantize_photo
-
-        quantize = quantize_photo if photo else quantize_flat_inks
-    else:
-        quantize = quantize_dither if photo else quantize_flat
-    codes = quantize(image.tobytes(), image.width, image.height)
+    codes = quantize(image.tobytes(), photo, style, image.width, image.height, panel["palette"]["inks"])
     return Image.frombytes("RGB", image.size, bytes(c for code in codes for c in PALETTE[code]))
 
 
@@ -536,17 +558,20 @@ def _photo_style_file(settings) -> Path:
 
 
 def default_colour_style(settings) -> str:
-    """The colour style a new item starts with (classic when none was chosen)."""
+    """The colour style a new item starts with: the one chosen in Settings, else NEW_ITEM_STYLE."""
     saved = _read_json(_photo_style_file(settings), {})
-    style = saved.get("style") if isinstance(saved, dict) else None
-    return style if style in COLOUR_STYLES else "classic"
+    # "chosen" is new since the measured style. Every older setting moves on to it once.
+    if not isinstance(saved, dict) or not saved.get("chosen") or saved.get("style") not in COLOUR_STYLES:
+        return NEW_ITEM_STYLE
+    return saved["style"]
 
 
 def save_default_colour_style(settings, style: str) -> None:
     if style not in COLOUR_STYLES:
-        raise ValueError("Choose classic or better")
+        raise ValueError(UNKNOWN_STYLE)
     saved = _read_json(_photo_style_file(settings), {})
-    write_json(_photo_style_file(settings), {**(saved if isinstance(saved, dict) else {}), "style": style})
+    saved = saved if isinstance(saved, dict) else {}
+    write_json(_photo_style_file(settings), {**saved, "style": style, "chosen": True})
 
 
 def give_items_their_style(settings) -> int:
@@ -555,7 +580,7 @@ def give_items_their_style(settings) -> int:
     saved = _read_json(_photo_style_file(settings), {})
     if not isinstance(saved, dict) or saved.get("per_item"):
         return 0
-    style = default_colour_style(settings)
+    style = item_colour_style({"colour_style": saved.get("style")})
     count = 0
     root = settings.data_dir / "designs"
     for folder in sorted(root.iterdir()) if root.is_dir() else []:
@@ -600,8 +625,8 @@ def _sample_picture() -> Image.Image:
     return picture
 
 
-def _latest_photo(settings) -> tuple[str, Image.Image] | None:
-    """The most recently changed photo in the library that still has its original, at the PicPak's size."""
+def _latest_photo(settings) -> dict | None:
+    """The most recently changed photo in the library that still has a readable original."""
     root = settings.data_dir / "designs"
     found = []
     for folder in root.iterdir() if root.is_dir() else []:
@@ -610,49 +635,40 @@ def _latest_photo(settings) -> tuple[str, Image.Image] | None:
             continue
         if design.get("template") not in (None, "photo") or not (folder / "original.png").is_file():
             continue
-        found.append((str(design.get("updated_at") or ""), folder, design))
-    for stamp, folder, design in sorted(found, key=lambda f: f[0], reverse=True):
+        found.append({**design, "id": folder.name})
+    for design in sorted(found, key=lambda d: str(d.get("updated_at") or ""), reverse=True):
         try:
-            image, photo = design_image(folder, design, PANELS[DEFAULT_PANEL])
-        except (OSError, ValueError):
+            Image.open(root / design["id"] / "original.png").verify()
+        except (OSError, SyntaxError, ValueError):
             continue
-        if photo:
-            return f"{folder.name}:{stamp}", image
+        return design
     return None
 
 
-def _one_photo(settings, design_id: str) -> tuple[str, Image.Image] | None:
-    """One photo item as it is laid out on a landscape PicPak, with a key that changes when the item does."""
-    folder = settings.data_dir / "designs" / design_id
-    design = _read_json(folder / "design.json", None)
-    if not isinstance(design, dict) or design.get("type", "photo") != "photo":
-        return None
-    image, photo = design_image(folder, design, PANELS[DEFAULT_PANEL])
-    return (f"{design_id}:{design.get('updated_at')}", image) if photo else None
-
-
-def photo_style_compare(settings, style: str, design_id: str | None = None) -> bytes:
-    """How one photo looks on the panel in a photo style: that item, or else the newest photo in the library (or a
-    built-in sample),
-    dithered in that style and shown in the colours the panel really has, so the two styles can be compared
-    fairly. 400x300 PNG; a page shows it smaller, which mixes the dots much as the eye does at arm's length."""
-    from .render import quantize_dither
-    from .render.photo import INK_LINEAR, quantize_photo
-
+def photo_style_compare(
+    settings, style: str, design_id: str | None = None, orientation: str = "landscape"
+) -> bytes:
+    """How an item looks on a PicPak in a colour style, as PNG in the colours the panel really has: that item, or
+    else the newest photo in the library (or a built-in sample). Nothing is saved, so styles can be compared."""
     if style not in COLOUR_STYLES:
-        raise ValueError("Choose classic or better")
-    latest = _one_photo(settings, design_id) if design_id else _latest_photo(settings)
-    key, image = latest if latest else ("sample", _sample_picture())
-    if (key, style) in _compare_cache:
-        return _compare_cache[(key, style)]
-    rgb = (image if image.size == (WIDTH, HEIGHT) else fit_image(image)).convert("RGB").tobytes()
-    codes = quantize_photo(rgb) if style == "better" else quantize_dither(rgb)
-    # The panel's white reflects about a third of the light: 1.6 x brighter, so it is not a dark grey on a monitor.
-    light = np.clip(INK_LINEAR[np.frombuffer(bytes(codes), np.uint8).reshape(HEIGHT, WIDTH)] * 1.6, 0, 1)
-    srgb = np.where(light <= 0.0031308, 12.92 * light, 1.055 * light ** (1 / 2.4) - 0.055)
-    buffer = io.BytesIO()
-    Image.fromarray((srgb * 255 + 0.5).astype(np.uint8)).save(buffer, format="PNG", optimize=True)
+        raise ValueError(UNKNOWN_STYLE)
+    panel, portrait = PANELS[DEFAULT_PANEL], orientation == "portrait"
+    root = settings.data_dir / "designs"
+    if design_id:
+        design = _read_json(root / design_id / "design.json", None)
+        if not isinstance(design, dict):
+            raise FileNotFoundError(design_id)
+    else:
+        design = _latest_photo(settings)
+    key = (f"{design['id']}:{design.get('updated_at')}" if design else "sample", style, orientation)
+    if key in _compare_cache:
+        return _compare_cache[key]
+    if design:
+        image, photo = design_image(root / design["id"], {**design, "colour_style": style}, panel, portrait)
+    else:
+        image, photo = _sample_picture(), True
+    preview = render_for(panel, image, photo, portrait, style).preview
     if len(_compare_cache) > 8:
         _compare_cache.clear()
-    _compare_cache[(key, style)] = buffer.getvalue()
-    return _compare_cache[(key, style)]
+    _compare_cache[key] = preview
+    return preview

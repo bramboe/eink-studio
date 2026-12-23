@@ -167,6 +167,7 @@ class ApiTests(unittest.TestCase):
         return (self.settings.data_dir / "designs" / item["id"] / "frame.bin").read_bytes()
 
     def test_each_item_has_its_own_style(self):
+        self.client.put("/api/settings/colours", json={"style": "classic"})
         one, two = self._photo("One"), self._photo("Two")
         self.assertEqual(one["colour_style"], "classic")
         changed = self.client.put(f"/api/designs/{one['id']}", json={"colour_style": "better"})
@@ -203,8 +204,9 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.client.put("/api/settings/colours", json={"style": "x"}).status_code, 422)
 
     def test_new_items_start_in_the_chosen_style(self):
-        self.assertEqual(self.client.get("/api/settings/colours").json()["style"], "classic")
+        self.assertEqual(self.client.get("/api/settings/colours").json()["style"], "measured")
         old = self._photo("Old")
+        self.assertEqual(old["colour_style"], "measured")
         before = self._frame(old)
         self.assertEqual(self.client.put("/api/settings/colours", json={"style": "better"}).status_code, 200)
         self.assertEqual(self._frame(old), before)  # items you have keep their style
@@ -258,7 +260,7 @@ class ApiTests(unittest.TestCase):
         )
         self.assertNotEqual(picture("better"), sample[1])
         self.assertEqual(
-            self.client.get("/api/settings/colours").json()["style"], "classic"
+            self.client.get("/api/settings/colours").json()["style"], "measured"
         )  # looking changes nothing
 
 

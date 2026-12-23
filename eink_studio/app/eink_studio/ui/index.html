@@ -246,9 +246,14 @@
           <div id="photo-colours" class="photo-colours" hidden>
             <span class="lbl">Colours on a PicPak</span>
             <div class="seg" role="radiogroup" aria-label="Colours on a PicPak">
-              <button type="button" role="radio" data-item-style="classic">As in the PicPak app</button><button type="button" role="radio" data-item-style="better">Richer colours <span class="chip warn">Experimental</span></button>
+              <button type="button" role="radio" data-item-style="measured">True to the panel</button><button type="button" role="radio" data-item-style="better">Richer colours <span class="chip warn">Experimental</span></button><button type="button" role="radio" data-item-style="classic">As in the PicPak app</button>
             </div>
             <small class="hint" id="photo-colours-hint"></small>
+            <button type="button" class="btn text" id="item-compare" aria-expanded="false" aria-controls="item-compare-view">Compare without and with</button>
+            <div class="photo-compare" id="item-compare-view" hidden>
+              <figure class="pc-side"><img alt="This item without colour correction" data-item-compare="without"><figcaption>Without: as in the PicPak app</figcaption></figure>
+              <figure class="pc-side"><img alt="This item with colour correction" data-item-compare="with"><figcaption id="item-compare-name"></figcaption></figure>
+            </div>
           </div>
           <div id="photo-adjust" class="adjust" hidden>
             <div class="frame-row"><small class="hint" id="frame-hint">Drag the photo to choose what shows, zoom to cut it closer. Landscape and portrait screens each keep their own framing and passe-partout size.</small><button type="button" class="btn text" id="photo-centre">Centre</button></div>
@@ -429,15 +434,15 @@
         <header><h3>PicPak colours</h3><p>How new items are turned into the four colours of a PicPak panel. Each item can have its own: open it and choose under the preview. Text and graphics stay crisp either way. Other kinds of screen are not affected: their colours have not been measured.</p></header>
         <h4 class="set-sub">New items start with</h4>
         <div class="seg theme-seg" role="radiogroup" aria-label="PicPak colours for new items">
-          <button type="button" role="radio" data-photo-style="classic">As in the PicPak app</button><button type="button" role="radio" data-photo-style="better">Richer colours <span class="chip warn">Experimental</span></button>
+          <button type="button" role="radio" data-photo-style="measured">True to the panel</button><button type="button" role="radio" data-photo-style="better">Richer colours <span class="chip warn">Experimental</span></button><button type="button" role="radio" data-photo-style="classic">As in the PicPak app</button>
         </div>
         <div class="photo-compare" id="photo-compare">
-          <button type="button" class="pc-side" data-photo-pick="classic"><img alt="A photo from your library as the PicPak app would show it" data-compare="classic"><span>Before: as in the PicPak app</span></button>
-          <button type="button" class="pc-side" data-photo-pick="better"><img alt="The same photo in richer colours" data-compare="better"><span>After: richer colours</span></button>
+          <button type="button" class="pc-side" data-photo-pick="classic"><img alt="A photo from your library as the PicPak app would show it" data-compare="classic"><span>Without: as in the PicPak app</span></button>
+          <button type="button" class="pc-side" data-photo-pick="measured"><img alt="The same photo with colour correction" data-compare="measured"><span>With: true to the panel</span></button>
         </div>
-        <p class="hint" id="photo-compare-note">Your newest photo (or a sample while the library has none), as the panel itself shows it: a little brighter than on the frame, so it reads on a screen. Tap a side to choose it.</p>
-        <p class="hint"><b>As in the PicPak app:</b> exactly the picture the PicPak app would send. <b>Richer colours:</b> uses the colours a real PicPak panel shows, measured on other PicPak frames by the PAPERBOI project. In photos, shadows and bright parts keep their detail, there are fewer loose yellow and red specks and browns stay brown. In text and graphics, in-between colours such as orange or grey pick the ink that looks nearest; letters stay crisp.</p>
-        <p class="hint" id="photo-style-note"><b>Experimental.</b> The colours are worked out from measurements of other frames, so yours may look a little different, and preparing a photo takes a few seconds longer. It is safe for your frame: both styles send the same normal four-colour picture and the frame refreshes as it always does. Items you already have keep the style they have.</p>
+        <p class="hint" id="photo-compare-note">Your newest photo (or a sample while the library has none), in the colours the panel really shows. Tap a side to choose it.</p>
+        <p class="hint"><b>True to the panel:</b> mixes the four inks as they were measured on a PicPak panel (by GottZ, open-PicPak). Orange stays orange, grey stays free of coloured dots and photos get lighter mid-tones. <b>As in the PicPak app:</b> exactly the picture the PicPak app would send. <b>Richer colours:</b> an earlier try, which uses the colours a real PicPak panel shows, measured on other PicPak frames by the PAPERBOI project. In photos, shadows and bright parts keep their detail, there are fewer loose yellow and red specks and browns stay brown. In text and graphics, in-between colours such as orange or grey pick the ink that looks nearest; letters stay crisp.</p>
+        <p class="hint" id="photo-style-note">The colours are worked out from measurements of other frames, so yours may look a little different. It is safe for your frame: every style sends the same normal four-colour picture and the frame refreshes as it always does. Items you already have keep the style they have.</p>
         <p class="hint" id="photo-style-status" role="status"></p>
       </section>
       <section class="set-card" id="set-defaults">

@@ -27,7 +27,8 @@ FRAME_BYTES = WIDTH * HEIGHT // 4
 
 # Code -> logical colour (for calculations).
 PALETTE = ((0, 0, 0), (255, 255, 255), (255, 255, 0), (255, 0, 0))
-# Code -> colour as shown by the panel (preview only).
+# Code -> colour as shown by the panel, in sRGB: the preview, and what the "measured" colour style aims for.
+# Measured by GottZ/open-PicPak, documentation/device.md (section 4.3).
 PANEL_COLORS = ((18, 20, 18), (205, 206, 198), (202, 174, 62), (164, 63, 55))
 CODE_NAMES = ("black", "white", "yellow", "red")
 
@@ -159,10 +160,11 @@ def fit_image(img: Image.Image, mode: str = "cover", size: tuple[int, int] = (WI
 class RenderResult:
     codes: bytearray  # Upright, one code per pixel.
     frame: bytes  # 30,000 bytes ready for transmission.
+    inks: tuple = PANEL_COLORS  # The colours the preview is shown in.
 
     def preview_image(self) -> Image.Image:
         """Return a preview using the measured panel colours."""
-        lut = bytes(c for code in self.codes for c in PANEL_COLORS[code])
+        lut = bytes(c for code in self.codes for c in self.inks[code])
         return Image.frombytes("RGB", (WIDTH, HEIGHT), lut)
 
     def preview_png(self) -> bytes:
@@ -172,37 +174,50 @@ class RenderResult:
 
 
 # How an item's colours become the panel's four inks; each item has its own. classic: the PicPak app's own
-# render, byte for byte. better: against the colours a real panel shows (render/photo.py); photos are
-# dithered, text and graphics stay crisp.
-COLOUR_STYLES = ("classic", "better")
+# render, byte for byte. better: against inks measured by PAPERBOI (render/photo.py). measured: by the share of each
+# ink, from the palette in the panel's profile (render/inks.py). Photos are dithered, text and graphics stay crisp.
+COLOUR_STYLES = ("classic", "better", "measured")
+# The style new items start with, unless Settings says otherwise. Items without a style of their own stay classic.
+NEW_ITEM_STYLE = "measured"
+UNKNOWN_STYLE = "Choose measured, better or classic"
 
 
 def item_colour_style(item: dict | None) -> str:
-    """The photo style of an item: its own choice, else classic."""
+    """The colour style of an item: its own choice, else classic."""
     style = (item or {}).get("colour_style")
     return style if style in COLOUR_STYLES else "classic"
 
 
-def render_rgb(rgb: bytes, style: str = "classic") -> RenderResult:
-    """Render a photo, dithered in this photo style."""
+def quantize(
+    rgb: bytes,
+    photo: bool,
+    style: str = "classic",
+    width: int = WIDTH,
+    height: int = HEIGHT,
+    inks: tuple = PANEL_COLORS,
+) -> bytearray:
+    """The ink code of each pixel in this colour style: a photo dithered, anything else crisp."""
+    if style == "measured":
+        from .inks import quantize_graphic_inks, quantize_photo_inks
+
+        return (quantize_photo_inks if photo else quantize_graphic_inks)(rgb, width, height, inks)
     if style == "better":
-        from .photo import quantize_photo
+        from .photo import quantize_flat_inks, quantize_photo
 
-        codes = quantize_photo(rgb)
-    else:
-        codes = quantize_dither(rgb)
-    return RenderResult(codes, pack(codes))
+        return (quantize_photo if photo else quantize_flat_inks)(rgb, width, height)
+    return (quantize_dither if photo else quantize_flat)(rgb, width, height)
 
 
-def render_flat(rgb: bytes, style: str = "classic") -> RenderResult:
+def render_rgb(rgb: bytes, style: str = "classic", inks: tuple = PANEL_COLORS) -> RenderResult:
+    """Render a photo, dithered in this colour style."""
+    codes = quantize(rgb, True, style, inks=inks)
+    return RenderResult(codes, pack(codes), inks)
+
+
+def render_flat(rgb: bytes, style: str = "classic", inks: tuple = PANEL_COLORS) -> RenderResult:
     """Render crisp text and graphics without error diffusion, in this colour style."""
-    if style == "better":
-        from .photo import quantize_flat_inks
-
-        codes = quantize_flat_inks(rgb)
-    else:
-        codes = quantize_flat(rgb)
-    return RenderResult(codes, pack(codes))
+    codes = quantize(rgb, False, style, inks=inks)
+    return RenderResult(codes, pack(codes), inks)
 
 
 def render_image(source: BinaryIO | Image.Image, mode: str = "cover") -> RenderResult:

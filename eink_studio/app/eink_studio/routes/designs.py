@@ -24,6 +24,7 @@ from eink_studio.panels import (
     design_render,
     draw_template,
     framed,
+    default_colour_style,
     photo_picture,
     render_for,
 )
@@ -34,6 +35,7 @@ from eink_studio.render import (
     COLOUR_STYLES,
     WIDTH,
     fit_image,
+    UNKNOWN_STYLE,
     item_colour_style,
     render_flat,
     render_rgb,
@@ -81,11 +83,13 @@ def build_router(settings: Settings):
         if len(data) > MAX_UPLOAD:
             raise HTTPException(413, "Image exceeds 20 MB")
         try:
-            portrait = shape == "portrait"
-            upright = fit_image(
-                Image.open(io.BytesIO(data)), size=(HEIGHT, WIDTH) if portrait else (WIDTH, HEIGHT)
-            )
-            result = render_for(PANELS["picpak_42"], upright, True, portrait)
+            portrait, panel = shape == "portrait", PANELS["picpak_42"]
+            size, style = (HEIGHT, WIDTH) if portrait else (WIDTH, HEIGHT), default_colour_style(settings)
+            if style == "measured":
+                upright = photo_picture(photo_pair(data)[1], shape, {}, size, panel["colours"], style)
+            else:
+                upright = fit_image(Image.open(io.BytesIO(data)), size=size)
+            result = render_for(panel, upright, True, portrait, style)
         except Exception as err:  # noqa: BLE001 - onbekende of kapotte image
             raise HTTPException(400, f"Could not read image: {err}") from err
         return Response(content=result.preview, media_type="image/png")
@@ -106,10 +110,14 @@ def build_router(settings: Settings):
         values: str = Form("{}"),
         file: UploadFile | None = File(None),
         shape: str = Form("landscape"),
+        style: str | None = Form(None),
     ) -> Response:
-        """Render a template preview in measured panel colors, laid out for a landscape or portrait screen."""
+        """Render a template preview in measured panel colors, laid out for a landscape or portrait screen, in this
+        colour style (else the one new items start with)."""
         if shape not in SHAPES:
             raise HTTPException(422, "Choose landscape or portrait")
+        if style is not None and style not in COLOUR_STYLES:
+            raise HTTPException(422, UNKNOWN_STYLE)
         source = None
         if file:
             data = file.file.read(MAX_UPLOAD + 1)
@@ -126,7 +134,8 @@ def build_router(settings: Settings):
             )
             spec = next((item for item in TEMPLATE_SPECS if item["id"] == template_id), None)
             photo = bool(spec and spec.get("type") == "photo")
-            result = render_for(PANELS["picpak_42"], template, photo, portrait)
+            style = style or default_colour_style(settings)
+            result = render_for(PANELS["picpak_42"], template, photo, portrait, style)
         except ValueError as err:
             raise HTTPException(422, str(err)) from err
         return Response(content=result.preview, media_type="image/png")
@@ -408,7 +417,7 @@ def build_router(settings: Settings):
                 raise HTTPException(400, f"Could not read the drawing: {err}") from err
         if "colour_style" in payload:
             if payload["colour_style"] not in COLOUR_STYLES:
-                raise HTTPException(422, "Choose classic or better")
+                raise HTTPException(422, UNKNOWN_STYLE)
             metadata["colour_style"] = payload["colour_style"]
         if item_type == "photo":
             original_path = path / "original.png"
@@ -451,6 +460,7 @@ def build_router(settings: Settings):
                     metadata,
                     (400, 300),
                     PANELS["picpak_42"]["colours"],
+                    item_colour_style(metadata),
                 )
             else:
                 original = fit_image(framed(Image.open(original_path).convert("RGB"), "landscape", metadata))

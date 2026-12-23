@@ -31,7 +31,7 @@ Everything lives in one app. There is no separate server, firmware download or H
 - Presses arrive in Home Assistant as an `eink_studio_button` event and an event entity, ready for automations.
 
 ### Library
-Content is made from items. Every item is rendered into the panel's four colours, with a live preview.
+Content is made from items. Every item is rendered into the panel's four colours, with a live preview. The preview uses the ink colours measured on a real PicPak by [GottZ/open-PicPak](https://github.com/GottZ/open-PicPak) (`documentation/device.md`), and new items are mixed from those inks. In the editor you can compare an item without and with that, and choose the style per item.
 
 | Item | What it shows |
 | --- | --- |
