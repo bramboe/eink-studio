@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.47
+
+### Fixed
+- A frame that went back to its original firmware was found, but could not be added or installed again. The Bluetooth proxy still remembered what the E-Ink Studio firmware offered. The app now notices this, clears that memory and connects again.
+
+### Good to know
+- Restart Home Assistant once after this update: the integration has changed.
+- Tested with a simulated frame, not yet with a real frame and proxy.
+
 ## 0.1.46
 
 ### Added
