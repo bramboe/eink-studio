@@ -30,6 +30,7 @@ ROUTES = [
     ("POST", re.compile(r"/api/v1/device/(discover|register)")),
     ("GET", re.compile(r"/api/v1/device/[a-z0-9_-]{1,64}/frame")),
     ("POST", re.compile(r"/api/v1/device/[a-z0-9_-]{1,64}/status")),
+    ("GET", re.compile(r"/api/v1/device/[a-z0-9_-]{1,64}/firmware")),
     ("GET", re.compile(r"/api/v1/image/[A-Za-z0-9_-]{1,64}")),
 ]
 QUERY = re.compile(r"[A-Za-z0-9_=&-]{0,120}")

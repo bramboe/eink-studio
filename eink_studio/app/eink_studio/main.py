@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__, wifi_frames
 from .config import Settings, load_settings
 from .frame_server import create_frame_app
+from .frame_updates import Updates
 from .ha_installer import bundled_version, ensure_integration
 from .move import import_moved_data
 from .panels import give_items_their_style, public_panels
@@ -91,12 +92,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         }
 
     waiting = wifi_frames.Waiting()
-    screens = devices.build_router(settings, waiting)
+    updates = Updates()
+    screens = devices.build_router(settings, waiting, updates)
     app.include_router(screens)
     for module in (designs, firmware, playlists_rules, ha, sources, library):
         app.include_router(module.build_router(settings))
     # Served on its own port, see __main__: the app itself must not be open to the network.
-    app.state.frame_app = create_frame_app(settings, waiting, screens.press_button)
+    app.state.frame_app = create_frame_app(settings, waiting, screens.press_button, updates)
 
     @app.get("/")
     async def index() -> Response:

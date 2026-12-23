@@ -17,4 +17,5 @@ bool power_button_held(void);     // GPIO2 currently pressed (active-low)
 btn_gesture_t power_boot_gesture(bool has_original);
 
 void power_sleep_until_button(void);       // no return
+void power_nap(void);                       // a few seconds: a clean start with an idle radio, no return
 void power_deep_sleep(uint32_t seconds);   // timer + button wake, no return

@@ -12,6 +12,8 @@ from unittest.mock import AsyncMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
 
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
@@ -235,6 +237,11 @@ class BundleTests(unittest.TestCase):
         self.assertIn(version.encode(), bundle["parts"][0x20000])
         rows = flasher.partitions(bundle["parts"][0x8000])
         self.assertLessEqual({("nvs", 0x9000), ("otadata", 0x10000), ("ota_0", 0x20000)}, rows)
+        # Frames refuse an update that is not signed with the key they know.
+        key = re.search(r'define UPDATE_KEY\s+"([^"]+)"', source.read_text())[1]
+        public = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), bytes.fromhex(key))
+        text = flasher.signed_text(version, bundle["app"])
+        public.verify(bytes.fromhex(bundle["update"]["signature"]), text, ec.ECDSA(hashes.SHA256()))
         for private in (b"/Users/", b"/home/", b"/private/"):
             self.assertFalse(any(private in data for data in bundle["parts"].values()))
 

@@ -14,7 +14,7 @@
 #define CONFIG_SERIAL_MAX  32
 
 // What the panel shows when it is not an image from the app.
-typedef enum { SPLASH_NONE = 0, SPLASH_SETUP, SPLASH_READY, SPLASH_LOW_BATTERY,
+typedef enum { SPLASH_NONE = 0, SPLASH_SETUP, SPLASH_READY, SPLASH_LOW_BATTERY, SPLASH_ACCEPTED,
                SPLASH_UNKNOWN = 255 } splash_t;
 
 esp_err_t config_init(void);

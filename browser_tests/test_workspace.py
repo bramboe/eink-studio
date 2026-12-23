@@ -659,6 +659,7 @@ def test_a_frame_gets_its_wifi_from_add_screen(page, app_url):
     code.fill("482 915")
     code.press("Enter")
     expect(page.locator("#wifi-ssid")).to_be_visible()
+    expect(page.locator("#wifi-found")).to_contain_text("Code accepted")
     expect(page.locator("#wifi-ssid option").first).to_contain_text("Home <b>")
     page.locator("#wifi-ssid").select_option("Café")
     expect(page.locator("#wifi-password")).to_be_hidden()
@@ -1173,3 +1174,54 @@ def test_several_new_frames_are_added_in_one_go(page, app_url):
     expect(page.locator("#screen-dialog")).to_be_hidden()
     assert added == ["Kitchen", "Hall"]
     assert not errors, errors
+
+
+def test_update_firmware_over_wifi(page, app_url):
+    """The button on Home and on the screen's page, waiting, cancelling and what went wrong."""
+    errors, asked = [], []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    update = {"version": "0.1.9", "how": "wifi", "state": None, "problem": None, "charge_first": False}
+
+    def devices(route):
+        rows = route.fetch().json()
+        rows[0] |= {
+            "firmware": {"mode": "wifi", "version": "0.1.5"},
+            "update": dict(update),
+            "removing": False,
+        }
+        rows[0] |= {"battery_percent": 80, "available": True}
+        route.fulfill(json=rows)
+
+    def ask(route):
+        asked.append(route.request.method)
+        update.update(state="waiting" if route.request.method == "POST" else None, problem=None)
+        route.fulfill(json=update)
+
+    page.route("**/api/devices", devices)
+    page.route("**/api/devices/*/firmware-update", ask)
+    page.goto(app_url)
+    row = page.locator(".att-row", has_text="Firmware 0.1.9 for")
+    row.get_by_role("button", name="Update").click()
+    expect(row).to_have_count(0)
+    page.goto(app_url + "/#/screens")
+    page.reload()
+    screen = page.evaluate("fetch('api/devices').then(r => r.json()).then(d => d[0].id)")
+    page.goto(f"{app_url}/#/screens/{screen}")
+    note = page.locator(".sdp-update")
+    expect(note).to_contain_text("fetches it at its next check-in")
+    note.get_by_role("button", name="Cancel").click()
+    expect(note).to_contain_text("This frame has 0.1.5")
+    note.get_by_role("button", name="Update firmware").click()
+    expect(note).to_contain_text("fetches it at its next check-in")
+    assert asked == ["POST", "DELETE", "POST"]
+    for change, text in (
+        ({"state": "installing"}, "takes a few minutes"),
+        ({"state": "failed", "problem": "Nothing <b>changed</b>."}, "Nothing <b>changed</b>."),
+        ({"state": None, "charge_first": True}, "at least 40%"),
+        ({"how": "again"}, "Install it once more"),
+    ):
+        update.update(change)
+        page.reload()
+        expect(note).to_contain_text(text)
+    expect(note.get_by_role("button")).to_have_count(0)
+    assert not errors

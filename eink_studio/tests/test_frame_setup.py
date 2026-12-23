@@ -179,6 +179,27 @@ class ViewTests(unittest.TestCase):
         self.assertEqual((frame.joined["ssid"], frame.joined["password"]), ("Home", PASSWORD))
         self.assertNotIn(PASSWORD, "\n".join(logs.output))
 
+    def test_joining_waits_while_the_frame_shows_that_the_code_was_right(self):
+        frame, tries = Frame(), []
+        arrive = frame.__aenter__
+
+        class Away:
+            async def __aenter__(self):
+                tries.append(1)
+                if len(tries) < 3:
+                    raise BleakError("not there")
+                return await arrive()
+
+            async def __aexit__(self, *_):
+                pass
+
+        with patch.object(setup.asyncio, "sleep", AsyncMock()):
+            self.assertEqual(self.join(Away()), (200, {"connected": True}))
+            self.assertEqual(len(tries), 3)
+            tries.clear()
+            self.assertIn("Lost contact", self.ask(Away())[1]["error"])  # the code itself is not waited for
+            self.assertEqual(len(tries), 1)
+
     def test_a_wrong_code_says_so_and_five_close_the_frame(self):
         frame = Frame()
         for _ in range(5):

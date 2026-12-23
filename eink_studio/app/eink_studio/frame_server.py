@@ -19,6 +19,7 @@ from fastapi.responses import JSONResponse, Response
 from . import __version__, wifi_frames
 from .config import Settings
 from .devices import checkin, get_device, get_device_state, image_path, update_device
+from .frame_updates import Updates
 from .render import FRAME_BYTES, render_flat
 from .render.identify import identify_image
 from .start_screen import start_screen
@@ -57,12 +58,13 @@ def _number(value, low: int, high: int) -> int | None:
     return value if type(value) is int and low <= value <= high else None
 
 
-def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press) -> FastAPI:
+def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, updates=None) -> FastAPI:
     """`press(device_id, {"press": …})` does what the button is set to, as in the app."""
     app = FastAPI(
         title="E-Ink Studio frames", version=__version__, docs_url=None, redoc_url=None, openapi_url=None
     )
     downloads: dict[str, dict] = {}
+    updates = updates or Updates()
 
     def screen_for(request: Request, frame_id: str) -> dict:
         scheme, _, key = request.headers.get("authorization", "").partition(" ")
@@ -178,6 +180,21 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press) ->
         update_device(settings, found["id"], got)
         return Response(found["data"], media_type="application/octet-stream")
 
+    @app.get("/api/v1/device/{frame_id}/firmware")
+    async def firmware(request: Request, frame_id: str) -> Response:
+        """One part of the firmware, for a frame whose update was asked for in the app."""
+        device = screen_for(request, frame_id)
+        text = request.query_params.get("part", "")
+        number = int(text) if text.isascii() and text.isdigit() and len(text) < 5 else -1
+        asked, update = device.get("firmware_update"), updates.for_screen(device)
+        data = updates.part(number) if number >= 0 else b""
+        if not data or not update or update["state"] not in ("waiting", "installing"):
+            raise HTTPException(404, "There is no firmware for this frame")
+        changed = updates.after_part(asked, number)
+        if changed:
+            update_device(settings, device["id"], {"firmware_update": changed})
+        return Response(data, media_type="application/octet-stream")
+
     @app.post("/api/v1/device/{frame_id}/status")
     async def status(request: Request, frame_id: str) -> dict:
         device = screen_for(request, frame_id)
@@ -199,8 +216,14 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press) ->
             return {"next_poll_s": 86400, "server_time": int(time.time())}
         device = checkin(settings, device["id"])
         seconds = wifi_frames.next_wake(device["settings"])
-        update_device(settings, device["id"], {"next_checkin": wifi_frames.expected_at(seconds)})
+        remember, offer = updates.after_report(device, payload.get("update_error"))
+        update_device(
+            settings,
+            device["id"],
+            {"next_checkin": wifi_frames.expected_at(seconds), "firmware_update": remember},
+        )
         return {
+            **({"update": offer} if offer else {}),
             "config": {"sleep_interval_s": device["settings"]["checkin_minutes"] * 60},
             "next_poll_s": seconds,
             "server_time": int(time.time()),

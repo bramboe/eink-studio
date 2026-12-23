@@ -96,6 +96,9 @@ function attentionItems() {
       await refresh("devices", "playlists", "rules"); toast("The screen stays, with its content back.");
     } });
     else if (d.available === false) rows.push({ tone: "warn", text: `${d.name} is out of reach`, sub: "Move it closer to a Bluetooth proxy, or check its battery.", label: "Open", run: () => openScreen(d) });
+    else if (d.update?.state === "failed") rows.push({ key: `update-${d.id}-${d.update.version}`, tone: "warn", text: `${d.name} was not updated`, sub: d.update.problem, label: "Open", run: () => openScreen(d) });
+    else if (d.update?.how === "wifi" && !d.update.state && !d.update.charge_first) rows.push({ key: `update-${d.id}-${d.update.version}`, tone: "info", text: `Firmware ${d.update.version} for ${d.name}`, sub: "It installs over Wi-Fi at the next check-in.", label: "Update", done: "The frame updates at its next check-in.",
+      run: async () => { await api(`devices/${enc(d.id)}/firmware-update`, { method: "POST" }); await refresh("devices"); } });
     else if (d.battery_percent != null && d.battery_percent <= 40) {
       const m = Number(d.settings?.checkin_minutes) || 30, conn = d.settings?.connection;
       const tone = d.battery_percent <= 20 ? "bad" : "warn", text = `${d.name} battery at ${d.battery_percent}%`;

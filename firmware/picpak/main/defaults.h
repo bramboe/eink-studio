@@ -5,9 +5,16 @@
 #pragma once
 
 #ifndef FW_VERSION
-#define FW_VERSION                 "0.1.4"
+#define FW_VERSION                 "0.1.5"
 #endif
 #define DEVICE_KIND                "picpak_studio"   // how the app recognises this firmware
+
+// Updates are only accepted with a signature from the owner of this key (tools/signing.py).
+#define UPDATE_KEY                 "043ff691f5d909f2d60f194f70c0296124c81f98d362beb8a5b0081b4315028d178663608d2825cfe62649b490b60b16d6eff2908ef1d75291a29709790de3456e"
+#define UPDATE_MIN_BATTERY         40                // percent, as for an installation over Bluetooth
+#define TRIAL_VISITS               4                 // tries to reach the app before the previous version returns
+#define TRIAL_PAUSE_MS             5000
+#define NAP_S                      2                 // an update, or a screen during the setup, gets a start of its own
 
 #define DEFAULT_WAVEFORM           2                 // the panel's own full-colour refresh
 

@@ -99,6 +99,30 @@ async function sendToFrame(d, note, button) {
   } catch (e) { note.textContent = e.message; button.disabled = false; }
 }
 
+/* ---------- Firmware over Wi-Fi ---------- */
+function updateNote(d) {
+  const u = d.update; if (!u || d.removing) return null;
+  const box = el("div", "banner sdp-send sdp-update"), text = el("p"), say = (lead, rest) => { text.replaceChildren(el("b", "", lead), " " + rest); };
+  text.setAttribute("role", "status"); box.append(text);
+  const act = (label, method, done) => {
+    const b = el("button", method === "POST" ? "btn tint" : "btn text", label); b.type = "button";
+    b.onclick = async () => { b.disabled = true; try { await api(`devices/${enc(d.id)}/firmware-update`, { method }); await refresh("devices"); toast(done); } catch (e) { toast(e.message); b.disabled = false; } };
+    box.append(b);
+  };
+  const start = label => act(label, "POST", "The frame updates at its next check-in.");
+  if (u.how === "again") say(`Firmware ${u.version} is available.`, "This version cannot update itself yet. Install it once more; after that, updates arrive over Wi-Fi. Installed over Bluetooth? Hold the button for 20 seconds until the original firmware is back, then open Add screen. Installed over USB? Connect the cable and open Add screen.");
+  else if (u.state === "installing") say(`Installing firmware ${u.version}.`, "This takes a few minutes. The frame keeps showing its image and restarts by itself.");
+  else if (u.state === "waiting") {
+    say(`Firmware ${u.version} is ready.`, u.charge_first ? "The frame waits until its battery is at 40% or more. Charge it." : "The frame fetches it at its next check-in. Tap its button to start now.");
+    act("Cancel", "DELETE", "The update is cancelled.");
+  } else if (u.state === "failed") { say("The frame was not updated.", u.problem); start("Try again"); }
+  else {
+    say(`Firmware ${u.version} is available.`, u.charge_first ? "Charge the frame to at least 40% first." : `This frame has ${d.firmware.version}. Your screen settings and content stay.`);
+    if (!u.charge_first) start("Update firmware");
+  }
+  return box;
+}
+
 /* ---------- Overview ---------- */
 function overview(d, body) {
   const pl = playlistById(base(d)?.playlist_id), items = pl?.design_ids || [], idx = d.playback?.index ?? 0;
@@ -119,6 +143,7 @@ function overview(d, body) {
     const due = d.next_checkin && Date.parse(d.next_checkin) > Date.now() ? ", around " + time(d.next_checkin) : "";
     main.append(el("p", "banner", d.last_seen && d.next_checkin ? `The frame gets this at its next check-in${due}. Tap its button to wake it now.` : "Waiting for the frame to connect. It calls again within a minute or so; tap its button to wake it now."));
   }
+  const update = updateNote(d); if (update) main.append(update);
   const show = el("section", "card sdp-show"); show.setAttribute("aria-label", "What it shows");
   show.innerHTML = `<div class="sdp-stage"><button type="button" class="hbtn view-toggle sdp-orig"></button><div class="sdp-frame"><div class="sdp-panel"></div></div><span class="hint sdp-cap"></span></div>
     <div class="sdp-now"><div class="sdp-facts3"></div><div class="sdp-next"></div></div>`;
