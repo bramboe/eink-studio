@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.40
+
+### Added
+- Install E-Ink Studio firmware on a PicPak over Bluetooth, without a cable (experimental). It goes next to the original firmware, which stays on the frame together with its photos. Choose "Install firmware" in Add screen. It takes about 10 to 30 minutes and needs at least 40% battery.
+- Go back to the original firmware on such a frame: hold its button for 20 seconds until the light stays on, then let go. The frame also goes back by itself after four starts that do not reach the setup screen.
+
+### Changed
+- Installing over USB is still possible, under "Use a USB cable instead".
+
+### Good to know
+- Restart Home Assistant once after this update, so it loads the part that sends the firmware.
+- Installing over Bluetooth has been tested with a simulated frame only, not on a real one yet. If the firmware crashes very early, only a USB cable can bring the frame back.
+- A frame that already has E-Ink Studio firmware cannot be updated from the app yet.
+
 ## 0.1.39
 
 ### Added
