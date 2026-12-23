@@ -63,10 +63,12 @@ class FakeFrame:
     """A stock V1.1 frame as picpak-ble documents it, with real photos in slots 1 and 500."""
 
     mtu_size = 517
+    fail_on = None
 
-    def __init__(self, used=(1, 500), upload_status=0, silent=False):
+    def __init__(self, used=(1, 500), upload_status=0, silent=False, chatty=False):
         self.slots = {slot: b"photo" for slot in used}
         self.shown, self.upload_status, self.silent = 1, upload_status, silent
+        self.chatty = chatty  # says something unrelated during an upload
         self.staged, self.notify, self.routes = b"", {}, []
 
     async def __aenter__(self):
@@ -85,6 +87,8 @@ class FakeFrame:
     async def write_gatt_char(self, channel, packet, response):
         type_, body = packet[1], packet[2:-1]
         self.routes.append((channel, type_))
+        if type_ == self.fail_on:
+            raise OSError("write failed")
         if self.silent:
             return
         if type_ == 0x08 and channel == "FF02":  # on FF01 a real frame says nothing
@@ -102,6 +106,8 @@ class FakeFrame:
             self._reply("FF01", b"\xaa\x33" + body[:2] + b"\0\xff")
         elif type_ == 0x01:
             self.staged += body[6:]
+            if self.chatty and body[2] == 0:
+                self._reply("FF01", b"\xaa\x02" + body[:2] + b"\0\xff")
         elif type_ == 0x04:
             assert body[3:] == hashlib.md5(self.staged).digest()
             if not self.upload_status:
@@ -176,8 +182,22 @@ class Exchanging(unittest.TestCase):
             _exchange(frame, self.image)
         self.assertEqual((caught.exception.slot, frame.shown), (499, 1))
 
+    def test_an_unrelated_message_does_not_stop_the_upload(self):
+        frame = FakeFrame(chatty=True)
+        self.assertEqual(_exchange(frame, self.image)["slot"], 499)
+        self.assertEqual((frame.slots[499], frame.shown), (self.image, 499))
+
+    def test_a_failure_names_the_step(self):
+        frame = FakeFrame()
+        frame.fail_on = 0x01
+        with (
+            self.assertLogs(stock._LOGGER, "WARNING"),
+            self.assertRaisesRegex(stock.FrameError, "while sending the image"),
+        ):
+            _exchange(frame, self.image)
+
     def test_a_narrow_connection_uses_smaller_packets_or_says_so(self):
-        self.assertEqual([proto.stock_chunk(m) for m in (517, 212, 150)], [200, 200, 118])
+        self.assertEqual([proto.stock_chunk(m) for m in (517, 212, 150)], [118, 118, 118])
         self.assertLessEqual(len(proto.image_packets(1, bytes(30000), 118)), 255)
         with self.assertRaises(proto.UnsupportedFrame):
             proto.stock_chunk(23)

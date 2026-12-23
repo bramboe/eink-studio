@@ -154,7 +154,7 @@ def build_router(settings: Settings):
             "services/eink_studio/" + service,
             payload,
             return_response=True,
-            timeout=110 if "frame" in payload else 25,
+            timeout=160 if "frame" in payload else 25,
         )
         response = result.get("service_response") if isinstance(result, dict) else None
         if not isinstance(response, dict):

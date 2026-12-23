@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 
 from bleak import BleakClient, BleakError
 from homeassistant.exceptions import HomeAssistantError
 
 from . import protocol as p
 from .ble import normalize_uuid
+
+_LOGGER = logging.getLogger(__name__)
 
 PAIRING_HINT = "Hold the round button for about 3 seconds until the light is on, then try again."
 
@@ -27,6 +30,9 @@ class _Session:
     def __init__(self, client: BleakClient) -> None:
         self._client = client
         self._replies: asyncio.Queue[bytes] = asyncio.Queue()
+        self.step = "connecting"  # what was going on, for when it fails
+        self.seen: list[str] = []  # the start of every reply, for the log
+        self.upload_answered = False
 
     async def start(self) -> None:
         for channel in (p.CHR_CONTROL, p.CHR_IMAGE):
@@ -35,6 +41,8 @@ class _Session:
             def received(_sender, data, joiner=joiner) -> None:
                 frame = joiner.feed(bytes(data))
                 if frame is not None:
+                    self.seen.append(frame[:8].hex(" "))
+                    self.upload_answered = self.upload_answered or frame[1] == 0x05
                     self._replies.put_nowait(frame)
 
             await self._client.start_notify(normalize_uuid(channel), received)
@@ -50,10 +58,6 @@ class _Session:
                 if frame[1] == type_:
                     return frame
 
-    def rejected(self) -> bool:
-        """Whether something arrived while image packets were still going out."""
-        return not self._replies.empty()
-
     async def ask(self, packet: bytes, reply_type: int, timeout: float = 8) -> bytes:
         while not self._replies.empty():
             self._replies.get_nowait()
@@ -64,19 +68,23 @@ class _Session:
 async def _show(session: _Session, client: BleakClient, frame: bytes, slot: int, used: set[int]) -> None:
     """Write the image to our slot and put it on the panel."""
     chunk = p.stock_chunk(getattr(client, "mtu_size", 0) or 0)
+    session.step = "making room for the image"
     if slot in used:  # only ever our own slot, see choose_slot
         if p.parse_slot_status(await session.ask(p.delete_packet(slot), 0x33), 0x33, slot):
             raise FrameError("The frame did not free the memory for a new image.", slot)
         await asyncio.sleep(0.5)  # the frame needs a moment before the slot can be written again
+    session.step = "sending the image"
     for packet in p.image_packets(slot, frame, chunk):
-        if session.rejected():
+        if session.upload_answered:  # refused early; any other message says nothing about the upload
             break
         await session.send(packet)
         await asyncio.sleep(0.015)
-    if not session.rejected():
+    if not session.upload_answered:
         await session.send(p.md5_packet(slot, frame))
+    session.step = "checking the image"
     if p.parse_slot_status(await session.reply(0x05, 15), 0x05, slot):
         raise FrameError("The frame did not accept the image. Try again.", slot)
+    session.step = "showing the image"
     if p.parse_slot_status(await session.ask(p.display_packet(slot), 0x37, 40), 0x37, slot):
         raise FrameError("The frame has the image but did not show it. Try again.", slot)
 
@@ -86,13 +94,16 @@ async def exchange_stock(info, frame: bytes | None = None, own_slot: int | None 
     if frame is not None and len(frame) != p.FRAME_BYTES:
         raise HomeAssistantError("Invalid PicPak frame size")
     slot = None
+    session = None
     try:
-        async with asyncio.timeout(100), BleakClient(info.device, timeout=15) as client:
+        async with asyncio.timeout(150), BleakClient(info.device, timeout=15) as client:
             session = _Session(client)
             await session.start()
+            session.step = "reading its details"
             identity = p.parse_stock_info(await session.ask(p.device_version_packet(), 0x08))
             identity.update(kind="frame", device_info={}, case_color=None)
             if frame is not None:
+                session.step = "reading its memory"
                 used = p.parse_slots(await session.ask(p.slots_packet(), 0x31))
                 slot = p.choose_slot(used, own_slot)
                 await _show(session, client, frame, slot, used)
@@ -101,4 +112,11 @@ async def exchange_stock(info, frame: bytes | None = None, own_slot: int | None 
     except p.UnsupportedFrame as err:
         raise FrameError(f"This PicPak could not be used: {err}.", slot) from err
     except (TimeoutError, BleakError, OSError, ValueError) as err:
-        raise FrameError(f"Lost contact with the frame. {PAIRING_HINT}", slot) from err
+        step = session.step if session else "connecting"
+        _LOGGER.warning(
+            "PicPak exchange failed while %s: %s; replies: %s",
+            step,
+            repr(err),
+            session.seen[-10:] if session else [],
+        )
+        raise FrameError(f"Lost contact with the frame while {step}. {PAIRING_HINT}", slot) from err
