@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import base64
 
+from .frame_install import FrameInstallView
 from .frame_setup import FrameSetupView
 from .nearby import exchange, kind_of, nearby
 from .protocol import stock_name
@@ -39,6 +40,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     """Set up the integration domain."""
     hass.data.setdefault(DOMAIN, {})
     hass.http.register_view(FrameSetupView(hass))
+    hass.http.register_view(FrameInstallView(hass))
     return True
 
 

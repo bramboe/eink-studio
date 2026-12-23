@@ -2,7 +2,7 @@
 
 The frame fetches its images from E-Ink Studio over Wi-Fi, sleeps in between and reports its button and battery. It is set up from the app; it has no web page, cloud or account of its own.
 
-**Experimental.** It starts, draws its screen, reads its battery and connects to Wi-Fi and the app on one real frame; the button and battery life are not tried there yet. Install it from the app: Add screen, choose a frame with stock firmware, *Install firmware*. The app makes and checks a full backup first. Never erase the whole flash: it holds data that is unique to each frame.
+**Experimental.** It starts, draws its screen, reads its battery and connects to Wi-Fi and the app on one real frame; the button and battery life are not tried there yet. Install it from the app: Add screen, choose a frame with stock firmware, *Install firmware*. Over Bluetooth it goes next to the original program, which stays on the frame. Over USB it replaces everything, after a full backup. Never erase the whole flash: it holds data that is unique to each frame.
 
 After a change here, raise `FW_VERSION` in `main/defaults.h`, build, and run `python tools/bundle.py` (Python 3.12) to put the build into the app.
 
@@ -15,6 +15,7 @@ To put a backup back by hand, write the first part without flash options: `--fla
 | Short | The single press set for this screen in the app |
 | About 5 seconds | The long press set for this screen in the app; also tries again when the battery was empty |
 | 10 seconds | Set up again, for example for another network |
+| 20 seconds | Back to the original program, if this firmware was installed over Bluetooth. The light stops blinking and stays on |
 
 ## Build and test
 

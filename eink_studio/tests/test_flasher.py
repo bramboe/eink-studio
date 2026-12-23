@@ -1,16 +1,18 @@
 """Firmware over USB, against a pretend chip: the order of the work and what happens when it is interrupted."""
 
+import base64
 import hashlib
 import re
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from eink_studio import flasher
@@ -31,7 +33,7 @@ def _table(*rows):
 
 def stock_flash():
     flash = bytearray(b"\xff" * FLASH_SIZE)
-    flash[0:4] = b"\xe9\x03\x02\x1f"  # says 2 MB, although the chip is larger: must stay so
+    flash[0:4] = b"\xe9\x03\x02\x5f"  # says 32 MB, where our own says 16: must stay so
     flash[0x8000:0x8C00] = _table((b"nvs", 0x9000), (b"ota_0", 0x50000), (b"storage", 0x350000))
     text = b'{"serial_number":"D6AB12W"}'
     flash[0x9100 : 0x9100 + len(text)] = text
@@ -245,6 +247,39 @@ class BundleTests(unittest.TestCase):
 
 
 GENERATED = "83814c9f7b274b2c9556e9b8795d6214f9c72bca72c7a20c3ae1297fad7f7a08"
+
+
+class OverBluetooth(unittest.TestCase):
+    def client(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        app = FastAPI()
+        settings = SimpleNamespace(data_dir=Path(temp.name))
+        app.include_router(firmware.build_router(settings, Flasher(Path(temp.name))))
+        return TestClient(app)
+
+    def test_the_app_part_goes_to_home_assistant(self):
+        job = {"address": BLUETOOTH, "state": "connecting", "percent": 0, "message": None}
+        with patch.object(firmware.ha_client, "_ha_api_post", AsyncMock(return_value={"job": job})) as post:
+            answer = self.client().post(f"/api/firmware/{BLUETOOTH}/bluetooth")
+        self.assertEqual((answer.status_code, answer.json()), (202, {"job": job}))
+        endpoint, payload = post.call_args.args[1:]
+        self.assertEqual((endpoint, payload["address"]), ("eink_studio/frame_install", BLUETOOTH))
+        image = base64.b64decode(payload["image"])
+        self.assertEqual(image[0], 0xE9)
+        self.assertEqual(image[-32:], hashlib.sha256(image[:-32]).digest())
+        self.assertLessEqual(len(image), 0x180000)  # a program slot on a frame as sold
+
+    def test_reasons_reach_the_screen(self):
+        client = self.client()
+        self.assertEqual(client.post("/api/firmware/nothing/bluetooth").status_code, 422)
+        with patch.object(firmware.ha_client, "_ha_api_post", AsyncMock(return_value={"error": "Too far"})):
+            answer = client.post(f"/api/firmware/{BLUETOOTH}/bluetooth")
+        self.assertEqual((answer.status_code, answer.json()["detail"]), (409, "Too far"))
+        with patch.object(firmware.ha_client, "_ha_api_get", AsyncMock(side_effect=HTTPException(404))):
+            answer = client.get("/api/firmware/bluetooth")
+        self.assertIn("Restart Home Assistant", answer.json()["detail"])
+
 
 if __name__ == "__main__":
     unittest.main()

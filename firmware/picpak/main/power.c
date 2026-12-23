@@ -105,23 +105,26 @@ bool power_button_held(void) {
     return gpio_get_level(PIN_BTN) == 0;   // active-low
 }
 
-btn_gesture_t power_boot_gesture(void) {
+btn_gesture_t power_boot_gesture(bool has_original) {
     bool woken_by_button = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_GPIO;
     power_prepare_button();
     // A quick tap is over before the frame has started: the wake-up itself tells it was pressed.
     if (!power_button_held()) return woken_by_button ? BTN_GESTURE_SINGLE : BTN_GESTURE_NONE;
-    // The light tells how long it has been held: off, on (long press at 5 s), blinking fast (setup at 10 s).
+    // The light tells how long it has been held: off, on (long press at 5 s), blinking fast (setup at 10 s),
+    // and on again where the original program can come back (20 s).
+    const int longest = (has_original ? BTN_ORIGINAL_HOLD_MS : BTN_SETUP_HOLD_MS) + 3000;
     int waited = 0;
     int64_t started = esp_timer_get_time();
     while (power_button_held()) {
         vTaskDelay(pdMS_TO_TICKS(100));
         waited = (int)((esp_timer_get_time() - started) / 1000);
-        if (waited >= BTN_SETUP_HOLD_MS + 3000) break;   // clearly meant as setup, or a stuck button
-        if (waited >= BTN_SETUP_HOLD_MS) led_set((waited / 100) % 2 == 0);
+        if (waited >= longest) break;   // clearly meant, or a stuck button
+        if (has_original && waited >= BTN_ORIGINAL_HOLD_MS) led_set(true);
+        else if (waited >= BTN_SETUP_HOLD_MS) led_set((waited / 100) % 2 == 0);
         else led_set(waited >= BTN_LONG_HOLD_MS);
     }
     led_set(false);
-    btn_gesture_t gesture = button_release_gesture((uint32_t)waited);
+    btn_gesture_t gesture = button_release_gesture((uint32_t)waited, has_original);
     ESP_LOGI(TAG, "button held %d ms -> gesture %d", waited, (int)gesture);
     return gesture;
 }

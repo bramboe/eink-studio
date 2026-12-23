@@ -294,6 +294,8 @@ def stock_name(address: str) -> str:
 
 def stock_channel(type_: int) -> str:
     """The characteristic a stock frame expects a command on."""
+    if type_ in (0x10, 0x11):
+        return CHR_OTA
     return CHR_IMAGE if 0x06 <= type_ <= 0x0B else CHR_CONTROL
 
 
@@ -325,6 +327,14 @@ def parse_slots(frame: bytes) -> set[int]:
     if type_ != 0x31 or len(p) != STOCK_SLOTS:
         raise UnsupportedFrame("unexpected slot list")
     return {i + 1 for i, used in enumerate(p) if used}
+
+
+def parse_install_answer(frame: bytes) -> tuple[int, int]:
+    """AA 12 index(u16) status FF, after each firmware packet but the last; 0 is success. Seen in V1.1.20."""
+    type_, p = split_frame(frame)
+    if type_ != 0x12 or len(p) != 3:
+        raise UnsupportedFrame(f"unexpected reply {frame[:8].hex(' ')}")
+    return int.from_bytes(p[0:2], "little"), p[2]
 
 
 def parse_slot_status(frame: bytes, expected_type: int, slot: int) -> int:

@@ -34,8 +34,8 @@ class _Session:
         self.seen: list[str] = []  # the start of every reply, for the log
         self.upload_answered = False
 
-    async def start(self) -> None:
-        for channel in (p.CHR_CONTROL, p.CHR_IMAGE):
+    async def start(self, *channels: str) -> None:
+        for channel in channels or (p.CHR_CONTROL, p.CHR_IMAGE):
             joiner = p.Reassembler()
 
             def received(_sender, data, joiner=joiner) -> None:
@@ -58,9 +58,12 @@ class _Session:
                 if frame[1] == type_:
                     return frame
 
-    async def ask(self, packet: bytes, reply_type: int, timeout: float = 8) -> bytes:
+    def forget_replies(self) -> None:
         while not self._replies.empty():
             self._replies.get_nowait()
+
+    async def ask(self, packet: bytes, reply_type: int, timeout: float = 8) -> bytes:
+        self.forget_replies()
         await self.send(packet)
         return await self.reply(reply_type, timeout)
 

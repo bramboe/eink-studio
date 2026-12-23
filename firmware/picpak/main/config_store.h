@@ -39,8 +39,14 @@ esp_err_t config_image_painted(const char *etag);
 splash_t config_get_splash(void);
 esp_err_t config_set_splash(splash_t splash);
 
-// The serial number the frame left the factory with; the installer keeps it. Letters and digits, or empty.
+// The serial number the frame left the factory with; kept by the installer, or by the original program. Letters and digits, or empty.
 void config_get_serial(char out[CONFIG_SERIAL_MAX]);
+
+// Starts of a new installation that did not get far yet, see origin.h.
+#define STARTS_GOOD 255
+uint8_t config_get_starts(void);
+void config_set_starts(uint8_t starts);
+void config_forget(void);         // everything this firmware saved
 
 uint8_t config_get_waveform(uint8_t fallback);
 

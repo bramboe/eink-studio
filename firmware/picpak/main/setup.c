@@ -11,6 +11,7 @@
 #include "config_store.h"
 #include "defaults.h"
 #include "led.h"
+#include "origin.h"
 #include "power.h"
 #include "screens.h"
 #include "setup_code.h"
@@ -230,6 +231,7 @@ setup_result_t setup_run(const char code[7], unsigned *wrong) {
         goto stop;
     }
     ESP_LOGI(TAG, "waiting for the app");
+    origin_start_was_good();
     int64_t done_at = 0;
     bool released = !power_button_held();
     for (unsigned tick = 0;; tick++) {

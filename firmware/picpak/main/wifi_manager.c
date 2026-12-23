@@ -1,6 +1,7 @@
 // wifi_manager.c — STA connect + NTP.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 varanu5 <https://github.com/varanu5>
+#include "origin.h"
 #include "wifi_manager.h"
 #include "wifi_credentials.h"
 #include "config_store.h"
@@ -124,6 +125,7 @@ esp_err_t wifi_start_sta(void) {
     else ESP_LOGI(TAG, "hostname: %s", hostname);
 
     wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
+    if (origin_present()) cfg.nvs_enable = 0;   // the Wi-Fi settings there are those of the original program
     ESP_ERROR_CHECK(esp_wifi_init(&cfg));
     ESP_ERROR_CHECK(esp_event_handler_instance_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_evt, NULL, NULL));
     ESP_ERROR_CHECK(esp_event_handler_instance_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_evt, NULL, NULL));

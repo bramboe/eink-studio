@@ -196,6 +196,12 @@ successful if **no** fail-ACK arrives within the timeout. App-side enums:
 
 ---
 
+V1.1.20 (read from the program in a frame's own backup, not yet seen over the air): an answer is
+`AA 12 | index u16 LE | status u8 | FF`, status `00` or `FF`. Every DATA packet but the last gets one. START is
+answered only when it fails, and the first DATA answer waits until the whole slot is erased. The index is not
+checked, so packets must arrive in order. After the last packet the frame verifies the image and restarts, or
+answers with status `FF`.
+
 ## 8. Serial & device info
 
 The firmware treats the serial as an **opaque ≤30-character string**: NVS key

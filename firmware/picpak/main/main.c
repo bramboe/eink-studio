@@ -12,6 +12,7 @@
 #include "framebuf.h"
 #include "led.h"
 #include "lowbatt.h"
+#include "origin.h"
 #include "power.h"
 #include "screens.h"
 #include "setup.h"
@@ -68,6 +69,7 @@ static void battery_gate(btn_gesture_t gesture) {
     if (state == LOWBATT_NORMAL) return;
     ESP_LOGW(TAG, "battery empty (%d mV)", power_battery_mv());
     if (config_get_splash() != SPLASH_LOW_BATTERY) screen_show_battery();
+    origin_forgive_start();   // empty is not broken
     power_deep_sleep(lowbatt_wake_s());
 }
 
@@ -105,13 +107,17 @@ static uint32_t sleep_after(link_result_t result, uint32_t asked_s) {
 void app_main(void) {
     esp_reset_reason_t reason = esp_reset_reason();
     ESP_LOGI(TAG, "E-Ink Studio frame %s, start reason %d", FW_VERSION, (int)reason);
-    ESP_ERROR_CHECK(config_init());
+    esp_err_t settings = config_init();
+    if (settings != ESP_OK) origin_restore();
+    ESP_ERROR_CHECK(settings);
+    origin_count_start();
     led_init();
     led_ack();
     bool just_set_up = reason == ESP_RST_SW && s_just_set_up == JUST_SET_UP;
     s_just_set_up = 0;
 
-    btn_gesture_t gesture = power_boot_gesture();
+    btn_gesture_t gesture = power_boot_gesture(origin_present());
+    if (gesture == BTN_GESTURE_ORIGINAL) origin_restore();
     power_measure_battery();
     power_prepare_button();
     if (reason == ESP_RST_BROWNOUT) {

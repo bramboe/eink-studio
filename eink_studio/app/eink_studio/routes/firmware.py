@@ -1,10 +1,12 @@
-"""Install E-Ink Studio firmware on a frame that hangs on USB, or put the original back."""
+"""Install E-Ink Studio firmware on a frame, over Bluetooth or USB, or put a USB backup back."""
+
+import base64
 
 from fastapi import APIRouter, HTTPException
 
-from eink_studio import wifi_frames
+from eink_studio import ha_client, wifi_frames
 from eink_studio.config import Settings
-from eink_studio.flasher import Flasher, FlashError
+from eink_studio.flasher import APP, Flasher, FlashError, bundled_firmware
 
 
 def build_router(settings: Settings, flasher: Flasher | None = None):
@@ -14,6 +16,43 @@ def build_router(settings: Settings, flasher: Flasher | None = None):
     @router.get("/api/firmware")
     def firmware_status() -> dict:
         return flasher.status()
+
+    async def ask_home_assistant(call) -> dict:
+        try:
+            answer = await call
+        except HTTPException as error:
+            if error.status_code == 404:
+                raise HTTPException(502, "Restart Home Assistant once to load the new integration") from error
+            raise
+        if not isinstance(answer, dict):
+            raise HTTPException(502, "Home Assistant gave no answer")
+        if answer.get("error"):
+            raise HTTPException(409, answer["error"])
+        return answer
+
+    @router.get("/api/firmware/bluetooth")
+    async def bluetooth_status() -> dict:
+        """The Bluetooth installation Home Assistant is doing or did last: {"job": … or null}."""
+        return await ask_home_assistant(ha_client._ha_api_get(settings, "eink_studio/frame_install"))
+
+    @router.post("/api/firmware/{address}/bluetooth", status_code=202)
+    async def install_over_bluetooth(address: str) -> dict:
+        """Next to the original program, which stays on the frame."""
+        mac = wifi_frames.valid_mac(address)
+        if mac is None:
+            raise HTTPException(422, "Choose a frame")
+        try:
+            firmware = bundled_firmware()
+        except FlashError as error:
+            raise HTTPException(409, str(error)) from error
+        payload = {
+            "address": mac,
+            "version": firmware["version"],
+            "image": base64.b64encode(firmware["parts"][APP]).decode(),
+        }
+        return await ask_home_assistant(
+            ha_client._ha_api_post(settings, "eink_studio/frame_install", payload, timeout=60)
+        )
 
     @router.post("/api/firmware/{address}/{action}", status_code=202)
     def work_on_frame(address: str, action: str) -> dict:
