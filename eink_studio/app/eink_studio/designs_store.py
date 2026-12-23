@@ -144,7 +144,7 @@ def _store_design(
     type_by_template = {item["id"]: item.get("type", "photo") for item in TEMPLATE_SPECS}
     resolved_type = design_type or type_by_template.get(template_id or "", "photo")
     style = default_colour_style(settings)
-    if style != "classic" and source_image is not None:
+    if source_image is not None and (result is None or style != "classic"):
         # The callers render the classic way; a new item starts in the chosen style.
         renderer = render_rgb if resolved_type == "photo" else render_flat
         picture = fit_image(source_image)

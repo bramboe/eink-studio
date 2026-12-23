@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.48
+
+### Added
+- Weather has ready-made designs in colour. Pick one when you add weather, for the next hours, the day or the week.
+- A new colour style for PicPak screens: *True to the panel*. It mixes the four inks as they were measured on a PicPak panel. Orange stays orange, grey stays free of coloured dots and photos get lighter mid-tones.
+- Compare an item without and with colour correction in the editor, in the colours of the panel, for landscape and portrait.
+
+### Changed
+- New items start with *True to the panel*. *Richer colours* and *As in the PicPak app* are still there, per item and as the default in Settings. An earlier default in Settings moves to the new style once; choose again if you want another one.
+- Items you already have keep their own style. Change it in the editor under *Colours on a PicPak*.
+
+### Good to know
+- The ink colours were measured on another PicPak by GottZ (open-PicPak), so your frame may look a little different.
+- No new firmware is needed. The screen still refreshes in its own built-in way.
+
 ## 0.1.47
 
 ### Fixed

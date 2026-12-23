@@ -6,7 +6,6 @@ from datetime import datetime, timezone
 
 
 from .config import Settings
-from .render import render_flat, render_rgb
 from .render.templates import TEMPLATE_SPECS, create_template
 from .schedule import (
     list_rules,
@@ -51,11 +50,10 @@ def _store_example(
 ) -> dict:
     spec = next(item for item in TEMPLATE_SPECS if item["id"] == template_id)
     image = create_template(template_id, values)
-    result = (render_rgb if spec.get("type") == "photo" else render_flat)(image.tobytes())
     return _store_design(
         settings,
         name,
-        result,
+        None,  # rendered once, in the style new items start with
         template_id=template_id,
         template_values=values,
         source_refresh=refresh,
