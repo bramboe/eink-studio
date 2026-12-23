@@ -365,6 +365,10 @@ class InstallingOverBluetooth(unittest.TestCase):
         self.assertEqual(frame.routes, [])
 
 
+class _Request(dict):
+    """A request that can also have a body."""
+
+
 class InstallView(unittest.TestCase):
     """The part in Home Assistant that starts an installation and says how far it is."""
 
@@ -428,8 +432,85 @@ class InstallView(unittest.TestCase):
         payload = {**self.good, "screen": base64.b64encode(bytes(30000)).decode()}
         first, second, last = self.run_install(send, payload)
         self.assertEqual(first[1]["job"]["state"], "connecting")
-        self.assertIn("Another frame", second[1]["error"])
+        self.assertIn("already being installed", second[1]["error"])
         self.assertEqual(last[1]["job"]["state"], "done")
+
+    def run_several(self, send, count, during):
+        """Start `count` frames at once; `during(view, get)` looks on while they are busy."""
+        addresses = [f"02:00:00:00:00:{n:02X}" for n in range(1, count + 1)]
+        self.near = {a: types.SimpleNamespace(kind="frame", address=a) for a in addresses}
+
+        async def scenario():
+            tasks = []
+            hass = types.SimpleNamespace(
+                async_create_background_task=lambda work, _name: tasks.append(asyncio.ensure_future(work))
+            )
+            view = self.module.FrameInstallView(hass)
+
+            def request(payload=None):
+                async def body():
+                    return payload
+
+                made = _Request(hass_user=types.SimpleNamespace(is_admin=True))
+                made.json = body
+                return made
+
+            async def states():
+                jobs = (await view.get(request()))[1]["jobs"]
+                return [job["state"] for job in jobs]
+
+            for address in addresses:
+                await view.post(request({**self.good, "address": address}))
+                await asyncio.sleep(0)
+            await during(addresses, states)
+            await asyncio.gather(*tasks)
+            return await states()
+
+        real_sleep = asyncio.sleep
+        with (
+            patch.object(self.module, "send_firmware", send),
+            patch.object(self.module.asyncio, "sleep", lambda _seconds: real_sleep(0)),
+        ):
+            return asyncio.run(scenario())
+
+    def test_two_at_a_time_and_the_rest_waits(self):
+        busy, most, gates = set(), [], {}
+
+        async def send(info, *_args):
+            busy.add(info.address)
+            most.append(len(busy))
+            gates[info.address] = asyncio.Event()
+            await gates[info.address].wait()
+            busy.discard(info.address)
+            self.near[info.address] = types.SimpleNamespace(kind="studio")
+
+        async def during(addresses, states):
+            self.assertEqual(await states(), ["connecting", "connecting", "waiting"])
+            # The third stops listening before it is its turn.
+            waiting = self.near.pop(addresses[2])
+            gates[addresses[0]].set()
+            for _ in range(20):
+                await asyncio.sleep(0)
+            self.assertEqual(await states(), ["done", "connecting", "button"])
+            self.near[addresses[2]] = waiting
+            while addresses[2] not in gates:
+                await asyncio.sleep(0)
+            for gate in gates.values():
+                gate.set()
+
+        self.assertEqual(self.run_several(send, 3, during), ["done", "done", "done"])
+        self.assertEqual(max(most), 2)
+
+    def test_one_failure_leaves_the_others_alone(self):
+        async def send(info, *_args):
+            if info.address.endswith("01"):
+                raise stock.FrameError("Charge the frame first.")
+            self.near[info.address] = types.SimpleNamespace(kind="studio")
+
+        async def during(_addresses, _states):
+            pass
+
+        self.assertEqual(self.run_several(send, 3, during), ["failed", "done", "done"])
 
     def test_a_failure_says_why(self):
         async def send(*_args):

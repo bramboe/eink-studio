@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "board.h"
+#include "frame_name.h"
 #include "protocomm_security2.h"
 #include "screens.h"
 #include "setup_code.h"
@@ -42,6 +43,11 @@ int main(void) {
             setup_guard(&security, &wrong, limit);
             security.init(&handle);
             printf("ok\n"); fflush(stdout);
+        } else if (sscanf(line, "name %63s %63s", a, b) == 2) {   // "-" is no serial number
+            char name[33];
+            from_hex(b, in);
+            frame_name(name, sizeof name, strcmp(a, "-") ? a : "", in);
+            printf("%s\n", name); fflush(stdout);
         } else if (!strncmp(line, "raw", 3)) {
             security = protocomm_security2;
             printf("ok\n"); fflush(stdout);

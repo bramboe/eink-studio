@@ -86,6 +86,14 @@ def main():
     host.ask("raw")
     print("rigged key refused; without our check:", "gets in" if rigged(host, prime) else "also refused")
 
+    for serial, name in (
+        ("D6AB12R", "picpak-red-339e"),
+        ("D2AB12N", "picpak-black-339e"),
+        ("-", "picpak-339e"),
+    ):
+        assert host.ask(f"name {serial} 02000000339e") == name
+    print("the name in the router follows the colour")
+
 
 if __name__ == "__main__":
     main()

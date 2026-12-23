@@ -2,7 +2,7 @@ import { $, $$, state, esc } from "./state.js";
 import { api } from "./api.js";
 import { haMode } from "./library.js";
 import { isLater, later } from "./home.js";
-import { bluetoothRunning, openScreenDialog, signal } from "./add-screen.js";
+import { bluetoothRunning, jobsOf, openScreenDialog, signal } from "./add-screen.js";
 
 /* A new frame shows itself on Home and Screens, with a button that starts adding it right there.
    This only looks at what was heard already; nothing connects to a frame until you press the button. */
@@ -10,7 +10,7 @@ const EVERY = 10000;
 const ABOUT = {
   wifi: () => ["Add", "On your Wi-Fi, not added yet"],
   studio: row => ["Set up", `Ready to connect to Wi-Fi · ${signal(row.rssi)}`],
-  installing: row => ["View", row.job.state === "sending" ? `Installing firmware · ${row.job.percent}%` : "Installing firmware…"],
+  installing: row => ["View", row.job.state === "button" ? "Hold its round button for about 3 seconds" : row.job.state === "waiting" ? "Waiting to be installed" : row.job.state === "sending" ? `Installing firmware · ${row.job.percent}%` : "Installing firmware…"],
 };
 const about = row => (ABOUT[row.kind] || (() => ["Add", `Found nearby · ${signal(row.rssi)}`]))(row);
 // Firmware changes what a frame is, so one you put off comes back once it is ready for the next step.
@@ -43,9 +43,9 @@ async function look() {
     api("devices/discovered").catch(() => []), haMode() ? api("firmware/bluetooth").catch(() => null) : null,
   ]);
   looking = false;
-  const job = bluetoothRunning(install?.job) ? install.job : null;
-  const rows = found.filter(row => !row.already_added && row.address !== job?.address && !isLater(key(row)));
-  if (job) rows.unshift({ kind: "installing", address: job.address, name: `PicPak ${job.address.slice(-5)}`, job });
+  const jobs = jobsOf(install), running = jobs.filter(bluetoothRunning), busy = new Set(running.map(job => job.address));
+  const rows = found.filter(row => !row.already_added && !busy.has(row.address) && !isLater(key(row)));
+  rows.unshift(...running.map(job => ({ kind: "installing", address: job.address, name: `PicPak ${job.address.slice(-5)}`, job, several: jobs.length > 1 })));
   draw(rows);
 }
 export function startNearby() { look(); setInterval(look, EVERY); }

@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import unquote
 from urllib.request import urlopen
 
 import pytest
@@ -799,16 +800,18 @@ def test_install_firmware_over_usb(page, app_url):
     expect(page.locator("#screen-back")).to_be_hidden()
     page.keyboard.press("Escape")  # the work goes on; opening the dialog again shows it
     page.evaluate("async () => (await import('/ui/add-screen.js')).openScreenDialog()")
+    expect(page.locator("#fw-message")).to_be_visible()  # before that it holds the old text
     expect(page.locator("#fw-message")).to_have_text("Making a backup…")
     status["job"] = {**status["job"], "state": "done", "step": "verify", "percent": 100}
     status["backups"][0]["unfinished"] = False
-    expect(page.locator("#fw-title")).to_have_text("PicPak 33:9E has new firmware")
+    expect(page.locator("#connect-title")).to_have_text("PicPak 33:9E has new firmware")
     rows = [
         {"address": address, "name": "PicPak 33:9E", "kind": "studio", "rssi": -60, "already_added": False}
     ]
     page.route("**/api/devices/discovered", lambda route: route.fulfill(json=rows))
-    go.click()
-    expect(page.locator("#wifi-code")).to_be_visible()
+    # Straight to the code of this frame: no list, no extra press.
+    expect(page.locator("#wifi-code")).to_be_focused()
+    expect(page.locator("#wifi-found")).to_contain_text("The new firmware is on it")
     expect(page.locator("#flow-step")).to_have_text("Step 3 of 5 · Wi-Fi")
     assert started == ["install"]
     assert not errors, errors
@@ -1002,16 +1005,95 @@ def test_install_firmware_over_bluetooth(page, app_url):
     job |= {"state": "sending", "percent": 40}
     expect(page.locator("#fw-percent")).to_have_text("40%")
     job |= {"state": "done", "percent": 100}
-    expect(page.locator("#fw-title")).to_have_text("PicPak 33:9E has new firmware")
+    expect(page.locator("#connect-title")).to_have_text("PicPak 33:9E has new firmware")
     rows = [
         {"address": address, "name": "PicPak 33:9E", "kind": "studio", "rssi": -60, "already_added": False}
     ]
     page.route("**/api/devices/discovered", lambda route: route.fulfill(json=rows))
-    go.click()
-    expect(page.locator("#wifi-code")).to_be_visible()
+    # Straight to the code of this frame: no list, no extra press.
+    expect(page.locator("#wifi-code")).to_be_focused()
+    expect(page.locator("#wifi-found")).to_contain_text("The new firmware is on it")
     expect(page.locator("#flow-step")).to_have_text("Step 3 of 5 · Wi-Fi")
     page.evaluate("async a => (await import('/ui/add-screen.js')).openBluetooth(a)", address)
     page.get_by_role("button", name="Use a USB cable instead").click()
     expect(page.locator("#fw-how-usb")).to_be_visible()
     expect(page.locator("#fw-how-ble")).to_be_hidden()
+    assert not errors, errors
+
+
+def test_install_on_several_frames(page, app_url):
+    """Tick the frames, follow each of them, and go on with one that is ready."""
+    errors, started = [], []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.set_viewport_size({"width": 375, "height": 812})
+    batteries = {"02:00:00:00:00:01": 87, "02:00:00:00:00:02": 64, "02:00:00:00:00:03": 25}
+    batteries["02:00:00:00:00:04"] = 90
+    rows = [
+        {"address": a, "name": f"PicPak {a[-5:]}", "kind": "frame", "rssi": -60, "already_added": False}
+        for a in batteries
+    ]
+    jobs = []
+
+    def identify(route):
+        address = unquote(route.request.url).split("/")[-2]
+        identity = {"kind": "frame", "hw_version": "v0.0.1", "sw_version": "1.1.26", "device_info": {}}
+        identity |= {"battery_percent": batteries[address], "case_color": "red"}
+        route.fulfill(json=identity)
+
+    def install(route):
+        address = unquote(route.request.url).split("/")[-2]
+        started.append(address)
+        if address.endswith("04"):
+            route.fulfill(status=409, json={"detail": "The frame is not in reach."})
+            return
+        jobs.append({"address": address, "state": "connecting", "percent": 0, "message": None})
+        route.fulfill(status=202, json={"job": jobs[-1]})
+
+    page.route("**/api/info", lambda r: r.fulfill(json=r.fetch().json() | {"mode": "ha_app"}))
+    page.route("**/api/home-assistant/areas", lambda r: r.fulfill(json=[]))
+    page.route("**/api/devices/discovered", lambda r: r.fulfill(json=rows))
+    page.route("**/api/devices/discovered/*/identify", identify)
+    page.route(
+        "**/api/firmware/bluetooth",
+        lambda r: r.fulfill(json={"job": jobs[-1] if jobs else None, "jobs": jobs}),
+    )
+    page.route("**/api/firmware/02*/bluetooth", install)
+    page.goto(app_url)
+    expect(page.locator("#greeting")).to_be_visible()
+    page.evaluate("async () => (await import('/ui/add-screen.js')).openScreenDialog()")
+    page.locator("#several-open").click()
+    go, frames = page.locator("#screen-next"), page.locator("#several-list .flow-row")
+    expect(frames).to_have_count(4)
+    expect(go).to_be_disabled()
+    expect(frames.nth(3)).to_contain_text("Battery 90%")
+    expect(frames.nth(2)).to_contain_text("Charge this frame first. It has 25% battery")
+    expect(frames.nth(2).locator("input")).to_be_disabled()
+    for n in (0, 1, 3):
+        frames.nth(n).locator("input").check()
+    expect(go).to_have_text("Install on 3 frames")
+    assert not started
+    go.click()
+    expect(frames.nth(0)).to_contain_text("Connecting to the frame…")
+    expect(frames.nth(3)).to_contain_text("The frame is not in reach.")
+    expect(frames.nth(3).locator("input")).to_be_enabled()
+    assert started == [a for a in batteries if not a.endswith("03")]
+    jobs[0] |= {"state": "sending", "percent": 40}
+    jobs[1] |= {"state": "button"}
+    expect(frames.nth(0)).to_contain_text("Sending the firmware… 40%")
+    expect(frames.nth(1)).to_contain_text("Hold its round button for about 3 seconds")
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+    # Closed and opened again: straight back to these frames.
+    page.locator("#screen-dialog .close-screen").first.click()
+    page.locator("#page-dash .nearby-found").get_by_role("button", name="View PicPak 00:01").click()
+    expect(frames.nth(0)).to_contain_text("40%")
+    jobs[0] |= {"state": "done", "percent": 100}
+    rows[0]["kind"] = "studio"
+    page.get_by_role("button", name="Set up PicPak 00:01").click()
+    expect(page.locator("#wifi-code")).to_be_focused()
+    # Back leads to the list, which still knows about the other one.
+    page.locator("#screen-back").click()
+    expect(page.locator("#fw-unfinished")).to_contain_text("On 1 frame")
+    page.locator("#fw-unfinished").get_by_role("button", name="View").click()
+    expect(frames.nth(1)).to_contain_text("Hold its round button")
     assert not errors, errors
