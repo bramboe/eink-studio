@@ -153,7 +153,7 @@ async function waitForFrame(row) {
   $(".flow-progress .spin").hidden = true;
   $("#connect-title").textContent = "The frame has not called in yet";
   $("#connect-msg").innerHTML = 'Press its button once. It then appears in the list.<br><button type="button" class="btn text">Back to the list</button>';
-  $("#connect-msg button").onclick = pick;
+  $("#connect-msg button").onclick = toList;
 }
 function wifiRow(row) {
   const r = document.createElement("div"); r.className = "flow-row";
@@ -171,7 +171,7 @@ function wifiRow(row) {
 function drawRows(all) {
   lastRows = all;
   const rows = all.filter(row => !installing.has(row.address));
-  $("#several-open").hidden = rows.filter(row => row.kind === "frame" && !row.already_added).length < 2;
+  $("#several-open").hidden = rows.filter(row => !row.already_added).length < 2;
   const results = $("#nearby-results");
   results.replaceChildren();
   if (!rows.length && installing.size) return;
@@ -215,8 +215,9 @@ function drawStep() {
 function back() {
   if (flowStep === "content") { show("setup"); return; }
   if (offered && (flowStep === "firmware" || (flowStep === "setup" && route === "original"))) { chosen = offered; show("choice"); return; }
-  pick(false);
+  flowStep === "several" ? pick(false) : toList();
 }
+function toList() { together ? openSeveral() : pick(false); }
 function stopScan() { scanGeneration++; clearTimeout(scanTimer); }
 function show(step) {
   $$("[data-flow]").forEach(s => { s.hidden = s.dataset.flow !== step; });
@@ -265,7 +266,7 @@ async function connect(row) {
     if (token !== scanGeneration) return;
     $("#connect-title").textContent = "Could not connect";
     $("#connect-msg").innerHTML = `${esc(error.message)}<br><button type="button" class="btn text">Back to the list</button>`;
-    $("#connect-msg button").onclick = pick;
+    $("#connect-msg button").onclick = toList;
     $(".flow-progress .spin").hidden = true;
   }
 }
@@ -401,13 +402,16 @@ async function startBluetooth() {
     drawBluetooth(job); workTimer = setTimeout(() => watchBluetooth(mine), 2000);
   } catch (error) { if (working === mine) drawBluetooth({ state: "failed", message: error.message }); }
 }
-/* Several frames at once: tick them, and see per frame how far it is. Home Assistant sends two at a time. */
+/* Several frames at once: one overview that every step returns to, until all of them are added.
+   Frames with their original firmware can be ticked to install ours; Home Assistant sends two at a time. */
+let together = false; // adding several, also while one of them is being set up
 let several = null; // {picked, errors, started, rows, jobs, timer}
 export const jobsOf = answer => answer?.jobs || (answer?.job ? [answer.job] : []); // before its restart Home Assistant knows one
-export function openSeveral() {
-  several = { picked: new Set(), errors: new Map(), started: new Set(), rows: lastRows, jobs: [], drawn: new Map() };
+export function openSeveral(added = false) {
+  together = true; clearWifi();
+  several = { added: added === true, picked: new Set(), errors: new Map(), started: new Set(), rows: lastRows, jobs: [], drawn: new Map() };
   chosen = offered = route = null; $("#several-list").replaceChildren(); $("#several-list").hidden = true;
-  show("several"); watchSeveral();
+  show("several"); $("#screen-next").hidden = true; watchSeveral(); // nothing to choose yet
 }
 function stopSeveral() { clearTimeout(several?.timer); several = null; }
 async function watchSeveral() {
@@ -417,18 +421,19 @@ async function watchSeveral() {
   if (several !== mine) return;
   if (rows) mine.rows = lastRows = rows;
   if (answer) { mine.jobs = jobsOf(answer); busyFrames(mine.jobs); }
+  if (rows && mine.added && !severalFrames().length) { $("#screen-dialog").close(); return; } // that was the last one
   drawSeveral(); readNext(mine.rows);
   mine.timer = setTimeout(watchSeveral, 3000);
 }
 function severalFrames() {
   const frames = new Map();
-  for (const row of several.rows) if (row.kind === "frame" && !row.already_added) frames.set(row.address, { address: row.address, name: row.name, row });
+  for (const row of several.rows) if (!row.already_added) frames.set(row.address, { address: row.address, name: row.name, row, ready: ["studio", "wifi"].includes(row.kind) ? row : null });
   for (const job of several.jobs) {
-    const ready = several.rows.find(r => r.address === job.address && r.kind === "studio" && !r.already_added);
-    if (job.state === "done" ? !ready : job.state === "failed" && !frames.has(job.address) && !several.started.has(job.address)) continue;
-    // Put back to its original firmware since: it can be chosen again.
-    if (job.state === "done" && frames.has(job.address)) continue;
-    frames.set(job.address, { ...frames.get(job.address), address: job.address, name: ready?.name || `PicPak ${job.address.slice(-5)}`, job, ready });
+    const there = frames.get(job.address), ready = there?.ready;
+    // A frame with our firmware asks for its code, whatever became of its installation.
+    if (!bluetoothRunning(job) && ready) { ready.installed = job.state === "done"; continue; }
+    if (job.state === "done" || (job.state === "failed" && !there && !several.started.has(job.address))) continue;
+    frames.set(job.address, { ...frames.get(job.address), address: job.address, name: there?.name || `PicPak ${job.address.slice(-5)}`, job, ready: null });
   }
   return [...frames.values()].sort((a, b) => a.address.localeCompare(b.address)).map(frame => {
     const known = identities.get(frame.address), battery = batteryOf(frame.address), { job } = frame;
@@ -436,19 +441,19 @@ function severalFrames() {
     // Reading and sending at the same time would be two connections to one frame.
     const reading = !known || known.state === "reading", low = battery !== null && battery < MIN_BATTERY;
     const text = running ? BLE_STATES[job.state] + (job.state === "sending" ? ` ${job.percent}%` : "")
-      : frame.ready ? "Installed. Now connect it to your Wi-Fi." : problem || (reading ? "Reading the battery…" : low ? batteryText(battery) : battery === null ? "Battery unknown. The frame checks it first." : `Battery ${battery}%`);
-    return { ...frame, running, text, bad: !running && !frame.ready && (!!problem || low), can: !running && !frame.ready && !!frame.row && !reading && !low };
+      : frame.ready ? (frame.ready.kind === "wifi" ? "On your Wi-Fi, ready to add." : frame.ready.installed ? "Installed. Now connect it to your Wi-Fi." : "Ready to connect to Wi-Fi.") : problem || (reading ? "Reading the battery…" : low ? batteryText(battery) : battery === null ? "Battery unknown. The frame checks it first." : `Battery ${battery}%`);
+    return { ...frame, running, text, bad: !running && !frame.ready && (!!problem || low), can: !running && !frame.ready && frame.row?.kind === "frame" && !reading && !low, add: !running && !!frame.row && (!!frame.ready || !reading) };
   });
 }
 function severalRow(frame) {
-  const colour = HOUSINGS[identities.get(frame.address)?.id?.case_color], pick = !frame.running && !frame.ready;
-  const r = document.createElement(pick ? "label" : "div"); r.className = "flow-row";
-  r.innerHTML = `${pick ? `<input type="checkbox" aria-label="${esc(frame.name)}"${frame.can ? "" : " disabled"}>` : ""}<span class="fr-ic"${colour ? ` style="--h:${colour.h}"` : ""}>${colour ? '<i class="case-dot"></i>' : '<svg class="i"><use href="#i-show"/></svg>'}</span>
+  const colour = HOUSINGS[identities.get(frame.address)?.id?.case_color], pick = !frame.running && !frame.ready && frame.row?.kind !== "simulator";
+  const r = document.createElement("div"), label = frame.ready?.kind === "studio" ? "Set up" : "Add"; r.className = "flow-row";
+  r.innerHTML = `${pick ? `<input type="checkbox" aria-label="Install firmware on ${esc(frame.name)}"${frame.can ? "" : " disabled"}>` : ""}<span class="fr-ic"${colour ? ` style="--h:${colour.h}"` : ""}>${colour ? '<i class="case-dot"></i>' : '<svg class="i"><use href="#i-show"/></svg>'}</span>
     <div class="fr-text"><strong>${esc(frame.name)}</strong><small${frame.bad ? ' class="bad"' : ""}>${esc(frame.text)}</small>${frame.job?.state === "sending" ? `<progress max="100" value="${frame.job.percent}" aria-label="Sending the firmware to ${esc(frame.name)}"></progress>` : ""}</div>
-    ${frame.ready ? `<button type="button" class="btn tint fr-add" aria-label="Set up ${esc(frame.name)}">Set up</button>` : ""}`;
+    ${frame.add ? `<button type="button" class="btn tint fr-add" aria-label="${label} ${esc(frame.name)}">${label}</button>` : ""}`;
   const box = r.querySelector("input");
   if (box) box.onchange = () => { several.picked[box.checked ? "add" : "delete"](frame.address); drawSeveral(); };
-  if (frame.ready) r.querySelector("button").onclick = () => askCode(frame.ready, true);
+  if (frame.add) r.querySelector("button").onclick = () => start(frame.row);
   return r;
 }
 function drawSeveral() {
@@ -457,7 +462,7 @@ function drawSeveral() {
   const drawn = new Map();
   const rows = frames.map(frame => {
     // Only a row that says something new is made again, so the keyboard stays where it is.
-    const old = several.drawn.get(frame.address), says = JSON.stringify([frame.name, frame.text, frame.can, !!frame.ready, frame.bad, identities.get(frame.address)?.id?.case_color]);
+    const old = several.drawn.get(frame.address), says = JSON.stringify([frame.name, frame.text, frame.can, frame.add, frame.ready?.kind, frame.bad, identities.get(frame.address)?.id?.case_color]);
     const element = old?.says === says ? old.element : severalRow(frame), box = element.querySelector("input");
     if (box) box.checked = several.picked.has(frame.address);
     drawn.set(frame.address, { says, element }); return element;
@@ -506,7 +511,7 @@ async function toWifi(address) {
   $(".flow-progress .spin").hidden = true;
   $("#connect-title").textContent = "The frame was not found yet";
   $("#connect-msg").innerHTML = 'Press its button once, so it shows its code. It then appears in the list.<br><button type="button" class="btn text">Back to the list</button>';
-  $("#connect-msg button").onclick = pick;
+  $("#connect-msg button").onclick = toList;
 }
 // Back in this dialog: a frame that is being worked on, or one that was interrupted, comes first.
 async function findUnfinished(jump) {
@@ -520,7 +525,7 @@ async function findUnfinished(jump) {
   if (running.length) {
     const r = document.createElement("div"); r.className = "flow-row";
     r.innerHTML = `<span class="fr-ic"><svg class="i"><use href="#i-show"/></svg></span><div class="fr-text"><strong>Installing firmware</strong><small>${running.length === 1 ? "On 1 frame" : `On ${running.length} frames`}</small></div><button type="button" class="btn tint fr-add">View</button>`;
-    r.querySelector("button").onclick = openSeveral; box.append(r);
+    r.querySelector("button").onclick = () => openSeveral(); box.append(r);
   }
   if (!status) return;
   if (status.job?.state === "running") { openFirmware(status.job.address, status.job.action); return; }
@@ -553,6 +558,7 @@ function setup(name, found, step = "setup") {
 function askName() { $("#screen-name").focus(); $("#screen-name").select(); }
 function nextName(prefix = "PicPak") { let n = 1; while (state.devices.some(d => d.name === prefix + " " + n)) n++; return prefix + " " + n; }
 function pick(jump = true) { // jump: to an installation that is going on
+  together = false;
   chosen = offered = route = null; clearWifi(); $(".flow-progress .spin").hidden = false;
   show("pick");
   $("#nearby-group").hidden = false;
@@ -574,10 +580,10 @@ $("#first-content").onchange = updateFirstPreview;
 $("#screen-colors").addEventListener("change", () => { $("#screen-colors-hint").hidden = true; updateFirstPreview(); });
 $("#screen-orientation").addEventListener("change", updateFirstPreview);
 $("#screen-back").onclick = back;
-$("#several-open").onclick = openSeveral;
+$("#several-open").onclick = () => openSeveral();
 $("#add-simulated").onclick = () => { route = "ready"; chosen = { kind: "simulator", panel: "picpak_42" }; setup(nextName(), "<strong>Simulated PicPak 4.2″</strong><small>Lives in the browser. Use it to try content and the round button.</small>"); };
 $("#add-simulated-large").onclick = () => { route = "ready"; chosen = { kind: "simulator", panel: "spectra6_133" }; setup(nextName("XIAO"), "<strong>Simulated XIAO 13.3″</strong><small>Spectra 6, 1600 × 1200, six colours. Lives in the browser: your items are drawn again at this size.</small>"); };
-$("#screen-dialog").addEventListener("close", () => { stopScan(); clearWifi(); stopFirmware(); stopSeveral(); });
+$("#screen-dialog").addEventListener("close", () => { together = false; stopScan(); clearWifi(); stopFirmware(); stopSeveral(); });
 $("#wifi-ssid").onchange = networkChanged;
 $("#wifi-reveal").onchange = e => { $("#wifi-password").type = e.target.checked ? "text" : "password"; };
 /* With a row from the list of frames nearby it starts with that frame; Back leads to the whole list. */
@@ -591,7 +597,11 @@ function openScreenDialog(row = null) {
   if (!row) return;
   if (row.several) openSeveral();
   else if (row.job) openBluetooth(row.address, row.job);
-  else if (row.kind === "studio") askCode(row);
+  else start(row);
+}
+// The first step for a frame that was found, by how far it is.
+function start(row) {
+  if (row.kind === "studio") askCode(row, row.installed);
   else if (row.kind === "wifi") { chosen = { kind: "wifi", row }; found(row, row.identity); }
   else connect(row);
 }
@@ -623,7 +633,7 @@ $("#screen-form").addEventListener("submit", async e => {
     if (linked) $("#screen-status").textContent = "Adding the frame…";
     const device = await api("devices", json("POST", { kind: chosen.kind, discovery_token: chosen.row?.address, name: $("#screen-name").value.trim(), case_color: $("#screen-colors input:checked")?.value || "black", panel: chosen.panel || "picpak_42", orientation: $("#screen-orientation input:checked")?.value || "landscape", area_id: haMode() ? $("#screen-area").value || null : null, assignment: first }));
     state.sel = new Set([device.id]); state.preview = null;
-    await refresh("devices", "playlists"); $("#screen-dialog").close();
+    await refresh("devices", "playlists"); if (together) openSeveral(true); else $("#screen-dialog").close();
     $(`[data-screen-id="${CSS.escape(device.id)}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
     if (linked && first) {
       toast("Screen added. Sending the first image…");

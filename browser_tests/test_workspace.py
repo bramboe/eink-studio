@@ -1091,9 +1091,85 @@ def test_install_on_several_frames(page, app_url):
     rows[0]["kind"] = "studio"
     page.get_by_role("button", name="Set up PicPak 00:01").click()
     expect(page.locator("#wifi-code")).to_be_focused()
-    # Back leads to the list, which still knows about the other one.
+    # Back leads to these frames, and once more to the list, which still knows about the other one.
+    page.locator("#screen-back").click()
+    expect(frames.nth(1)).to_contain_text("Hold its round button")
     page.locator("#screen-back").click()
     expect(page.locator("#fw-unfinished")).to_contain_text("On 1 frame")
     page.locator("#fw-unfinished").get_by_role("button", name="View").click()
     expect(frames.nth(1)).to_contain_text("Hold its round button")
+    assert not errors, errors
+
+
+def test_several_new_frames_are_added_in_one_go(page, app_url):
+    """One message for all of them. Every frame returns to the overview, and the last one closes it."""
+    errors, added = [], []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.set_viewport_size({"width": 375, "height": 812})
+    code, stock = "02:00:00:00:FE:3A", "02:00:00:00:19:5A"
+    identity = {"kind": "frame", "hw_version": "v0.0.1", "sw_version": "1.1.26", "device_info": {}}
+    identity |= {"battery_percent": 87, "case_color": "red", "suggested_name": "PicPak AB12"}
+    on_wifi = {"kind": "wifi", "sw_version": "0.1.4", "case_color": "black", "device_info": {}}
+    rows = [
+        {"address": code, "name": "PicPak FE:3A", "kind": "studio", "rssi": -67, "already_added": False},
+        {"address": stock, "name": "PicPak 19:5A", "kind": "frame", "rssi": -60, "already_added": False},
+    ]
+
+    def devices(route):
+        if route.request.method != "POST":
+            route.fallback()
+            return
+        body = route.request.post_data_json
+        added.append(body["name"])
+        rows[:] = [r for r in rows if r["address"] != body["discovery_token"]]
+        simulated = {"kind": "simulator", "name": body["name"], "case_color": "black", "panel": "picpak_42"}
+        route.fulfill(response=route.fetch(post_data=simulated))
+
+    page.route("**/api/devices/discovered", lambda r: r.fulfill(json=rows))
+    page.route("**/api/devices/discovered/*/identify", lambda r: r.fulfill(json=identity))
+    page.route("**/api/devices/*/send-frame", lambda r: r.fulfill(json={}))
+    page.route("**/api/firmware/bluetooth", lambda r: r.fulfill(json={"job": None, "jobs": []}))
+    page.route("**/api/devices", devices)
+    page.goto(app_url)
+    box = page.locator("#page-dash .nearby-found")
+    expect(box).to_contain_text("2 PicPaks found")
+    expect(box).to_contain_text("FE:3A · 19:5A")
+    expect(box.locator(".flow-row")).to_have_count(1)
+    box.get_by_role("button", name="Start adding").click()
+    frames = page.locator("#several-list .flow-row")
+    expect(frames).to_have_count(2)
+    expect(frames.nth(0)).to_contain_text("Battery 87%")
+    expect(frames.nth(1)).to_contain_text("Ready to connect to Wi-Fi.")
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    frames.nth(1).get_by_role("button", name="Set up PicPak FE:3A").click()
+    expect(page.locator("#wifi-code")).to_be_focused()
+    page.locator("#screen-back").click()
+    expect(frames).to_have_count(2)
+
+    # One keeps its original firmware.
+    frames.nth(0).get_by_role("button", name="Add PicPak 19:5A").click()
+    page.locator(".fw-choice", has=page.locator("[value=original]")).click()
+    go = page.locator("#screen-next")
+    go.click()
+    page.locator("#screen-name").fill("Kitchen")
+    go.click()
+    go.click()
+    expect(frames).to_have_count(1)
+    # The other is on Wi-Fi by now.
+    rows[:] = [
+        {
+            "address": "wifi:" + code,
+            "name": "PicPak FE:3A",
+            "kind": "wifi",
+            "rssi": -60,
+            "already_added": False,
+        }
+        | {"identity": on_wifi}
+    ]
+    page.get_by_role("button", name="Add PicPak FE:3A").click()
+    page.locator("#screen-name").fill("Hall")
+    go.click()
+    go.click()
+    expect(page.locator("#screen-dialog")).to_be_hidden()
+    assert added == ["Kitchen", "Hall"]
     assert not errors, errors

@@ -623,16 +623,15 @@ dialog::backdrop{background:rgba(0,0,0,.34)}
 .nearby-found{padding:0;margin:0;overflow:hidden}
 .nearby-found[hidden]{display:none}
 .home .nearby-found{margin-bottom:14px}
+.together-go{display:flex;align-items:center;gap:8px;margin-left:auto}
+@media(max-width:600px){.flow-row.together{flex-wrap:wrap}.together .fr-text{flex-basis:calc(100% - 54px)}}
 .nearby-found .fr-text strong,.nearby-found .fr-text small{white-space:normal}
 .fr-ic,.ok-ic{flex:none;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:var(--chip);color:var(--primary)}
 .ok-ic{background:rgba(70,150,90,.16);color:var(--ok)}
 .fr-text{flex:1;min-width:0;display:grid;gap:2px}
 .fr-text strong{font-size:15px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fr-text small{font-size:13px;color:var(--mute)}
-label.flow-row{cursor:pointer}
 .flow-row>input[type=checkbox]{flex:none;width:18px;height:18px;margin:0;accent-color:var(--primary)}
-label.flow-row:has(input:disabled){cursor:default}
-label.flow-row:has(input:focus-visible){outline:2px solid var(--primary);outline-offset:-2px}
 #several-list small{white-space:normal}
 #several-list .bad{color:var(--text)}
 #several-list progress{width:100%;height:6px;accent-color:var(--primary)}
