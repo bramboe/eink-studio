@@ -12,7 +12,8 @@ curl -fsS -m 5 http://127.0.0.1:8766/ | grep -q "E-Ink Studio frames"
 curl -fsS -m 5 -d '{"mac":"02:00:00:00:33:9E","kind":"picpak_studio"}' http://127.0.0.1:8766/api/v1/device/discover | grep -q registered
 test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8766/api/devices)" = 404
 
-docker exec -i "$box" python3 - <<'PY'
+# With more rights than anything in the app has: otherwise the gate cannot even be looked into.
+docker exec --privileged -i "$box" python3 - <<'PY'
 import os, urllib.error, urllib.request
 # The running process itself: no rights, no token, no files, a kernel filter.
 found = {}
