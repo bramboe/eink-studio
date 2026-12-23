@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.42
+
+### Added
+- A new PicPak now shows itself on Home and Screens, with a button that goes straight to the next step for that frame. A frame that called in over Wi-Fi shows up there too, and so does a running Bluetooth installation with its percentage. "Not now" hides a frame for a day.
+- Before an installation over Bluetooth, the window says whether the battery is full enough. Below 40% it asks you to charge the frame first, and lets you check the battery again afterwards.
+
+### Good to know
+- Restart Home Assistant once after this update, so it loads the part that checks the battery on the frame.
+- A PicPak with its original firmware can only be found in pairing mode: hold the round button for about 3 seconds.
+- Neither has been tried on a real frame yet.
+
 ## 0.1.41
 
 ### Added
