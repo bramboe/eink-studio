@@ -5,6 +5,7 @@
 #include "wifi_manager.h"
 #include "wifi_credentials.h"
 #include "config_store.h"
+#include "frame_name.h"
 #include "defaults.h"
 
 #include <string.h>
@@ -39,12 +40,15 @@ static uint8_t s_fail_reason;
 // scan and the portal's network picker came up empty (hardware-observed).
 static bool s_autoconnect;
 
-// The name in the router's client list, for example "eink-studio-339e" (the end of the Bluetooth address,
-// which is also what the app shows).
-static void build_hostname(char *out, size_t out_sz) {
+void wifi_set_name(esp_netif_t *netif) {
     uint8_t mac[6] = {0};
+    char serial[CONFIG_SERIAL_MAX] = "", name[33];
     esp_read_mac(mac, ESP_MAC_BT);
-    snprintf(out, out_sz, "eink-studio-%02x%02x", mac[4], mac[5]);
+    config_get_serial(serial);
+    frame_name(name, sizeof name, serial, mac);
+    esp_err_t err = esp_netif_set_hostname(netif, name);
+    if (err != ESP_OK) ESP_LOGW(TAG, "set_hostname: %s", esp_err_to_name(err));
+    else ESP_LOGI(TAG, "hostname: %s", name);
 }
 
 static void on_evt(void *arg, esp_event_base_t base, int32_t id, void *data) {
@@ -116,13 +120,7 @@ esp_err_t wifi_start_sta(void) {
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     s_netif = esp_netif_create_default_wifi_sta();
-    // Set the DHCP hostname before the interface comes up, so the router shows
-    // the frame's name instead of the ESP-IDF default "espressif".
-    char hostname[33];
-    build_hostname(hostname, sizeof hostname);
-    esp_err_t herr = esp_netif_set_hostname(s_netif, hostname);
-    if (herr != ESP_OK) ESP_LOGW(TAG, "set_hostname: %s", esp_err_to_name(herr));
-    else ESP_LOGI(TAG, "hostname: %s", hostname);
+    wifi_set_name(s_netif);
 
     wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
     if (origin_present()) cfg.nvs_enable = 0;   // the Wi-Fi settings there are those of the original program

@@ -53,7 +53,7 @@ H
 pc=$idf/protocomm
 inc=(-I"$out/stub" -I"$here/../main" -I"$pc/include/security" -I"$pc/include/crypto/srp6a" -I"$pc/include/common"
      -I"$pc/proto-c" -I"$pc/src/crypto/srp6a" -I"$idf/protobuf-c/protobuf-c" -I"$idf/mbedtls/mbedtls/include")
-sources=("$here/host_frame.c" "$here/../main/setup_code.c" "$here/../main/setup_guard.c" "$here/../main/screen_compose.c"
+sources=("$here/host_frame.c" "$here/../main/setup_code.c" "$here/../main/frame_name.c" "$here/../main/setup_guard.c" "$here/../main/screen_compose.c"
          "$pc/src/security/security2.c" "$pc"/src/crypto/srp6a/*.c "$pc/proto-c/session.pb-c.c" "$pc/proto-c/sec0.pb-c.c"
          "$pc/proto-c/sec1.pb-c.c" "$pc/proto-c/sec2.pb-c.c" "$pc/proto-c/constants.pb-c.c"
          "$idf/protobuf-c/protobuf-c/protobuf-c/protobuf-c.c" "$idf"/mbedtls/mbedtls/library/*.c)

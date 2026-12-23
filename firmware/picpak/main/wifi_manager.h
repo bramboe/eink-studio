@@ -3,6 +3,7 @@
 // Copyright (C) 2026 varanu5 <https://github.com/varanu5>
 #pragma once
 #include "esp_err.h"
+#include "esp_netif.h"
 #include <stdbool.h>
 #include <stddef.h>
 
@@ -10,3 +11,4 @@ esp_err_t wifi_start_sta(void);   // connect with the saved network (blocking, r
 void      wifi_stop(void);
 bool      wifi_get_sta_ip(char *out, size_t out_sz);
 int       wifi_rssi(void);
+void      wifi_set_name(esp_netif_t *netif);   // the name the router shows; before Wi-Fi starts

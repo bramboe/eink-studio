@@ -4,6 +4,7 @@
 #include "origin.h"
 #include "setup_wifi.h"
 #include "wifi_credentials.h"
+#include "wifi_manager.h"
 #include "defaults.h"
 #include "esp_event.h"
 #include "esp_netif.h"
@@ -49,6 +50,7 @@ static esp_err_t initialize(void) {
     if (!s_events) { err = ESP_ERR_NO_MEM; goto failed; }
     s_netif = esp_netif_create_default_wifi_sta();
     if (!s_netif) { err = ESP_ERR_NO_MEM; goto failed; }
+    wifi_set_name(s_netif);
     wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
     if (origin_present()) cfg.nvs_enable = 0;   // the Wi-Fi settings there are those of the original program
     err = esp_wifi_init(&cfg);
