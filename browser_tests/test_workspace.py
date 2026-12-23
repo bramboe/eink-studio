@@ -846,6 +846,46 @@ def test_a_new_frame_shows_itself(page, app_url):
     assert not errors, errors
 
 
+def test_a_frame_with_a_low_battery_is_charged_first(page, app_url):
+    """The window says so before anything starts, and checks again after charging."""
+    errors, installs = [], []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    address = "02:00:00:00:33:9E"
+    frame = {"address": address, "name": "PicPak 33:9E", "kind": "frame", "rssi": -67, "already_added": False}
+    identity = {"kind": "frame", "hw_version": "v0.0.1", "sw_version": "1.1.26", "battery_percent": 25}
+    identity |= {"case_color": "red", "suggested_name": "PicPak AB12", "device_info": {}}
+    out_of_reach = []
+    page.route("**/api/devices/discovered", lambda route: route.fulfill(json=[frame]))
+
+    def identify(route):
+        if out_of_reach:
+            route.fulfill(status=502, json={"detail": out_of_reach.pop()})
+        else:
+            route.fulfill(json=identity)
+
+    page.route("**/api/devices/discovered/*/identify", identify)
+    page.route("**/api/firmware/02*/bluetooth", lambda route: installs.append(route.request.url))
+    page.goto(app_url)
+    page.locator("#page-dash .nearby-found").get_by_role("button", name="Add PicPak 33:9E").click()
+    page.locator("#fw-open").click()
+    message, go = page.locator("#fw-message"), page.locator("#fw-go")
+    low = "Charge this frame first. It has 25% battery and needs at least 40%."
+    expect(message).to_have_text(low)
+    expect(go).to_have_text("Check battery again")
+    expect(page.locator("#fw-usb")).to_be_visible()
+    out_of_reach.append("The frame is not in reach.")
+    go.click()
+    expect(message).to_have_text("The frame is not in reach.")
+    go.click()
+    expect(message).to_have_text(low)
+    identity["battery_percent"] = 40
+    go.click()
+    expect(message).to_have_text("Battery 40%, enough to install.")
+    expect(go).to_have_text("Install over Bluetooth")
+    assert not installs
+    assert not errors, errors
+
+
 def test_install_firmware_over_bluetooth(page, app_url):
     """The steps on screen, with Home Assistant's answers faked."""
     errors = []
@@ -865,6 +905,7 @@ def test_install_firmware_over_bluetooth(page, app_url):
     go = page.locator("#fw-go")
     expect(page.locator("#fw-how-ble")).to_be_visible()
     expect(page.locator("#fw-how-usb")).to_be_hidden()
+    expect(page.locator("#fw-message")).to_have_text("The frame needs at least 40% battery.")
     go.click()
     expect(page.locator("#fw-message")).to_have_text("The frame is not in reach.")
     expect(go).to_have_text("Try again")
