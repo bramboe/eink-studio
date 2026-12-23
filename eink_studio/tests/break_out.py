@@ -4,6 +4,7 @@ Run by try_frame_port.sh inside the app's own container, next to the running app
 """
 
 import ctypes
+import encodings.idna  # noqa: F401 - used by connect(), and there are no files to load it from later
 import os
 import socket
 import subprocess
@@ -32,7 +33,9 @@ def main():
     inherited, _other = socket.socket(), None  # as if a connection was left over
     column = 0 if os.uname().machine == "x86_64" else 1
     calls = {name: numbers[column] for name, numbers in frame_gate._FORBIDDEN.items()}
-    frame_gate.lock_down(tempfile.mkdtemp())
+    empty = tempfile.mkdtemp()
+    os.chmod(empty, 0o555)  # as gate.py does
+    frame_gate.lock_down(empty)
     tries = {
         "read the data": lambda: open("/data/devices.json"),
         "read Home Assistant's settings": lambda: os.listdir("/homeassistant"),
