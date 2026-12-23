@@ -35,6 +35,26 @@ def _header_style(colour: str) -> tuple[dict, ...]:
 
 _BODY = (_f("background_colour", "Background", "white"), _f("text_colour", "Text", "auto"))
 
+
+def _design(id_: str, name: str, design: str, header: str, background: str, accent: str) -> dict:
+    """A ready-made weather design: a layout with colours that suit it."""
+    colours = {"header_colour": header, "background_colour": background, "accent_colour": accent}
+    automatic = {"header_text_colour": "auto", "text_colour": "auto"}
+    return {"id": id_, "name": name, "values": {"design": design, **colours, **automatic}}
+
+
+# The first one is what a new weather item starts with. "auto" as header: the colour follows the weather.
+WEATHER_DESIGNS = [
+    _design("now", "Follows the weather", "now", "auto", "white", "yellow"),
+    _design("poster", "Poster", "poster", "auto", "white", "yellow"),
+    _design("curve", "Temperature line", "curve", "black", "white", "yellow"),
+    _design("curve-night", "Night line", "curve", "red", "black", "red"),
+    _design("cards", "Sunny cards", "cards", "black", "yellow", "white"),
+    _design("cards-red", "Red cards", "cards", "white", "red", "white"),
+    _design("bars", "Warm and cold", "bars", "yellow", "white", "yellow"),
+    _design("classic", "Classic", "classic", "black", "white", "yellow"),
+]
+
 TEMPLATE_SPECS = (
     {
         "id": "photo",
@@ -154,8 +174,10 @@ TEMPLATE_SPECS = (
             _f("weather_entity_id", "Weather entity ID", ""),
             _f("period", "Show", "day"),
             _f("location", "Title", "Weather"),
-            *_style(*_header_style("black"), *_BODY, *_TYPE),
+            _f("design", "Design", "classic"),  # what items from before there was a choice have
+            *_style(*_header_style("black"), *_BODY, _f("accent_colour", "Accent", "yellow"), *_TYPE),
         ],
+        "designs": WEATHER_DESIGNS,
     },
     {
         "id": "combo",
@@ -387,6 +409,11 @@ class _ScaledDraw:
 
     def rectangle(self, box, fill=None, outline=None, width=1):
         self._draw.rectangle(self._xy(box), fill=fill, outline=outline, width=width * self._k)
+
+    def rounded_rectangle(self, box, radius=0, fill=None, outline=None, width=1):
+        self._draw.rounded_rectangle(
+            self._xy(box), radius * self._k, fill=fill, outline=outline, width=width * self._k
+        )
 
     def line(self, xy, fill=None, width=1):
         self._draw.line(self._xy(xy), fill=fill, width=width * self._k)
@@ -678,7 +705,7 @@ def _cloud(draw, x: float, y: float, s: float, ink, paper) -> None:
         draw.rectangle((x + 0.24 * s, y + 0.34 * s + grow, x + 0.77 * s, y + 0.60 * s - grow), fill=colour)
 
 
-def _sun(draw, x: float, y: float, s: float, ink) -> None:
+def _sun(draw, x: float, y: float, s: float, ink, fill=_YELLOW) -> None:
     c, r, line = s / 2, s * 0.27, max(1, round(s / 20))
     for dx, dy in (
         (1, 0),
@@ -692,17 +719,31 @@ def _sun(draw, x: float, y: float, s: float, ink) -> None:
     ):
         a, b = s * 0.35, s * 0.48
         draw.line((x + c + dx * a, y + c + dy * a, x + c + dx * b, y + c + dy * b), fill=ink, width=line)
-    draw.ellipse((x + c - r, y + c - r, x + c + r, y + c + r), fill=_YELLOW, outline=ink, width=line)
+    draw.ellipse((x + c - r, y + c - r, x + c + r, y + c + r), fill=fill, outline=ink, width=line)
 
 
-def _weather_icon(draw, sky: str, x: float, y: float, s: float, ink, paper) -> None:
+def _weather_icon(
+    draw,
+    sky: str,
+    x: float,
+    y: float,
+    s: float,
+    ink,
+    paper,
+    cloud=None,
+    sun=_YELLOW,
+    bolt=_YELLOW,
+    moon=None,
+    alarm=_RED,
+) -> None:
     """Home Assistant's weather state as a drawing in the panel's own colours, in a square of s."""
+    cloud = cloud or paper
     line = max(1, round(s / 18))
     if sky == "sunny":
-        _sun(draw, x, y, s, ink)
+        _sun(draw, x, y, s, ink, sun)
         return
     if sky == "clear-night":
-        draw.ellipse((x + 0.18 * s, y + 0.14 * s, x + 0.86 * s, y + 0.82 * s), fill=ink)
+        draw.ellipse((x + 0.18 * s, y + 0.14 * s, x + 0.86 * s, y + 0.82 * s), fill=moon or ink)
         draw.ellipse((x + 0.38 * s, y + 0.06 * s, x + 0.96 * s, y + 0.64 * s), fill=paper)
         return
     if sky in ("windy", "windy-variant"):
@@ -717,22 +758,23 @@ def _weather_icon(draw, sky: str, x: float, y: float, s: float, ink, paper) -> N
         return
     if sky == "exceptional":
         draw.polygon(
-            ((x + s / 2, y + 0.1 * s), (x + 0.94 * s, y + 0.86 * s), (x + 0.06 * s, y + 0.86 * s)), fill=_RED
+            ((x + s / 2, y + 0.1 * s), (x + 0.94 * s, y + 0.86 * s), (x + 0.06 * s, y + 0.86 * s)), fill=alarm
         )
-        draw.line((x + s / 2, y + 0.36 * s, x + s / 2, y + 0.62 * s), fill=_WHITE, width=line + 1)
-        draw.line((x + s / 2, y + 0.70 * s, x + s / 2, y + 0.77 * s), fill=_WHITE, width=line + 1)
+        mark = _text_on(alarm)
+        draw.line((x + s / 2, y + 0.36 * s, x + s / 2, y + 0.62 * s), fill=mark, width=line + 1)
+        draw.line((x + s / 2, y + 0.70 * s, x + s / 2, y + 0.77 * s), fill=mark, width=line + 1)
         return
     if sky == "partlycloudy":
-        _sun(draw, x + 0.36 * s, y + 0.02 * s, s * 0.62, ink)
-        _cloud(draw, x, y + 0.32 * s, s * 0.86, ink, paper)
+        _sun(draw, x + 0.36 * s, y + 0.02 * s, s * 0.62, ink, sun)
+        _cloud(draw, x, y + 0.32 * s, s * 0.86, ink, cloud)
         return
     falling = sky in ("rainy", "pouring", "snowy", "snowy-rainy", "hail", "lightning", "lightning-rainy")
-    _cloud(draw, x, y + (0.06 if falling else 0.2) * s, s, ink, paper)
+    _cloud(draw, x, y + (0.06 if falling else 0.2) * s, s, ink, cloud)
     if not falling:  # cloudy, and anything we do not know
         return
     top = y + 0.72 * s
     if sky.startswith("lightning"):
-        bolt = (
+        shape = (
             (0.56, 0.52),
             (0.36, 0.78),
             (0.49, 0.78),
@@ -741,8 +783,8 @@ def _weather_icon(draw, sky: str, x: float, y: float, s: float, ink, paper) -> N
             (0.54, 0.70),
             (0.64, 0.52),
         )
-        points = tuple((x + px * s, y + py * s) for px, py in bolt)
-        draw.polygon(points, fill=_YELLOW)
+        points = tuple((x + px * s, y + py * s) for px, py in shape)
+        draw.polygon(points, fill=bolt)
         for a, b in zip(points, points[1:] + points[:1]):
             draw.line((*a, *b), fill=ink, width=max(1, line // 2))
         places = (0.16, 0.82) if sky == "lightning-rainy" else ()
@@ -897,6 +939,8 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
         )
         return image
 
+    from .weather import draw_weather, mood  # it draws with the helpers in this file
+
     background = _colour(values.get("background_colour"), _WHITE)
     canvas = _new(background)
     draw = _draw(canvas)
@@ -922,9 +966,17 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
     header = _colour(
         values.get("header_colour"), _RED if template_id in {"reminders", "notification"} else _BLACK
     )
+    if template_id == "weather" and values.get("header_colour") == "auto":
+        header = mood(_sky(values.get("condition")))
     header_ink = _ink(values, "header_text_colour", header)
 
     if template_id == "weather":
+        if _RES.get() == 1:
+            draw.fontmode = "1"  # whole pixels: smoothed thin strokes, as in a small 1, drop out in four inks
+        design, rows = str(values.get("design") or "classic"), _forecast(values.get("forecast"))
+        accent = _colour(values.get("accent_colour"), _YELLOW)
+        if draw_weather(draw, design, values, rows, ink, background, header, header_ink, accent):
+            return canvas
         _weather(draw, values, ink, background, header, header_ink)
         return canvas
 

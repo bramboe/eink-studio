@@ -355,6 +355,19 @@ dialog::backdrop{background:rgba(0,0,0,.34)}
 .swatch:hover{box-shadow:inset 0 0 0 1px rgba(0,0,0,.28),0 0 0 3px var(--card),0 0 0 5px var(--line)}
 .swatch[aria-checked="true"]{box-shadow:inset 0 0 0 1px rgba(0,0,0,.28),0 0 0 3px var(--card),0 0 0 5px var(--primary)}
 .swatch.auto{background:linear-gradient(135deg,#121412 50%,#e9e9e3 50%)}
+.designs{display:grid;gap:10px;min-width:0}
+.designs h3{font-size:14px;font-weight:600}
+.design-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:12px 10px}
+.design{border:0;background:none;padding:0;display:grid;gap:6px;align-content:start;font-size:12px;color:var(--mute);text-align:center;cursor:pointer;min-width:0}
+.design-pic{display:block;aspect-ratio:4/3;border-radius:8px;overflow:hidden;background:var(--fill);box-shadow:0 0 0 1px var(--line)}
+.portrait .design-pic{aspect-ratio:3/4}
+.design-pic img{display:block;width:100%;height:100%;object-fit:cover}
+.design:hover .design-pic{box-shadow:0 0 0 2px var(--card),0 0 0 4px var(--line)}
+.design[aria-checked="true"]{color:var(--primary);font-weight:600}
+.design[aria-checked="true"] .design-pic{box-shadow:0 0 0 2px var(--card),0 0 0 4px var(--primary)}
+.design:focus-visible{outline:none}
+.design:focus-visible .design-pic{box-shadow:0 0 0 2px var(--card),0 0 0 5px var(--primary)}
+.colour-field[hidden]{display:none}
 .swatch-name{font-size:13px;color:var(--mute)}
 
 /* Style section */
@@ -1169,3 +1182,5 @@ body[data-page=playlists] .content-head [data-upload],body[data-page=playlists] 
 .sdp-send p{margin:0;flex:1 1 240px}
 /* Three buttons do not fit beside each other on a phone. */
 @media (max-width:480px){#playlist-dialog .sheet-foot{flex-wrap:wrap}#playlist-dialog .sheet-foot .muted:empty{display:none}#playlist-dialog .sheet-foot .btn:not(.text){flex:1 1 auto}#playlist-dialog #browse-library{order:-1;flex-basis:100%}}
+/* Fewer device pixels than the panel has: smooth, or thin strokes of small digits drop out of the preview. */
+@media (max-resolution:1.4dppx){#item-preview{image-rendering:auto}}

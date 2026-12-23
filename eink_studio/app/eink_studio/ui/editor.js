@@ -173,11 +173,11 @@ function autoName(values = collectFields()) {
 const PANEL_COLOURS = [["black", "Black", "#121412"], ["white", "White", "#e9e9e3"], ["yellow", "Yellow", "#caae3e"], ["red", "Red", "#a43f37"]];
 const isColourField = key => key === "colour_scheme" || key.endsWith("_colour");
 const AUTO_COLOURS = new Set(["header_text_colour", "text_colour", "value_colour", "day_colour", "checkbox_colour", "highlight_text_colour", "highlight_day_colour", "alert_text_colour"]);
-function swatchRow(label, current, onPick, auto = false, none = false) {
+function swatchRow(label, current, onPick, auto = false, none = false) { // auto: true, or what it is called
   const row = document.createElement("div"); row.className = "swatch-row"; row.setAttribute("role", "radiogroup"); row.setAttribute("aria-label", label);
   row.innerHTML = `<span class="lbl">${esc(label)}</span>`;
   const name = document.createElement("span"); name.className = "swatch-name";
-  const opts = [...(none ? [["none", "None", null]] : []), ...(auto ? [["auto", "Automatic", null]] : []), ...PANEL_COLOURS];
+  const opts = [...(none ? [["none", "None", null]] : []), ...(auto ? [["auto", auto === true ? "Automatic" : auto, null]] : []), ...PANEL_COLOURS];
   opts.forEach(([id, title, hex]) => {
     const b = document.createElement("button"); b.type = "button"; b.className = "swatch" + (id === "auto" ? " auto" : id === "none" ? " none" : ""); b.setAttribute("role", "radio");
     b.setAttribute("aria-checked", String(id === current)); b.setAttribute("aria-label", title); b.title = title; if (hex) b.style.setProperty("--c", hex);
@@ -199,10 +199,56 @@ function colourField(field, value) {
       swatchRow("Background", bg, id => { current.bg = id; setField(input, `${current.fg}-${current.bg}`); changed(); }));
   } else {
     setField(input, value || field.default || (AUTO_COLOURS.has(field.key) ? "auto" : "black"));
-    wrap.append(swatchRow(field.label, input.value, id => { setField(input, id); changed(); }, AUTO_COLOURS.has(field.key), field.key === "divider_colour"));
+    const byWeather = state.editorTemplate === "weather" && field.key === "header_colour" && "Follows the weather";
+    wrap.append(swatchRow(field.label, input.value, id => { setField(input, id); changed(); }, byWeather || AUTO_COLOURS.has(field.key), field.key === "divider_colour"));
   }
   wrap.append(input);
   return wrap;
+}
+
+/* Ready-made designs: a layout with colours that suit it, each shown with the item's own content. */
+const weatherDesigns = () => state.templates.find(t => t.id === "weather")?.designs || [];
+const ACCENTED = ["cards", "curve", "bars"]; // the layouts that use the accent colour
+const SAMPLE_WEATHER = { temperature: "14°", condition: "partlycloudy", forecast: ["09:00|cloudy|11°||", "12:00|partlycloudy|14°||", "15:00|sunny|16°||", "18:00|rainy|12°||1.2 mm"].join("\n") };
+function designField(field, value) {
+  const wrap = document.createElement("div"); wrap.className = "designs wide";
+  wrap.innerHTML = `<h3 id="designs-title">Design</h3><div class="design-grid" role="radiogroup" aria-labelledby="designs-title">${weatherDesigns().map(d => `<button type="button" class="design" role="radio" aria-checked="false" data-design="${esc(d.id)}"><span class="design-pic"><img alt="" hidden></span><span>${esc(d.name)}</span></button>`).join("")}</div>`;
+  const input = document.createElement("input"); input.type = "hidden"; input.name = field.key; setField(input, value || field.default); wrap.append(input);
+  $$("[data-design]", wrap).forEach(b => { b.onclick = () => pickDesign(weatherDesigns().find(d => d.id === b.dataset.design)); });
+  editor.designsShown = "";
+  return wrap;
+}
+function pickDesign(design) {
+  const spec = state.templates.find(t => t.id === "weather");
+  Object.entries(design.values).forEach(([key, value]) => {
+    const input = $(`#item-fields [name="${key}"]`), field = spec.fields.find(f => f.key === key);
+    if (isColourField(key)) input.closest(".colour-field").replaceWith(colourField(field, value)); else setField(input, value);
+  });
+  syncDesigns(); clearTimeout(state.previewTimer); previewTemplate();
+}
+/* Marks the design these fields make; with other colours, the first one with the same layout. */
+function syncDesigns() {
+  const layout = $('#item-fields [name="design"]')?.value; if (layout === undefined) return;
+  $('#item-fields [name="accent_colour"]').closest(".colour-field").hidden = !ACCENTED.includes(layout);
+  const now = collectFields(), same = weatherDesigns().filter(d => d.values.design === layout);
+  const on = same.find(d => Object.entries(d.values).every(([k, v]) => !(k in now) || now[k] === v)) || same[0];
+  $$("[data-design]").forEach(b => b.setAttribute("aria-checked", String(b.dataset.design === on?.id)));
+}
+/* One at a time, so the preview above never waits for them. */
+async function showDesigns() {
+  if (state.editorTemplate !== "weather" || !$("#editor").open) return;
+  const values = collectFields(); if (!values.forecast) Object.assign(values, SAMPLE_WEATHER);
+  const wanted = JSON.stringify([editor.opened, editor.shape, ...["forecast", "temperature", "condition", "location", "typeface", "weight"].map(k => values[k])]);
+  if (wanted === editor.designsShown) return;
+  editor.designsShown = wanted;
+  $(".design-grid").classList.toggle("portrait", editor.shape === "portrait");
+  for (const design of weatherDesigns()) {
+    const body = new FormData(); body.append("values", JSON.stringify({ ...values, ...design.values })); body.append("shape", editor.shape);
+    const blob = await fetch("api/templates/weather/preview", { method: "POST", body }).then(r => r.ok ? r.blob() : null).catch(() => null);
+    if (wanted !== editor.designsShown || !$("#editor").open) return;
+    const img = $(`[data-design="${design.id}"] img`); if (!blob || !img) continue;
+    const url = URL.createObjectURL(blob); img.onload = () => URL.revokeObjectURL(url); img.src = url; img.hidden = false;
+  }
 }
 
 function fieldsFor(templateId, values = {}) {
@@ -214,6 +260,7 @@ function fieldsFor(templateId, values = {}) {
   const build = (field, into) => {
     if (ENTITY_FIELDS[field.key]) { if (haMode()) into.append(entityField(field, values[field.key] ?? "")); return; }
     if (templateId === "weekly_menu" && field.key === "source" && !haMode()) return;
+    if (field.key === "design") { into.append(designField(field, values.design)); return; }
     if (isColourField(field.key)) { into.append(colourField(field, values[field.key])); return; }
     const label = document.createElement("label"); label.className = "fld"; const title = document.createElement("span"); title.className = "lbl"; title.textContent = field.key === "friendly_name" ? "Title" : field.label; label.append(title);
     let input;
@@ -269,7 +316,7 @@ async function openItemEditor(item = null, type = "photo") {
   editor.extra = {}; editor.nameTouched = !!item; editor.previewSeq++;
   setField($("#item-id"), item?.id || ""); $("#editor-kind").textContent = item ? "EDIT ITEM" : "NEW ITEM";
   $("#editor-title").textContent = item ? item.name : `New ${spec.name.toLowerCase()}`;
-  const config = item?.config || item?.template_values || (spec.id === "combo" ? startCombo() : {});
+  const config = item?.config || item?.template_values || (spec.id === "combo" ? startCombo() : spec.id === "weather" ? { ...weatherDesigns()[0]?.values } : {});
   if (spec.id === "weather") WEATHER_VALUES.forEach(k => { if (config[k]) editor.extra[k] = config[k]; });
   if (config.alert_active) editor.extra.alert_active = config.alert_active;
   const sr = item?.source_refresh || {};
@@ -288,6 +335,7 @@ async function openItemEditor(item = null, type = "photo") {
   $("#combo-hint").hidden = spec.id !== "combo";
   $("#live-refresh").checked = !!sr.enabled; setField($("#live-interval"), String(sr.interval_minutes || 60));
   syncEditorFields();
+  syncDesigns();
   setupDrawing(spec.id === "drawing" ? (item || "new") : null);
   setField($("#photo-brightness"), item?.adjust?.brightness || 0); setField($("#photo-contrast"), item?.adjust?.contrast || 0);
   // Every item fits landscape and portrait screens: preview it in the shape most screens hang in.
@@ -301,7 +349,7 @@ async function openItemEditor(item = null, type = "photo") {
   if (item) showSaved();
   $("#item-status").textContent = ""; editor.dirty = false; $("#editor").showModal(); $("#editor .sheet-body").scrollTop = 0;
   const feedKnown = spec.id === "agenda" ? checkFeed() : null;
-  if (item) { if (await feedKnown) syncEditorFields(); return; }
+  if (item) { showDesigns(); if (await feedKnown) syncEditorFields(); return; }
   if (photo) { $("#item-photo").click(); return; }
   if (spec.id === "drawing") return;
   previewTemplate();
@@ -511,7 +559,7 @@ async function previewTemplate() {
       if (!r.ok) { let detail = r.statusText; try { detail = (await r.json()).detail || detail; } catch (_) { /* not JSON */ } throw Object.assign(new Error(detail), { final: true }); }
       const blob = await r.blob(); if (seq !== editor.previewSeq) return;
       $("#item-preview").style.cssText = ""; $("#item-preview").src = URL.createObjectURL(blob); if ($("#item-status").textContent.startsWith("Preview")) $("#item-status").textContent = "";
-      return;
+      showDesigns(); return;
     } catch (error) {
       if (seq !== editor.previewSeq) return;
       if (error.final || attempt === 1) { $("#item-status").textContent = error.final ? error.message : "Preview could not load. Check the connection to the app."; return; }
@@ -526,7 +574,7 @@ $("#close-editor").addEventListener("click", leaveEditor); $("#cancel-editor").a
 $("#editor").addEventListener("cancel", e => { if (e.target !== e.currentTarget) return; e.preventDefault(); leaveEditor(); });
 // Photo settings (framing, passe-partout, light) are saved as you change them, so they do not count.
 ["input", "change"].forEach(type => $("#item-form").addEventListener(type, e => { if (e.isTrusted && !e.target.closest("#photo-adjust, .menu")) editor.dirty = true; }));
-$("#item-fields").addEventListener("click", e => { if (e.isTrusted && e.target.closest(".swatch, .entity-menu .mi")) editor.dirty = true; });
+$("#item-fields").addEventListener("click", e => { if (e.isTrusted && e.target.closest(".swatch, .design, .entity-menu .mi")) editor.dirty = true; });
 $("#draw-canvas").addEventListener("pointerdown", () => { editor.dirty = true; });
 $("#feed-connect").addEventListener("click", () => openSources());
 $("#settings-dialog").addEventListener("close", async () => {
@@ -542,6 +590,7 @@ const chosenPhoto = () => $("#item-photo").files[0] ? (pickedPhoto ||= photoFile
 $("#item-photo").addEventListener("change", () => { pickedPhoto = null; const f = $("#item-photo").files[0]; if (f && !editor.nameTouched) setField($("#item-name"), f.name.replace(/\.[^.]+$/, "").slice(0, 80)); previewTemplate(); });
 $("#item-fields").addEventListener("input", e => {
   if (!editor.nameTouched && ["text", "friendly_name", "calendar", "list", "first", "second", "period"].includes(e.target.name)) setField($("#item-name"), autoName());
+  syncDesigns();
   clearTimeout(state.previewTimer); state.previewTimer = setTimeout(previewTemplate, 300);
 });
 $("#item-fields").addEventListener("change", e => {

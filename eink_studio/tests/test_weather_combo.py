@@ -1,5 +1,6 @@
 """Weather items and two items on one screen."""
 
+import asyncio
 import io
 import json
 import sys
@@ -17,8 +18,10 @@ from PIL import Image
 from eink_studio.config import Settings
 from eink_studio.main import create_app
 from eink_studio.panels import PANELS, combo_image
+from eink_studio.refresh import _refresh_dynamic_designs
 from eink_studio.render import PALETTE
-from eink_studio.render.templates import create_template
+from eink_studio.render.templates import WEATHER_DESIGNS, create_template
+from eink_studio.render.weather import summary
 
 
 def _forecast(kind):
@@ -115,6 +118,41 @@ class WeatherTests(Base):
         self.assertEqual(len(week), 7)
         self.assertEqual(week[0], "Today|rainy|9°|2°|1.2 mm")
 
+    def test_the_screen_keeps_following_the_weather(self):
+        weather = {"state": "sunny", "attributes": {"temperature": 20, "supported_features": 3}}
+        steps = _forecast("hourly")
+        answer = {"service_response": {"weather.home": {"forecast": steps}}}
+        saved = self.client.post(
+            "/api/designs/template",
+            data={
+                "name": "Weather",
+                "template_id": "weather",
+                "values": json.dumps({**WEATHER_DESIGNS[0]["values"], "period": "day"}),
+                "source_refresh": json.dumps(
+                    {"enabled": True, "interval_minutes": 60, "weather_entity": "weather.home"}
+                ),
+            },
+        )
+        self.assertEqual(saved.status_code, 201, saved.text)
+        self.client.post("/api/devices/simulator/show", json={"design_id": saved.json()["id"]})
+        now = datetime.now().astimezone()
+
+        def screen_after(hours):
+            with (
+                patch("eink_studio.ha_client._ha_api_get", new=AsyncMock(return_value=weather)),
+                patch("eink_studio.ha_client._ha_api_post", new=AsyncMock(return_value=answer)),
+            ):
+                asyncio.run(_refresh_dynamic_designs(self.settings, now + timedelta(hours=hours)))
+            return self.client.get("/api/devices/simulator/frame").content
+
+        sunny = screen_after(0)
+        weather["state"], steps[4]["temperature"] = "rainy", 14
+        self.assertEqual(screen_after(0.5), sunny)  # not due yet
+        rainy = screen_after(1.1)
+        self.assertNotEqual(rainy, sunny)
+        steps[7]["condition"] = "snowy"
+        self.assertNotEqual(screen_after(2.2), rainy)
+
     def test_a_service_without_hours_says_so(self):
         response = self.fill("day", features=1)
         self.assertEqual(response.status_code, 422)
@@ -131,6 +169,45 @@ class WeatherTests(Base):
                         "weather", {"forecast": "\n".join(rows)}, layout=size, resolution=scale
                     )
                     self.assertEqual(image.size, (size[0] * scale, size[1] * scale))
+
+    def test_every_design_draws_every_period_in_every_size(self):
+        day = "\n".join(f"{hour:02}:00|rainy|{hour}°||1.0 mm" for hour in range(0, 24, 3))
+        week = "\n".join(f"{name}|sunny|-1°|-12°|100%" for name in "Today Thu Fri Sat Sun Mon Tue".split())
+        forecasts = (day, week, "\n".join(day.splitlines()[:3]), "12:00|sunny|||", "12:00|sunny|9°||", "")
+        skies = ("sunny", "clear-night", "rainy", "lightning", "exceptional", "snowy", "")
+        for design in WEATHER_DESIGNS:
+            for forecast in forecasts:
+                for size in ((400, 300), (300, 400), (160, 300), (400, 120)):
+                    values = {**design["values"], "forecast": forecast, "condition": "sunny"}
+                    self.assertEqual(create_template("weather", values, layout=size).size, size)
+            for sky in skies:
+                values = {**design["values"], "forecast": day, "condition": sky, "temperature": "-12°"}
+                image = create_template("weather", values, stale_since="2026-12-23T12:00:00+00:00")
+                self.assertEqual(image.size, (400, 300))
+                large = create_template("weather", values, resolution=4, portrait=True)
+                self.assertEqual(large.size, (1200, 1600))
+
+    def test_an_item_from_before_the_designs_keeps_its_layout(self):
+        values = {"forecast": "12:00|sunny|9°||\n15:00|rainy|8°||1.0 mm", "condition": "sunny"}
+        classic = create_template("weather", {**values, "design": "classic"})
+        self.assertEqual(create_template("weather", values).tobytes(), classic.tobytes())
+        self.assertNotEqual(
+            create_template("weather", {**values, "design": "poster"}).tobytes(), classic.tobytes()
+        )
+
+    def test_the_header_follows_the_weather_and_the_text_stays_readable(self):
+        def corner(sky):
+            values = {**WEATHER_DESIGNS[0]["values"], "forecast": "12:00|sunny|9°||", "condition": sky}
+            return create_template("weather", values).getpixel((2, 2))
+
+        self.assertEqual(len({corner(sky) for sky in ("sunny", "rainy", "lightning", "snowy")}), 4)
+
+    def test_the_poster_says_what_matters(self):
+        rows = [["12:00", "cloudy", "9°", "", ""], ["15:00", "rainy", "11°", "", "0.4 mm"]]
+        self.assertEqual(summary(rows), ["Rain around 15:00", "Warmest 11° around 15:00"])
+        self.assertEqual(summary(rows[:1]), ["No rain expected"])
+        week = [["Today", "rainy", "9°", "1°", "20%"], ["Fri", "snowy", "1°", "-4°", "80%"]]
+        self.assertEqual(summary(week), ["Snow on Fri", "Warmest 9° today"])
 
 
 class ComboTests(Base):
