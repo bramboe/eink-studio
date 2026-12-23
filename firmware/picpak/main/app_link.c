@@ -1,0 +1,221 @@
+// app_link.c - see app_link.h.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 bramboe <https://github.com/bramboe>
+#include "app_link.h"
+#include "board.h"
+#include "config_store.h"
+#include "defaults.h"
+#include "framebuf.h"
+#include "power.h"
+#include "wifi_manager.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include "cJSON.h"
+#include "esp_http_client.h"
+#include "esp_log.h"
+#include "esp_mac.h"
+
+static const char *TAG = "app";
+#define JSON_MAX 1024
+static char s_new_etag[CONFIG_ETAG_MAX];
+
+typedef struct {
+    uint8_t *data;
+    size_t len, cap;
+    bool too_long;
+    char etag[CONFIG_ETAG_MAX];
+} answer_t;
+
+static esp_err_t on_http(esp_http_client_event_t *event) {
+    answer_t *a = event->user_data;
+    if (event->event_id == HTTP_EVENT_ON_HEADER && !strcasecmp(event->header_key, "ETag")) {
+        if (strlcpy(a->etag, event->header_value, sizeof a->etag) >= sizeof a->etag) a->etag[0] = '\0';
+    } else if (event->event_id == HTTP_EVENT_ON_DATA) {
+        if (a->too_long || (size_t)event->data_len > a->cap - a->len) a->too_long = true;
+        else {
+            memcpy(a->data + a->len, event->data, (size_t)event->data_len);
+            a->len += (size_t)event->data_len;
+        }
+    }
+    return ESP_OK;
+}
+
+// One request. Returns the HTTP status, or -1 when there was no complete answer.
+static int call(const char *server, const char *path, const char *token, const char *etag, const char *body,
+                answer_t *answer) {
+    char url[CONFIG_SERVER_MAX + 160];
+    int n = snprintf(url, sizeof url, "%s%s", server, path);
+    if (n < 0 || (size_t)n >= sizeof url) return -1;
+    esp_http_client_config_t config = {
+        .url = url, .method = body ? HTTP_METHOD_POST : HTTP_METHOD_GET, .timeout_ms = 10000,
+        .event_handler = on_http, .user_data = answer, .disable_auto_redirect = true,
+    };
+    esp_http_client_handle_t http = esp_http_client_init(&config);
+    if (!http) return -1;
+    char bearer[CONFIG_TOKEN_MAX + 8];
+    if (token) {
+        snprintf(bearer, sizeof bearer, "Bearer %s", token);
+        esp_http_client_set_header(http, "Authorization", bearer);
+    }
+    if (etag && etag[0]) esp_http_client_set_header(http, "If-None-Match", etag);
+    if (body) {
+        esp_http_client_set_header(http, "Content-Type", "application/json");
+        esp_http_client_set_post_field(http, body, (int)strlen(body));
+    }
+    esp_err_t err = esp_http_client_perform(http);
+    int status = esp_http_client_get_status_code(http);
+    // A 401 without a challenge is reported as an error, but it is a real answer.
+    if (err != ESP_OK && status != 401 && status != 403) {
+        ESP_LOGW(TAG, "%s: %s", path, esp_err_to_name(err));
+        status = -1;
+    }
+    esp_http_client_cleanup(http);
+    return answer->too_long ? -1 : status;
+}
+
+static cJSON *call_json(const char *server, const char *path, const char *token, const char *etag, const char *body,
+                        int *status, char *new_etag) {
+    static uint8_t buffer[JSON_MAX];
+    answer_t answer = {.data = buffer, .cap = sizeof buffer};
+    *status = call(server, path, token, etag, body, &answer);
+    if (new_etag) memcpy(new_etag, answer.etag, sizeof answer.etag);
+    return *status == 200 ? cJSON_ParseWithLength((const char *)buffer, answer.len) : NULL;
+}
+
+bool app_link_server_valid(const char *server) {
+    if (strncmp(server, "http://", 7) || strlen(server) >= CONFIG_SERVER_MAX) return false;
+    const char *host = server + 7;
+    if (!*host || *host == ':') return false;
+    for (const char *c = host; *c; c++)
+        if (!strchr("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-_:[]", *c)) return false;
+    return true;
+}
+
+bool app_link_reachable(const char *server) {
+    int status;
+    cJSON *json = call_json(server, "/", NULL, NULL, NULL, &status, NULL);
+    const cJSON *service = cJSON_GetObjectItemCaseSensitive(json, "service");
+    bool ok = cJSON_IsString(service) && !strncmp(service->valuestring, "E-Ink Studio", 12);
+    cJSON_Delete(json);
+    ESP_LOGI(TAG, "reach the app: %d%s", status, ok ? "" : ", not E-Ink Studio");
+    return ok;
+}
+
+// Announce this frame. The app answers with a key once someone has added it there.
+static link_result_t ask_for_key(const char *server, uint32_t *next_s) {
+    uint8_t mac[6];
+    if (esp_read_mac(mac, ESP_MAC_BT) != ESP_OK) return LINK_FAILED;
+    char body[200];
+    snprintf(body, sizeof body,
+             "{\"device_id\":\"picpak-%02x%02x%02x\",\"mac\":\"%02x:%02x:%02x:%02x:%02x:%02x\",\"kind\":\"%s\","
+             "\"fw_version\":\"%s\"}",
+             mac[3], mac[4], mac[5], mac[0], mac[1], mac[2], mac[3], mac[4], mac[5], DEVICE_KIND, FW_VERSION);
+    int status;
+    cJSON *json = call_json(server, "/api/v1/device/discover", NULL, NULL, body, &status, NULL);
+    const cJSON *id = cJSON_GetObjectItemCaseSensitive(json, "device_id");
+    const cJSON *token = cJSON_GetObjectItemCaseSensitive(json, "device_token");
+    const cJSON *retry = cJSON_GetObjectItemCaseSensitive(json, "retry_after_s");
+    link_result_t result = LINK_FAILED;
+    if (cJSON_IsString(id) && cJSON_IsString(token))
+        result = config_save_link(id->valuestring, token->valuestring) == ESP_OK ? LINK_SAME : LINK_FAILED;
+    else if (cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(json, "registered"))) {
+        result = LINK_UNKNOWN;
+        if (cJSON_IsNumber(retry) && retry->valueint > 0) *next_s = (uint32_t)retry->valueint;
+    }
+    cJSON_Delete(json);
+    ESP_LOGI(TAG, "announce: %d -> %d", status, (int)result);
+    return result;
+}
+
+static bool fetch_image(const char *server, const char *path) {
+    if (path[0] != '/') return false;   // only ever from the app itself
+    answer_t image = {.data = framebuf(), .cap = EPD_FB_BYTES};
+    int status = call(server, path, NULL, NULL, NULL, &image);
+    if (status == 200 && image.len == EPD_FB_BYTES) return true;
+    ESP_LOGW(TAG, "image refused: %d, %u bytes", status, (unsigned)image.len);
+    return false;
+}
+
+static bool lost_key(int status) {
+    if (status != 401 && status != 403) return false;
+    ESP_LOGW(TAG, "the app does not know this frame any more");
+    config_drop_token();
+    return true;
+}
+
+static link_result_t get_image(const char *server, const char *id, const char *token, press_t press,
+                               bool *press_heard) {
+    char path[CONFIG_ID_MAX + 100], etag[CONFIG_ETAG_MAX];
+    config_get_etag(etag);
+    int n = snprintf(path, sizeof path, "/api/v1/device/%s/frame", id);
+    if (press.name)
+        snprintf(path + n, sizeof path - (size_t)n, "?button=%s&button_event_id=%lu", press.name,
+                 (unsigned long)press.event);
+    int status;
+    cJSON *json = call_json(server, path, token, etag, NULL, &status, s_new_etag);
+    link_result_t result = LINK_FAILED;
+    *press_heard = status == 200 || status == 204 || status == 304;
+    if (status == 304 || status == 204) result = LINK_SAME;
+    else if (lost_key(status)) result = LINK_UNKNOWN;
+    else {
+        const cJSON *url = cJSON_GetObjectItemCaseSensitive(json, "url");
+        if (cJSON_IsString(url) && fetch_image(server, url->valuestring)) result = LINK_NEW_IMAGE;
+    }
+    cJSON_Delete(json);
+    ESP_LOGI(TAG, "image: %d -> %d", status, (int)result);
+    return result;
+}
+
+static bool report(const char *server, const char *id, const char *token, press_t press, uint32_t *next_s) {
+    char path[CONFIG_ID_MAX + 40];
+    snprintf(path, sizeof path, "/api/v1/device/%s/status", id);
+    cJSON *body = cJSON_CreateObject();
+    int mv = power_battery_mv();
+    if (mv > 0) cJSON_AddNumberToObject(body, "battery_pct", power_battery_pct(mv));
+    int rssi = wifi_rssi();
+    if (rssi < 0) cJSON_AddNumberToObject(body, "rssi", rssi);
+    cJSON_AddStringToObject(body, "fw_version", FW_VERSION);
+    if (press.name) {
+        cJSON_AddStringToObject(body, "button", press.name);
+        cJSON_AddNumberToObject(body, "button_event_id", press.event);
+    }
+    char *text = cJSON_PrintUnformatted(body);
+    cJSON_Delete(body);
+    if (!text) return false;
+    int status;
+    cJSON *json = call_json(server, path, token, NULL, text, &status, NULL);
+    free(text);
+    const cJSON *config = cJSON_GetObjectItemCaseSensitive(json, "config");
+    const cJSON *sleep = cJSON_GetObjectItemCaseSensitive(config, "sleep_interval_s");
+    const cJSON *next = cJSON_GetObjectItemCaseSensitive(json, "next_poll_s");
+    if (cJSON_IsNumber(sleep) && sleep->valueint > 0) config_set_sleep_s((uint32_t)sleep->valueint);
+    if (cJSON_IsNumber(next) && next->valueint > 0) *next_s = (uint32_t)next->valueint;
+    cJSON_Delete(json);
+    lost_key(status);
+    ESP_LOGI(TAG, "report: %d, next in %lu s", status, (unsigned long)*next_s);
+    return status == 200;
+}
+
+link_result_t app_link_visit(press_t press, uint32_t *next_s) {
+    char server[CONFIG_SERVER_MAX], id[CONFIG_ID_MAX], token[CONFIG_TOKEN_MAX];
+    *next_s = 0;
+    s_new_etag[0] = '\0';
+    config_get_server(server);
+    config_get_link(id, token);
+    if (!token[0]) {
+        link_result_t asked = ask_for_key(server, next_s);
+        if (asked != LINK_SAME) return asked;
+        config_get_link(id, token);
+    }
+    bool press_heard = false;
+    link_result_t result = get_image(server, id, token, press, &press_heard);
+    if (result == LINK_UNKNOWN) return result;
+    if (press_heard) press.name = NULL;   // otherwise the report carries it, under the same number
+    bool reported = report(server, id, token, press, next_s);
+    return result == LINK_FAILED && reported ? LINK_SAME : result;
+}
+
+void app_link_painted(void) { config_image_painted(s_new_etag); }

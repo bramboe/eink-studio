@@ -1,0 +1,156 @@
+// power.c — battery ADC, deep sleep, boot button window.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 varanu5 <https://github.com/varanu5>
+#include "power.h"
+#include "board.h"
+#include "defaults.h"
+#include "battpct.h"
+#include "led.h"
+
+#include <stdlib.h>   // qsort
+#include "driver/gpio.h"
+#include "esp_adc/adc_oneshot.h"
+#include "esp_adc/adc_cali.h"
+#include "esp_adc/adc_cali_scheme.h"
+#include "esp_sleep.h"
+#include "esp_log.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+static const char *TAG = "pwr";
+
+static int cmp_int(const void *a, const void *b) {
+    return (*(const int *)a) - (*(const int *)b);
+}
+
+// Read the battery via ADC1_CH2 (GPIO2), curve-fitting calibrated, median of
+// samples for robustness. voltageMv =
+// calibrated pin mV * BATT_DIVIDER (the board's resistor divider).
+static int power_read_mv(void) {
+    adc_oneshot_unit_handle_t adc = NULL;
+    adc_oneshot_unit_init_cfg_t ucfg = { .unit_id = ADC_UNIT_1 };
+    if (adc_oneshot_new_unit(&ucfg, &adc) != ESP_OK) return -1;   // failure sentinel (0 would read as a flat cell)
+    adc_oneshot_chan_cfg_t ccfg = { .atten = ADC_ATTEN_DB_12, .bitwidth = ADC_BITWIDTH_DEFAULT };
+    if (adc_oneshot_config_channel(adc, BATT_ADC_CHANNEL, &ccfg) != ESP_OK) {
+        adc_oneshot_del_unit(adc);
+        return -1;
+    }
+
+    enum { N = 20 };
+    int s[N], got = 0;
+    for (int i = 0; i < N; i++) {
+        int r;
+        if (adc_oneshot_read(adc, BATT_ADC_CHANNEL, &r) == ESP_OK) s[got++] = r;
+    }
+    if (!got) { adc_oneshot_del_unit(adc); return -1; }
+    qsort(s, got, sizeof(int), cmp_int);
+    int raw_med = s[got / 2];
+
+    // Curve-fitting calibration corrects the C3 ADC's nonlinearity -> accurate pin mV.
+    int pin_mv = 0;
+    adc_cali_handle_t cali = NULL;
+    adc_cali_curve_fitting_config_t calcfg = {
+        .unit_id  = ADC_UNIT_1,
+        .chan     = BATT_ADC_CHANNEL,
+        .atten    = ADC_ATTEN_DB_12,
+        .bitwidth = ADC_BITWIDTH_DEFAULT,
+    };
+    if (adc_cali_create_scheme_curve_fitting(&calcfg, &cali) == ESP_OK) {
+        esp_err_t err = adc_cali_raw_to_voltage(cali, raw_med, &pin_mv);
+        adc_cali_delete_scheme_curve_fitting(cali);
+        if (err != ESP_OK) {
+            adc_oneshot_del_unit(adc);
+            return -1;
+        }
+    } else {
+        pin_mv = (int)((raw_med / 4095.0f) * 3100.0f);   // fallback: crude linear
+    }
+    adc_oneshot_del_unit(adc);
+
+    int mv = (int)(pin_mv * BATT_DIVIDER);
+    ESP_LOGI(TAG, "battery: raw_med=%d pin_mv=%d -> mv=%d (BATT_DIVIDER=%.3f)",
+             raw_med, pin_mv, mv, (double)BATT_DIVIDER);
+    return mv;
+}
+
+static int s_batt_mv = -1;   // cached reading; <0 = not yet measured this boot (or read failed -> retry)
+
+// Measure once and cache — call early (before WiFi/EPD load the rail) for an accurate value.
+void power_measure_battery(void) { s_batt_mv = power_read_mv(); }
+
+int power_battery_mv(void) {
+    if (s_batt_mv < 0) {
+        s_batt_mv = power_read_mv();
+        power_prepare_button();
+    }
+    return s_batt_mv;
+}
+
+// mV -> % via the PhotoPainter Li-Po discharge curve (see battpct.h — granular high-end).
+int power_battery_pct(int mv) { return battpct(mv); }
+
+void power_prepare_button(void) {
+    const gpio_config_t button = {
+        .pin_bit_mask = 1ULL << PIN_BTN,
+        .mode = GPIO_MODE_INPUT,
+        .pull_up_en = GPIO_PULLUP_ENABLE,
+        .pull_down_en = GPIO_PULLDOWN_DISABLE,
+        .intr_type = GPIO_INTR_DISABLE,
+    };
+    gpio_config(&button);
+}
+
+bool power_button_held(void) {
+    return gpio_get_level(PIN_BTN) == 0;   // active-low
+}
+
+btn_gesture_t power_boot_gesture(void) {
+    bool woken_by_button = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_GPIO;
+    power_prepare_button();
+    // A quick tap is over before the frame has started: the wake-up itself tells it was pressed.
+    if (!power_button_held()) return woken_by_button ? BTN_GESTURE_SINGLE : BTN_GESTURE_NONE;
+    // The light tells how long it has been held: off, on (long press at 5 s), blinking fast (setup at 10 s).
+    int waited = 0;
+    int64_t started = esp_timer_get_time();
+    while (power_button_held()) {
+        vTaskDelay(pdMS_TO_TICKS(100));
+        waited = (int)((esp_timer_get_time() - started) / 1000);
+        if (waited >= BTN_SETUP_HOLD_MS + 3000) break;   // clearly meant as setup, or a stuck button
+        if (waited >= BTN_SETUP_HOLD_MS) led_set((waited / 100) % 2 == 0);
+        else led_set(waited >= BTN_LONG_HOLD_MS);
+    }
+    led_set(false);
+    btn_gesture_t gesture = button_release_gesture((uint32_t)waited);
+    ESP_LOGI(TAG, "button held %d ms -> gesture %d", waited, (int)gesture);
+    return gesture;
+}
+
+static void enter_deep_sleep(uint32_t seconds) {
+    // Zero: only the button wakes the frame.
+    if (seconds > SLEEP_INTERVAL_MAX_S) seconds = SLEEP_INTERVAL_MAX_S;
+
+    // The wake button (GPIO2) is shared with the battery ADC. A battery read
+    // leaves the pin in analog mode, and a held/bouncing press would immediately
+    // re-trigger the active-low wake. Restore a clean pulled-up digital input and
+    // wait (bounded) for the button to be released before arming the wake source.
+    gpio_reset_pin(PIN_BTN);
+    gpio_set_direction(PIN_BTN, GPIO_MODE_INPUT);
+    gpio_set_pull_mode(PIN_BTN, GPIO_PULLUP_ONLY);
+    for (int waited = 0; gpio_get_level(PIN_BTN) == 0 && waited < 3000; waited += 50) {
+        vTaskDelay(pdMS_TO_TICKS(50));
+    }
+
+    uint64_t timer_us = (uint64_t)seconds * 1000000ULL;
+    ESP_LOGI(TAG, "deep sleep %.3f s (button wake armed)", (double)timer_us / 1000000.0);
+    esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
+    if (timer_us) esp_sleep_enable_timer_wakeup(timer_us);
+    esp_deep_sleep_enable_gpio_wakeup(1ULL << PIN_BTN, ESP_GPIO_WAKEUP_GPIO_LOW);
+    esp_deep_sleep_start();
+}
+
+void power_sleep_until_button(void) { enter_deep_sleep(0); }
+void power_deep_sleep(uint32_t seconds) {
+    if (seconds < SLEEP_INTERVAL_MIN_S) seconds = SLEEP_INTERVAL_MIN_S;
+    enter_deep_sleep(seconds);
+}

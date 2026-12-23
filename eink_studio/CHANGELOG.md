@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.37
+
+- PicPaks can now fetch their images over Wi-Fi, so playlists and the button work by themselves. This needs the new E-Ink Studio firmware on the frame, which is experimental and cannot be installed from the app yet.
+- Such a frame is set up in Add screen: type the code it shows, choose your Wi-Fi network and enter the password. It goes to the frame encrypted and is not kept in the app or in Home Assistant.
+- Restart Home Assistant once after this update, so it loads the new integration.
+- The page of such a frame shows its battery, Wi-Fi signal, firmware and next check-in, and says when it is out of reach.
+- Frames call in on their own port, 8766. It gives content only to frames you added. Use it on your home network only: the traffic is not encrypted.
+
 ## 0.1.36
 
 ### Fixed

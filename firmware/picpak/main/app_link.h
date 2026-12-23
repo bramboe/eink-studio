@@ -1,0 +1,21 @@
+// app_link.h - talk to E-Ink Studio on the home network.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 bramboe <https://github.com/bramboe>
+#pragma once
+#include <stdbool.h>
+#include <stdint.h>
+
+typedef enum {
+    LINK_FAILED,     // no usable answer
+    LINK_UNKNOWN,    // the app answered, but this frame is not added there (any more)
+    LINK_SAME,       // nothing new to show
+    LINK_NEW_IMAGE,  // framebuf() holds a new image; call app_link_painted() once it is on the panel
+} link_result_t;
+
+typedef struct { const char *name; uint32_t event; } press_t;   // name NULL: no press
+
+bool app_link_server_valid(const char *server);
+bool app_link_reachable(const char *server);     // is it E-Ink Studio that answers there?
+// One visit. Sets *next_s to when the app wants to see the frame again, 0 when it did not say.
+link_result_t app_link_visit(press_t press, uint32_t *next_s);
+void app_link_painted(void);

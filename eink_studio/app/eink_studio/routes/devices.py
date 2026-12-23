@@ -12,7 +12,7 @@ import io
 
 from fastapi.responses import FileResponse, Response
 
-from eink_studio import activity
+from eink_studio import activity, wifi_frames
 from eink_studio.config import Settings
 from eink_studio.schedule import (
     _write as _write_schedule,
@@ -51,7 +51,8 @@ from eink_studio.storage import _read_json
 from eink_studio.scheduler import _detach_devices_from_playlists, _test_rule
 
 
-def build_router(settings: Settings):
+def build_router(settings: Settings, waiting: wifi_frames.Waiting | None = None):
+    waiting = waiting or wifi_frames.Waiting()
     router = APIRouter()
 
     @router.get("/api/devices")
@@ -189,11 +190,66 @@ def build_router(settings: Settings):
 
     @router.get("/api/devices/discovered")
     async def discovered_screens():
+        devices = get_devices(settings)
+        by_mac = {(d.get("wifi") or {}).get("mac"): d["id"] for d in devices}
+        wifi = [
+            {
+                "address": "wifi:" + row["mac"],
+                "name": f"PicPak {row['mac'][-5:]}",
+                "kind": "wifi",
+                "identity": {"kind": "wifi", "sw_version": row["version"]},
+                "already_added": row["mac"] in by_mac,
+                "device_id": by_mac.get(row["mac"]),
+            }
+            for row in waiting.rows()
+        ]
         if not settings.is_ha_app:
-            return []
-        rows = (await c6_service("nearby", {})).get("screens", [])
-        linked = {d.get("ble_address") for d in get_devices(settings)}
-        return [{**r, "already_added": r["address"] in linked} for r in rows]
+            return wifi
+        # After its setup a frame calls over Wi-Fi while Home Assistant still remembers its Bluetooth.
+        calling = {row["mac"] for row in waiting.rows() if row["ago"] < 120}
+        try:
+            rows = (await c6_service("nearby", {})).get("screens", [])
+        except HTTPException:
+            if wifi:
+                return wifi  # Bluetooth trouble does not hide a frame on Wi-Fi
+            raise
+        linked = {d.get("ble_address") for d in devices}
+        found, setting_up = [], set()
+        for row in rows:
+            if row.get("kind") != "studio":
+                found.append({**row, "already_added": row["address"] in linked})
+            elif row["address"] not in calling:
+                setting_up.add(row["address"])
+                added = by_mac.get(row["address"])
+                found.append({**row, "already_added": added is not None, "device_id": added})
+        return [r for r in wifi if r["address"].removeprefix("wifi:") not in setting_up] + found
+
+    @router.post("/api/devices/discovered/{address}/wifi")
+    async def connect_to_wifi(address: str, payload: dict = Body(...)) -> dict:
+        """Set up a frame with our firmware: with only the code it lists the networks, with the rest it joins one.
+
+        The password only passes through. It is not kept or logged here, in Home Assistant or in an error.
+        """
+        fields = {"code", "ssid", "password", "server"}
+        if set(payload) - fields or not all(isinstance(v, str) for v in payload.values()):
+            raise HTTPException(422, "Incomplete request")
+        try:
+            result = await ha_client._ha_api_post(
+                settings, "eink_studio/frame_setup", {**payload, "address": address}, timeout=250
+            )
+        except HTTPException as err:
+            if err.status_code == 404:
+                raise HTTPException(502, "Restart Home Assistant once to load the new integration") from err
+            raise
+        if not isinstance(result, dict):
+            raise HTTPException(502, "Home Assistant gave no answer")
+        if result.get("connected"):
+            # Whoever typed the code stood in front of the frame, so it may have a new key.
+            mac = wifi_frames.valid_mac(address)
+            for device in get_devices(settings):
+                if mac and (device.get("wifi") or {}).get("mac") == mac:
+                    wifi_frames.allow_again(settings, device["id"])
+        return result
 
     @router.post("/api/devices/discovered/{address}/identify")
     async def identify_nearby(address: str):
@@ -233,6 +289,9 @@ def build_router(settings: Settings):
         device = get_device(settings, device_id)
         number = next((i + 1 for i, d in enumerate(get_devices(settings)) if d["id"] == device_id), 1)
         frame, _ = _identify_frame(number, device.get("case_color"))
+        if wifi_frames.is_wifi_frame(device):
+            update_device(settings, device_id, {"identify": [number, device.get("case_color")]})
+            return {"number": number, "colour": device.get("case_color"), "sent": False, "queued": True}
         if device.get("ble_address"):
             await send_to_device(device, frame)
             update_device(settings, device_id, {"sent_state": None})  # its own content is off the panel
@@ -260,7 +319,7 @@ def build_router(settings: Settings):
     async def add_device(payload: dict = Body(...)) -> dict:
         """Add a development simulator representing another PicPak screen."""
         kind = payload.get("kind", "simulator")
-        if kind not in ("simulator", "c6"):
+        if kind not in ("simulator", "c6", "wifi"):
             raise HTTPException(422, "Choose a simulated screen")
         assignment = payload.get("assignment")
         design = None
@@ -294,6 +353,16 @@ def build_router(settings: Settings):
                 identity = await identify_nearby(address)
             if identity.get("hw_version") != "C6-SIM" and identity.get("kind") != "frame":
                 raise HTTPException(422, "Unexpected board identity")
+        mac = seen = None
+        if kind == "wifi":
+            mac = wifi_frames.valid_mac(str(payload.get("discovery_token", "")).removeprefix("wifi:"))
+            if mac and any((d.get("wifi") or {}).get("mac") == mac for d in get_devices(settings)):
+                raise HTTPException(409, "Screen already added")
+            seen = waiting.get(mac) if mac else None
+            if seen is None:
+                raise HTTPException(
+                    422, "This frame has not called for a while. Press its button and try again."
+                )
         area = payload.get("area_id")
         if area is not None and (not isinstance(area, str) or len(area) > 100):
             raise HTTPException(422, "Invalid area")
@@ -323,6 +392,16 @@ def build_router(settings: Settings):
                     "device_info": identity.get("device_info") or {},
                 },
             )
+        if seen:
+            update_device(
+                settings,
+                screen["id"],
+                {
+                    "wifi": {"mac": mac, "id": wifi_frames.link(settings, screen["id"], mac, seen["id"])},
+                    "firmware": {"mode": wifi_frames.MODE, "version": seen["version"]},
+                    "settings": {**screen["settings"], "connection": "ble_wifi"},
+                },
+            )
         if assignment:
             try:
                 await assign_screens({"device_ids": [screen["id"]], "assignment": assignment})
@@ -330,8 +409,11 @@ def build_router(settings: Settings):
                     display_item(settings, screen["id"], design)
             except Exception:
                 _detach_devices_from_playlists(settings, [screen["id"]])
+                wifi_frames.unlink(settings, screen["id"])
                 remove_device(settings, screen["id"])
                 raise
+        if seen:
+            waiting.drop(mac)  # listed again only when it asks for a key it can no longer get
         return get_device(settings, screen["id"])
 
     undo_entries = {}
@@ -622,7 +704,18 @@ def build_router(settings: Settings):
 
     @router.post("/api/devices/{device_id}/refresh")
     async def refresh_screen(device_id: str) -> dict:
+        if wifi_frames.is_wifi_frame(get_device(settings, device_id)):
+            raise HTTPException(
+                409, "This frame is asleep until its next check-in. Tap its button to wake it now."
+            )
         return checkin(settings, device_id)
+
+    @router.post("/api/devices/{device_id}/reconnect")
+    async def reconnect_frame(device_id: str) -> dict:
+        """Give a Wi-Fi frame that lost its key a new one at its next call."""
+        if not wifi_frames.allow_again(settings, get_device(settings, device_id)["id"]):
+            raise HTTPException(422, "This screen is not a frame on Wi-Fi")
+        return {"ok": True}
 
     @router.post("/api/devices/{device_id}/press")
     async def press_button(device_id: str, payload: dict = Body(...)) -> dict:
@@ -634,7 +727,8 @@ def build_router(settings: Settings):
         if "try_action" in payload:
             choice = payload["try_action"]
             await validate_mapping({**device["settings"]["button"], press: choice})
-        checkin(settings, device_id)
+        if not wifi_frames.is_wifi_frame(device):  # those report their own check-ins
+            checkin(settings, device_id)
         action = choice["action"]
         if "try_action" not in payload:
             activity.record(settings, device_id, "press", press=press, action=action)
@@ -694,6 +788,7 @@ def build_router(settings: Settings):
                     rule["enabled"] = False
         _write_schedule(settings.data_dir / "rules.json", rules)
         if not clear:
+            wifi_frames.unlink(settings, device_id)
             remove_device(settings, device_id)
             return Response(status_code=204)
         now = datetime.now(timezone.utc)
@@ -797,4 +892,5 @@ def build_router(settings: Settings):
             raise HTTPException(404, "The simulator is not displaying a design yet")
         return FileResponse(path, media_type="application/octet-stream", filename="picpak-frame.bin")
 
+    router.press_button = press_button  # what a press does, also for the server the frames talk to
     return router

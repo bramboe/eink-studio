@@ -1,4 +1,4 @@
-import { startImage, itemTrouble, upToDate, $, $$, state, esc, enc, plural, icon, HOUSINGS, panelOf, isPortrait, itemOriginal, previewV } from "./state.js";
+import { startImage, itemTrouble, upToDate, $, $$, state, esc, enc, plural, icon, HOUSINGS, panelOf, isPortrait, itemOriginal, previewV, isFrame } from "./state.js";
 import { api, toast, designById } from "./api.js";
 import { openSources, setPage, refresh, renderAll } from "./navigation.js";
 import { screenStatus, picker } from "./on-screen.js";
@@ -57,7 +57,7 @@ function miniLine(d) {
   return d.next_checkin && Date.parse(d.next_checkin) > Date.now() ? `${what} · next ${untilText(d.next_checkin)}` : what;
 }
 function miniMeta(d) {
-  const kind = d.ble_address ? "PicPak 4.2″ · 4 colours" : `Simulated · ${panelOf(d).size} · ${panelOf(d).colour_label}`;
+  const kind = isFrame(d) ? "PicPak 4.2″ · 4 colours" : `Simulated · ${panelOf(d).size} · ${panelOf(d).colour_label}`;
   const batt = d.battery_percent != null ? `<span class="${d.battery_percent <= 20 ? "low" : d.battery_percent <= 40 ? "mid" : ""}">Battery ${d.battery_percent}%</span> · ` : "";
   return batt + esc(kind);
 }

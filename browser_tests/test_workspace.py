@@ -598,3 +598,70 @@ def test_address_of_the_code_can_be_changed(page, app_url):
     expect(picture).not_to_have_attribute("src", before)
     assert page.request.get(app_url + "/api/info").json()["app_address"] == here
     assert not errors, errors
+
+
+def test_a_frame_gets_its_wifi_from_add_screen(page, app_url):
+    """Code, network and password; a mistake keeps what was typed, and nothing stays behind."""
+    errors, sent = [], []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.set_viewport_size({"width": 1100, "height": 900})
+    address = "02:00:00:00:33:9E"
+    rows = [
+        {"address": address, "name": "PicPak 33:9E", "kind": "studio", "rssi": -58, "already_added": False}
+    ]
+    networks = [
+        {"ssid": "Home <b>", "rssi": -50, "secure": True},
+        {"ssid": "Café", "rssi": -78, "secure": False},
+    ]
+    page.route("**/api/devices/discovered", lambda route: route.fulfill(json=rows))
+
+    def answer(route):
+        body = route.request.post_data_json
+        sent.append(body)
+        if body["code"] != "482915":
+            route.fulfill(json={"error": "That is not the code on the frame.", "field": "code"})
+        elif "ssid" not in body:
+            route.fulfill(json={"networks": networks, "server": "http://192.0.2.5:8766"})
+        elif body["password"] != "correct horse":
+            route.fulfill(json={"error": "Check the password.", "field": "password"})
+        else:
+            identity = {"kind": "wifi", "sw_version": "0.1.0"}
+            rows[0] = {**rows[0], "address": "wifi:" + address, "kind": "wifi", "identity": identity}
+            route.fulfill(json={"connected": True})
+
+    page.route("**/api/devices/discovered/*/wifi", answer)
+    page.goto(app_url)
+    page.locator(".mini-add").first.click()
+    page.get_by_role("button", name="Set up PicPak 33:9E").click()
+    code, status, go = (
+        page.locator("#wifi-code"),
+        page.locator("#screen-status"),
+        page.locator("#screen-next"),
+    )
+    code.fill("12")
+    go.click()
+    expect(status).to_have_text("Enter the six digits on the frame.")
+    assert not sent
+    code.fill("111 111")
+    go.click()
+    expect(status).to_have_text("That is not the code on the frame.")
+    code.fill("482 915")
+    code.press("Enter")
+    expect(page.locator("#wifi-ssid")).to_be_visible()
+    expect(page.locator("#wifi-ssid option").first).to_contain_text("Home <b>")
+    page.locator("#wifi-ssid").select_option("Café")
+    expect(page.locator("#wifi-password")).to_be_hidden()
+    page.locator("#wifi-ssid").select_option("Home <b>")
+    page.locator("#wifi-password").fill("wrong horse")
+    go.click()
+    expect(status).to_have_text("Check the password.")
+    expect(page.locator("#wifi-password")).to_have_value("wrong horse")
+    page.locator("#wifi-password").fill("correct horse")
+    go.click()
+    expect(page.locator("#screen-name")).to_be_visible(timeout=10000)
+    expect(go).to_have_text("Finish")
+    expect(page.locator("#setup-found")).to_contain_text("PicPak 33:9E")
+    assert page.locator("#wifi-password").input_value() == ""
+    expected = {"code": "482915", "ssid": "Home <b>", "password": "correct horse"}
+    assert sent[-1] == {**expected, "server": "http://192.0.2.5:8766"}
+    assert not errors, errors

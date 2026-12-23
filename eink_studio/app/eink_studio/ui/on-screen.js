@@ -1,4 +1,4 @@
-import { touchFirst, $, state, enc, esc, icon, isPhoto, panelOf, isPortrait, itemPreview } from "./state.js";
+import { touchFirst, $, state, enc, esc, icon, isPhoto, panelOf, isPortrait, itemPreview, isFrame, isWifi } from "./state.js";
 import { api, json, toast, designById, playlistById, intervalLabel } from "./api.js";
 import { renderAll, refresh, setPage } from "./navigation.js";
 import { renderRules } from "./rules.js";
@@ -39,7 +39,7 @@ export function screenStatus(d) {
   const pl = playlistById(base(d)?.playlist_id);
   if (pl) return (d.paused || !pl.enabled ? "Paused · " : "▶ ") + pl.name + " " + ((d.playback?.index ?? 0) + 1) + "/" + pl.design_ids.length;
   if (d.needs_send) return "Waiting to be sent";
-  return d.ble_address ? "Linked" : "Simulated";
+  return isFrame(d) ? "Linked" : "Simulated";
 }
 function statusTone(text) {
   if (/Rule|Temporary/.test(text)) return "chip bad";
@@ -215,7 +215,7 @@ export function renderPanel() {
     const n = state.rules.filter(r => r.enabled && r.target_device_ids?.includes(d.id)).length;
     const r = fact(dl, "Rules", n ? n + (n === 1 ? " rule can interrupt" : " rules can interrupt") : "None can interrupt");
     if (n) inlineLink(r, "View", () => { state.ruleScreen = d.id; setPage("rules"); renderRules(); });
-    fact(dl, "Status", [d.last_seen ? "Seen " + time(d.last_seen) : "No check-in yet", d.battery_percent != null ? "battery " + d.battery_percent + "%" : "", d.ble_address ? "over Bluetooth" : "simulated"].filter(Boolean).join(" · "));
+    fact(dl, "Status", [d.last_seen ? "Seen " + time(d.last_seen) : "No check-in yet", d.battery_percent != null ? "battery " + d.battery_percent + "%" : "", isFrame(d) ? "over " + (isWifi(d) ? "Wi-Fi" : "Bluetooth") : "simulated"].filter(Boolean).join(" · "));
   } else {
     const names = el("div", "sp-names"); devices.forEach(x => names.append(el("span", "chip", x.name))); body.append(names);
     const same = devices.every(x => JSON.stringify(base(x)) === JSON.stringify(base(d)));
@@ -249,7 +249,7 @@ export function renderPanel() {
   }
 
   // Simulator: the round button, for screens without hardware.
-  if (single && !d.ble_address && panelOf(d).button) {
+  if (single && !isFrame(d) && panelOf(d).button) {
     const sim = el("div", "sp-sim");
     sim.append(el("span", "sp-sim-label", "Round button"), el("span", "hint grow", "Try what a press does on this simulated screen"));
     for (const [press, label, mark] of [["single", "Single", "●"], ["double", "Double", "●●"], ["long", "Long", "━"]]) {

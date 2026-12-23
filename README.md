@@ -81,7 +81,7 @@ Content is made from items. Every item is rendered into the panel's four colours
 3. **Compose.** You build items in the library, put them in playlists and add rules.
 4. **Render.** The app renders each item into the frame's exact 400×300, four-colour image.
 5. **Deliver.** At each check-in the screen gets its next image. Button presses come back as events.
-6. **Firmware (next).** Stock frames work over Bluetooth today. The next stage is installing E-Ink Studio firmware, always with a verified backup of the frame first and a one-click restore of the stock firmware.
+6. **Firmware (experimental).** Stock frames work over Bluetooth. With the [E-Ink Studio firmware](firmware/picpak/README.md) a frame fetches its images over Wi-Fi by itself; it gets its network from Add screen, [encrypted over Bluetooth](docs/Setup%20protocol.md). It starts on a real frame, but the setup has not been tried there yet. The next stage is installing it from the app, always with a verified backup of the frame first and a one-click restore of the stock firmware.
 
 ## Install in Home Assistant
 
@@ -99,7 +99,7 @@ From `eink_studio/`, install `app/requirements.txt` in a virtual environment and
 PYTHONPATH=app python -m eink_studio
 ```
 
-Open http://127.0.0.1:8099. With Docker, publish the port on loopback only: `-p 127.0.0.1:8099:8099`.
+Open http://127.0.0.1:8099. With Docker, publish the port on loopback only: `-p 127.0.0.1:8099:8099`. Frames on Wi-Fi need a second port that the network can reach: `-p 8766:8766`.
 
 Standalone mode has no login and no Home Assistant data, so items that need Home Assistant are hidden. Keep its data directory private: the ICS feed URL and the Immich API key are stored there.
 

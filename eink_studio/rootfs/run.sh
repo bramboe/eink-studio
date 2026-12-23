@@ -19,4 +19,5 @@ if [ -z "${SUPERVISOR_TOKEN:-}" ] && [ -d "$S6_ENV" ]; then
 fi
 
 cd /opt/eink_studio
-exec python3 -m eink_studio --host 0.0.0.0 --port "${EINK_STUDIO_PORT:-8099}"
+exec python3 -m eink_studio --host 0.0.0.0 --port "${EINK_STUDIO_PORT:-8099}" \
+    --frame-port "${EINK_STUDIO_FRAME_PORT:-8766}"

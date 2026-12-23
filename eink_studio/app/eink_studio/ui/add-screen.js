@@ -11,7 +11,7 @@ let chosen = null, scanGeneration = 0, scanTimer;
 let identities = new Map(), reading = false;
 // A serial of only zeros is a placeholder (the C6 test board sends SN000000000000): leave it out.
 const serialText = sn => !sn || /^(SN)?0+$/i.test(sn.trim()) ? "" : /^SN/i.test(sn) ? sn : "SN " + sn;
-const details = id => [
+const details = id => id.kind === "wifi" ? `Wi-Fi firmware ${id.sw_version || ""}` : [
   id.device_info?.model || (id.kind === "frame" ? id.hw_version && "hardware " + id.hw_version : id.hw_version),
   id.device_info?.firmware || id.sw_version ? "firmware " + (id.device_info?.firmware || id.sw_version) : "",
   id.battery_percent != null ? id.battery_percent + "% battery" : "",
@@ -20,7 +20,7 @@ const details = id => [
 // Read frames one at a time in the background (read-only: device version and Device Information).
 async function readNext(rows) {
   if (reading) return;
-  const row = rows.find(r => !r.already_added && !identities.has(r.address));
+  const row = rows.find(r => !["wifi", "studio"].includes(r.kind) && !r.already_added && !identities.has(r.address));
   if (!row) return;
   reading = true;
   const promise = api("devices/discovered/" + enc(row.address) + "/identify", { method: "POST" });
@@ -56,12 +56,120 @@ function identifyRow(r, row, number, reopen = false) {
     } catch (error) { identifyBusy = null; if (box.isConnected) { msg.textContent = error.message; go.disabled = false; } }
   };
 }
+// A frame with E-Ink Studio firmware: it shows a code, and gets its Wi-Fi from here over encrypted Bluetooth.
+function studioRow(row) {
+  const r = document.createElement("div"); r.className = "flow-row";
+  r.innerHTML = `<span class="fr-ic"><svg class="i"><use href="#i-show"/></svg></span><div class="fr-text"><strong>${esc(row.name)}</strong><small>${row.already_added ? "Already added · ready for another network" : "Ready to connect to Wi-Fi"} · ${esc(signal(row.rssi))}</small></div>
+    <button type="button" class="btn tint fr-add">${row.already_added ? "Change Wi-Fi" : "Set up"}</button>`;
+  const go = r.querySelector("button"); go.setAttribute("aria-label", go.textContent + " " + row.name);
+  go.onclick = () => askCode(row);
+  return r;
+}
+let joining = null; // the frame being connected to Wi-Fi: {row, code}
+const wifiFields = { code: "#wifi-code", ssid: "#wifi-ssid", password: "#wifi-password", server: "#wifi-server" };
+const OTHER = "\u0000other"; // no network can be called this
+function clearWifi() {
+  joining = null;
+  for (const id of ["code", "password", "other", "server"]) $("#wifi-" + id).value = "";
+  $("#wifi-ssid").replaceChildren(); $("#wifi-reveal").checked = false; $("#wifi-password").type = "password";
+  $("#wifi-advanced").open = false; wifiProblem("");
+}
+function wifiProblem(message, field) {
+  $("#screen-status").textContent = message;
+  for (const [name, id] of Object.entries(wifiFields)) name === field ? $(id).setAttribute("aria-invalid", "true") : $(id).removeAttribute("aria-invalid");
+  if (field === "server") $("#wifi-advanced").open = true;
+  if (field) $(wifiFields[field]).focus();
+}
+function askCode(row) {
+  clearWifi(); joining = { row };
+  $("#wifi-found").innerHTML = `<span class="fr-ic"><svg class="i"><use href="#i-show"/></svg></span><div class="fr-text"><strong>${esc(row.name)}</strong><small>Connect it to your Wi-Fi. This takes about a minute.</small></div>`;
+  $("#wifi-code-field").hidden = false; $("#wifi-network").hidden = true;
+  show("wifi"); $("#screen-next").textContent = "Continue"; $("#wifi-code").focus();
+}
+function networkChanged() {
+  const option = $("#wifi-ssid").selectedOptions[0], other = option?.value === OTHER, open = option?.dataset.open === "yes";
+  $("#wifi-other-field").hidden = !other;
+  $("#wifi-password-field").hidden = $("#wifi-reveal-field").hidden = open;
+}
+function askNetwork(answer) {
+  $("#wifi-ssid").replaceChildren(...answer.networks.map(n => {
+    const o = new Option(`${n.ssid} · ${signal(n.rssi).toLowerCase()}${n.secure ? "" : " · open"}`, n.ssid);
+    o.dataset.open = n.secure ? "no" : "yes"; return o;
+  }), new Option("Other network…", OTHER));
+  $("#wifi-server").value = answer.server || "";
+  $("#wifi-code-field").hidden = true; $("#wifi-network").hidden = false; $("#screen-next").textContent = "Connect";
+  networkChanged(); wifiProblem(""); (answer.networks.length ? $("#wifi-password") : $("#wifi-other")).focus();
+}
+async function wifiNext() {
+  const step = joining, asking = !step.code, body = { code: step.code || $("#wifi-code").value.replace(/\D/g, "") };
+  if (body.code.length !== 6) { wifiProblem("Enter the six digits on the frame.", "code"); return; }
+  if (!asking) {
+    const other = $("#wifi-ssid").value === OTHER;
+    body.ssid = other ? $("#wifi-other").value : $("#wifi-ssid").value;
+    body.password = $("#wifi-password-field").hidden ? "" : $("#wifi-password").value;
+    body.server = $("#wifi-server").value.trim().replace(/\/+$/, "");
+    if (!body.ssid) { wifiProblem("Enter the name of the network."); $("#wifi-other").focus(); return; }
+    if (body.password && body.password.length < 8) { wifiProblem("A Wi-Fi password has at least 8 characters.", "password"); return; }
+  }
+  $("#screen-next").disabled = true;
+  wifiProblem(asking ? "Checking the code and looking for networks…" : "Connecting the frame…");
+  let answer;
+  try { answer = await api("devices/discovered/" + enc(step.row.address) + "/wifi", json("POST", body)); }
+  catch (error) { answer = { error: error.message }; }
+  finally { $("#screen-next").disabled = false; }
+  if (joining !== step) return; // closed or went back in the meantime
+  if (answer.error) {
+    if (answer.field === "code") { // the frame made a new one: back to the first question
+      step.code = null; $("#wifi-code").value = "";
+      $("#wifi-code-field").hidden = false; $("#wifi-network").hidden = true; $("#screen-next").textContent = "Continue";
+    }
+    wifiProblem(answer.error, answer.field); return;
+  }
+  if (asking) { step.code = body.code; askNetwork(answer); return; }
+  clearWifi();
+  if (step.row.already_added) { $("#screen-dialog").close(); toast(step.row.name + " is on Wi-Fi. It shows its content again within a minute or so."); return; }
+  waitForFrame(step.row);
+}
+// It restarts and then calls in over Wi-Fi, usually within ten seconds.
+async function waitForFrame(row) {
+  show("connect"); $(".flow-progress .spin").hidden = false;
+  $("#connect-title").textContent = `${row.name} is on Wi-Fi`;
+  $("#connect-msg").textContent = "Waiting for it to call in…";
+  const token = scanGeneration;
+  for (let left = 45; left; left--) {
+    await new Promise(done => setTimeout(done, 2000));
+    if (token !== scanGeneration) return;
+    const rows = await api("devices/discovered").catch(() => []);
+    if (token !== scanGeneration) return;
+    const seen = rows.find(r => r.address === "wifi:" + row.address);
+    if (seen) { chosen = { kind: "wifi", row: seen }; found({ ...seen, proxy_area: row.proxy_area, proxy_area_name: row.proxy_area_name }, seen.identity); return; }
+  }
+  $(".flow-progress .spin").hidden = true;
+  $("#connect-title").textContent = "The frame has not called in yet";
+  $("#connect-msg").innerHTML = 'Press its button once. It then appears in the list.<br><button type="button" class="btn text">Back to the list</button>';
+  $("#connect-msg button").onclick = pick;
+}
+function wifiRow(row) {
+  const r = document.createElement("div"); r.className = "flow-row";
+  r.innerHTML = `<span class="fr-ic"><svg class="i"><use href="#i-show"/></svg></span><div class="fr-text"><strong>${esc(row.name)}</strong><small>${esc(details(row.identity))}${row.already_added ? " · asks to connect again" : ""}</small></div>
+    <button type="button" class="btn tint fr-add">${row.already_added ? "Reconnect" : "Add"}</button>`;
+  const go = r.querySelector("button"); go.setAttribute("aria-label", go.textContent + " " + row.name);
+  go.onclick = async () => {
+    if (!row.already_added) { chosen = { kind: "wifi", row }; found(row, row.identity); return; }
+    go.disabled = true;
+    try { await api("devices/" + enc(row.device_id) + "/reconnect", { method: "POST" }); toast("The frame connects again at its next call."); }
+    catch (error) { toast(error.message); go.disabled = false; }
+  };
+  return r;
+}
 function drawRows(rows) {
   lastRows = rows;
   const results = $("#nearby-results");
   results.replaceChildren();
-  if (!rows.length) { results.innerHTML = '<p class="flow-empty">No frames found yet. Hold the round button for about 3 seconds until the light is on, and keep the frame within a few metres of a Bluetooth proxy.</p>'; return; }
+  if (!rows.length) { results.innerHTML = !haMode() ? '<p class="flow-empty">No frames have called in yet.</p>' : '<p class="flow-empty">No frames found yet. Hold the round button for about 3 seconds until the light is on, and keep the frame within a few metres of a Bluetooth proxy.</p>'; return; }
   for (const row of rows) {
+    if (row.kind === "wifi") { results.append(wifiRow(row)); continue; }
+    if (row.kind === "studio") { results.append(studioRow(row)); continue; }
     const known = identities.get(row.address), id = known?.id;
     const colour = id?.case_color && HOUSINGS[id.case_color];
     const sub = row.already_added ? `${signal(row.rssi)} · already added`
@@ -84,8 +192,9 @@ const signal = rssi => rssi >= -60 ? "Excellent signal" : rssi >= -70 ? "Good si
 function stopScan() { scanGeneration++; clearTimeout(scanTimer); }
 function show(step) {
   $$("[data-flow]").forEach(s => { s.hidden = s.dataset.flow !== step; });
-  $("#screen-back").hidden = step !== "setup";
-  $("#screen-next").hidden = step !== "setup";
+  $("#screen-back").hidden = $("#screen-next").hidden = !["setup", "wifi"].includes(step);
+  $("#screen-next").textContent = "Finish";
+  $("#screen-form").noValidate = step === "wifi"; // the name on the next step is still empty then
   $("#screen-status").textContent = "";
   if (step !== "pick") stopScan();
 }
@@ -134,6 +243,10 @@ function uniqueName(name) {
 function firmwarePanel(id) {
   const box = $("#setup-firmware"), sw = id.device_info?.firmware || id.sw_version || "";
   box.hidden = false;
+  if (id.kind === "wifi") {
+    box.innerHTML = `<strong>Wi-Fi firmware ${esc(sw)}</strong><small>This frame fetches its images over Wi-Fi by itself, so playlists and its button work without you. After Finish it connects within a minute or so.</small>`;
+    return;
+  }
   if (id.hw_version === "C6-SIM") {
     box.innerHTML = `<strong>Test board</strong><small>Simulator firmware ${esc(sw)}. Images go over Bluetooth like on a stock frame.</small>`;
     return;
@@ -174,13 +287,13 @@ function setup(name, found) {
 }
 function nextName(prefix = "PicPak") { let n = 1; while (state.devices.some(d => d.name === prefix + " " + n)) n++; return prefix + " " + n; }
 function pick() {
-  chosen = null; $(".flow-progress .spin").hidden = false;
+  chosen = null; clearWifi(); $(".flow-progress .spin").hidden = false;
   show("pick");
-  $("#nearby-group").hidden = !haMode();
+  $("#nearby-group").hidden = false;
   $("#pick-lead").textContent = haMode()
     ? "Hold the round button of your PicPak for about 3 seconds until the light is on. It then appears here by itself."
-    : "Adding a real frame needs E-Ink Studio inside Home Assistant. A simulated screen works everywhere.";
-  if (haMode()) { $("#nearby-results").innerHTML = ""; lastRows.length ? drawRows(lastRows) : null; scanNearby(); }
+    : "A frame on Wi-Fi appears here once it calls in. Bluetooth needs E-Ink Studio inside Home Assistant. A simulated screen works everywhere.";
+  $("#nearby-results").innerHTML = ""; if (lastRows.length) drawRows(lastRows); scanNearby();
 }
 function updateFirstPreview() {
   const assignment = assignmentFor($("#first-content").value);
@@ -197,7 +310,9 @@ $("#screen-orientation").addEventListener("change", updateFirstPreview);
 $("#screen-back").onclick = pick;
 $("#add-simulated").onclick = () => { chosen = { kind: "simulator", panel: "picpak_42" }; setup(nextName(), "<strong>Simulated PicPak 4.2″</strong><small>Lives in the browser. Use it to try content and the round button.</small>"); };
 $("#add-simulated-large").onclick = () => { chosen = { kind: "simulator", panel: "spectra6_133" }; setup(nextName("XIAO"), "<strong>Simulated XIAO 13.3″</strong><small>Spectra 6, 1600 × 1200, six colours. Lives in the browser: your items are drawn again at this size.</small>"); };
-$("#screen-dialog").addEventListener("close", stopScan);
+$("#screen-dialog").addEventListener("close", () => { stopScan(); clearWifi(); });
+$("#wifi-ssid").onchange = networkChanged;
+$("#wifi-reveal").onchange = e => { $("#wifi-password").type = e.target.checked ? "text" : "password"; };
 function openScreenDialog() {
   identities = new Map(); lastRows = []; openIdentify = null;
   const choices = contentChoices(), examples = state.playlists.find(p => p.name === "Examples");
@@ -209,6 +324,7 @@ function openScreenDialog() {
 $$(".close-screen").forEach(el => el.addEventListener("click", () => $("#screen-dialog").close()));
 $("#screen-form").addEventListener("submit", async e => {
   e.preventDefault();
+  if (joining) { if (!$("#screen-next").disabled) wifiNext(); return; }
   if (!chosen || $("#screen-next").disabled) return;
   $("#screen-next").disabled = true;
   try {
@@ -226,7 +342,7 @@ $("#screen-form").addEventListener("submit", async e => {
       toast("Screen added. Sending it a code to scan…");
       try { await api("devices/" + enc(device.id) + "/send-frame", { method: "POST" }); toast("Scan the code on the frame to choose what it shows."); }
       catch (error) { toast("Screen added. Choose its content here. " + error.message); }
-    } else toast("Screen added.");
+    } else toast(chosen.kind === "wifi" ? "Screen added. The frame connects within a minute or so." : "Screen added.");
   } catch (error) { $("#screen-status").textContent = error.message; }
   finally { $("#screen-next").disabled = false; }
 });

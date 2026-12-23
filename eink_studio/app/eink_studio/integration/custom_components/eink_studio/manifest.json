@@ -1,12 +1,12 @@
 {
   "domain": "eink_studio",
   "name": "E-Ink Studio",
-  "dependencies": ["bluetooth", "bluetooth_adapters"],
+  "dependencies": ["bluetooth", "bluetooth_adapters", "http", "network"],
   "codeowners": ["@bramboe"],
   "config_flow": true,
   "documentation": "https://github.com/bramboe/eink-studio",
   "integration_type": "hub",
   "iot_class": "local_polling",
   "requirements": [],
-  "version": "0.1.36"
+  "version": "0.1.37"
 }

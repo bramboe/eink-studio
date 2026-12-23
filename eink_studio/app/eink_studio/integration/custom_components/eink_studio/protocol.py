@@ -258,6 +258,10 @@ PICPAK_ADVERTISEMENT = b"PicPak"
 SIMULATOR_NAME = "PICPAK-C6-SIM"
 STOCK_SLOTS = 500
 _SERVICE_UUID = "0000ff00-0000-1000-8000-00805f9b34fb"
+# A frame with E-Ink Studio firmware, while it shows its setup code.
+SETUP_SERVICE = "8f3be100-6c1e-4d52-9a07-e1c55f2d10a0"
+SETUP_SESSION = "8f3be101-6c1e-4d52-9a07-e1c55f2d10a0"
+SETUP_REQUEST = "8f3be102-6c1e-4d52-9a07-e1c55f2d10a0"
 
 
 class UnsupportedFrame(ValueError):
@@ -265,12 +269,15 @@ class UnsupportedFrame(ValueError):
 
 
 def device_kind(name: str | None, service_uuids, manufacturer_data) -> str | None:
-    """'simulator' for the C6 test board, 'frame' for a real PicPak, None for anything else.
+    """'simulator' for the C6 test board, 'frame' for a PicPak as sold, 'studio' for one with our firmware.
 
     FF00 alone says nothing: battery packs use the same service. A real frame names itself, in its
     manufacturer data or its Bluetooth name.
     """
-    if _SERVICE_UUID not in {str(u).lower() for u in service_uuids or ()}:
+    services = {str(u).lower() for u in service_uuids or ()}
+    if SETUP_SERVICE in services:
+        return "studio"
+    if _SERVICE_UUID not in services:
         return None
     if name == SIMULATOR_NAME:
         return "simulator"

@@ -1,0 +1,39 @@
+// screens.c - see screens.h.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 bramboe <https://github.com/bramboe>
+#include "screens.h"
+#include "board.h"
+#include "config_store.h"
+#include "epd_driver.h"
+#include "framebuf.h"
+#include "esp_log.h"
+#include "esp_mac.h"
+#include <stdio.h>
+
+static const char *TAG = "screens";
+
+extern const uint8_t _binary_screen_setup_bin_start[];
+extern const uint8_t _binary_screen_ready_bin_start[];
+extern const uint8_t _binary_screen_battery_bin_start[];
+
+void screen_frame_name(char out[16]) {
+    uint8_t mac[6] = {0};
+    esp_read_mac(mac, ESP_MAC_BT);
+    snprintf(out, 16, "PicPak %02X:%02X", mac[4], mac[5]);
+}
+
+static esp_err_t show(splash_t which, const uint8_t *base, const char *code) {
+    char name[16];
+    screen_frame_name(name);
+    screen_compose(framebuf(), base, code, name);
+    // First forget the image: if the power goes during the refresh, the next check brings it back.
+    esp_err_t err = config_set_splash(SPLASH_UNKNOWN);
+    if (err == ESP_OK) err = epd_present(framebuf());
+    if (err == ESP_OK) err = config_set_splash(which);
+    if (err != ESP_OK) ESP_LOGW(TAG, "screen %d not shown: %s", (int)which, esp_err_to_name(err));
+    return err;
+}
+
+esp_err_t screen_show_setup(const char code[7]) { return show(SPLASH_SETUP, _binary_screen_setup_bin_start, code); }
+esp_err_t screen_show_ready(void) { return show(SPLASH_READY, _binary_screen_ready_bin_start, NULL); }
+esp_err_t screen_show_battery(void) { return show(SPLASH_LOW_BATTERY, _binary_screen_battery_bin_start, NULL); }

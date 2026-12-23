@@ -1,4 +1,4 @@
-import { esc, state, enc, $, $$, setField, panelOf, ORIENTATIONS, CONNECTIONS } from "./state.js";
+import { esc, state, enc, $, $$, setField, panelOf, ORIENTATIONS, CONNECTIONS, isWifi } from "./state.js";
 import { api, json, toast } from "./api.js";
 import { refresh, renderAll } from "./navigation.js";
 import { stopDemo, showIdentify } from "./screens.js";
@@ -67,15 +67,15 @@ function openManage(device) {
   const gestures = Object.entries(gestureLabels).map(([g,label]) =>
     `<div>${field(label,screenSelect(g,actionPairs(g,pairs),cfg.button[g].action))}<div data-target="${g}"></div><button type="button" class="btn text" data-try="${g}">Try</button></div>`).join("");
   body.innerHTML = group("Name and area", field("Name",input("screenName",device.name)) + (field("Area",haMode() ? screenSelect("area", [["","No area"], ...(device.area_id ? [[device.area_id,device.area_id]] : [])],device.area_id) : input("area",device.area_id))) +
-    hint(`${device.ble_address ? (device.firmware?.mode === "stock" ? "PicPak · firmware " : "C6 test board · ")+(device.firmware?.version || "unknown") : "Simulated " + panel.name} · ${device.current_item?.name || "Nothing showing"} · ${device.last_seen ? "Last seen "+new Date(device.last_seen).toLocaleString() : "No check-in yet"}`)) +
-    group("Button", gestures + hint("Hold 10 seconds · Setup mode (always)") + (haMode() ? hint("Every press is also sent to Home Assistant.") : "")) +
+    hint(`${isWifi(device) ? "PicPak on Wi-Fi · firmware " + (device.firmware.version || "unknown") : device.ble_address ? (device.firmware?.mode === "stock" ? "PicPak · firmware " : "C6 test board · ")+(device.firmware?.version || "unknown") : "Simulated " + panel.name} · ${device.current_item?.name || "Nothing showing"} · ${device.last_seen ? "Last seen "+new Date(device.last_seen).toLocaleString() : "No check-in yet"}`)) +
+    group("Button", gestures + hint(isWifi(device) ? "Hold about a second for single, about 5 seconds for long. Double is not available. Hold 20 seconds · Wi-Fi setup (always)" : "Hold 10 seconds · Setup mode (always)") + (haMode() ? hint("Every press is also sent to Home Assistant.") : "")) +
     group("Behaviour", field("Check in every",screenSelect("minutes",[5,15,30,60,180].map(n=>[String(n),n>=60?(n===60?"1 hour":n/60+" hours"):n+" minutes"]),String(cfg.checkin_minutes))) +
       '<small class="hint" id="wake-estimate"></small>' + windowFields("night","Night mode") +
       field("Status light",screenSelect("led",[["on_press","On press"],["off","Off"]],cfg.led)) +
       field("Orientation",screenSelect("orientation",ORIENTATIONS,cfg.orientation || "landscape")) +
       ["wake_on_motion","rotate_180"].map((k,i)=>`<label class="check"><input type="checkbox" class="sw" name="${k}" ${cfg[k]?"checked":""}> ${["Wake on motion","Mounted upside down"][i]}</label>`).join("")) +
-    group("Connection",field("Connect over",screenSelect("connection",panel.connections.map(c=>[c,CONNECTIONS[c]]),cfg.connection)) +
-      '<small class="hint" id="connection-impact"></small>' + hint("Radio settings are simulated until E-Ink Studio firmware runs on the frame.")) +
+    group("Connection",field("Connect over",screenSelect("connection",isWifi(device) ? [[cfg.connection,"Wi-Fi"]] : panel.connections.map(c=>[c,CONNECTIONS[c]]),cfg.connection)) +
+      '<small class="hint" id="connection-impact"></small>' + (isWifi(device) ? "" : hint("Radio settings are simulated until E-Ink Studio firmware runs on the frame."))) +
     (device.ble_address ? group("Device info", (() => {
       const di = device.device_info || {};
       const rows = [["Model", di.model], ["Manufacturer", di.manufacturer], ["Serial number", /^(SN)?0+$/i.test(String(di.serial || device.serial || "").trim()) ? "" : di.serial || device.serial], ["Hardware", di.hardware || device.hardware], ["Firmware", di.firmware || device.firmware?.version], ["Bluetooth address", device.ble_address]].filter(([, v]) => v);
@@ -119,7 +119,7 @@ function openManage(device) {
     }).catch(() => { if(area.isConnected) report(new Error("Could not load Home Assistant areas.")); });
   }
   const wakeEstimate = () => {
-    const impact = batteryImpact(controls.minutes.value, controls.connection.value);
+    const impact = batteryImpact(controls.minutes.value, isWifi(device) ? "wifi" : controls.connection.value);
     $("#wake-estimate").textContent = `${impact.line} ${1440/Number(controls.minutes.value)} check-ins a day before night mode.`;
     $("#connection-impact").textContent = impact.why;
   };
@@ -151,7 +151,8 @@ function openManage(device) {
     b.disabled = true; $("#manage-message").textContent = device.ble_address ? "Sending the identify image…" : "";
     try {
       const r = await api(endpoint + "/identify", { method: "POST" });
-      if (r.sent) $("#manage-message").textContent = `The frame shows ${r.number} once its refresh is done.`;
+      if (r.queued) $("#manage-message").textContent = `The frame shows ${r.number} at its next check-in.`;
+      else if (r.sent) $("#manage-message").textContent = `The frame shows ${r.number} once its refresh is done.`;
       else { dialog.close(); showIdentify(device.id, r.number, r.colour); }
     } catch (err) { report(err); } finally { b.disabled = false; }
   };
