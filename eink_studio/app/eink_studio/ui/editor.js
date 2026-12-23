@@ -10,14 +10,18 @@ import { openPlace } from "./add-content.js";
    UX principle: never start with an empty canvas. A new item opens with real data where we
    have it (the most useful sensor, your first calendar, your shopping list) and with a sample
    otherwise, so the panel preview always shows something you can react to. */
-const CHOICES = { weight: ["regular", "bold"], scale: ["S", "M", "L"], header_case: ["upper", "as typed"], size: ["S", "M", "L", "XL"], alignment: ["left", "center", "right"], show: ["today", "3 days", "week"], source: ["manual", "Home Assistant todo", "Home Assistant calendar"], highlight_today: ["true", "false"], alert: ["auto", "false", "true"], show_max: ["3", "4", "5", "6", "7", "8"] };
-const CHOICE_LABELS = { today: "Next 24 hours", regular: "Regular", bold: "Bold", S: "Small", M: "Medium", L: "Large", XL: "Extra large", upper: "UPPERCASE", "as typed": "As typed", auto: "Automatic", false: "No", true: "Yes", "Home Assistant todo": "Home Assistant to-do list", "Home Assistant calendar": "Home Assistant calendar", manual: "Type it myself", "ICS feed": "Calendar feed (ICS)" };
+const CHOICES = { weight: ["regular", "bold"], scale: ["S", "M", "L"], header_case: ["upper", "as typed"], size: ["S", "M", "L", "XL"], alignment: ["left", "center", "right"], show: ["today", "3 days", "week"], period: ["3 hours", "day", "week"], layout: ["side", "stacked"], split: ["even", "first", "second"], source: ["manual", "Home Assistant todo", "Home Assistant calendar"], highlight_today: ["true", "false"], alert: ["auto", "false", "true"], show_max: ["3", "4", "5", "6", "7", "8"] };
+const CHOICE_LABELS = { today: "Next 24 hours", "3 hours": "Next 3 hours", side: "Side by side", stacked: "Above each other", even: "Equal", first: "First item larger", second: "Second item larger", regular: "Regular", bold: "Bold", S: "Small", M: "Medium", L: "Large", XL: "Extra large", upper: "UPPERCASE", "as typed": "As typed", auto: "Automatic", false: "No", true: "Yes", "Home Assistant todo": "Home Assistant to-do list", "Home Assistant calendar": "Home Assistant calendar", manual: "Type it myself", "ICS feed": "Calendar feed (ICS)" };
 const HA_CALENDAR = "Home Assistant calendar", ICS_FEED = "ICS feed";
 /* Where an agenda gets its events. Standalone has no Home Assistant, but a calendar feed works everywhere. */
 const choicesFor = key => key === "source" && state.editorTemplate === "agenda" ? [...(haMode() ? [HA_CALENDAR] : []), ICS_FEED, "manual"] : CHOICES[key];
-const ENTITY_FIELDS = { entity_id: "sensor", calendar_entity_id: "calendar", todo_entity_id: "todo" };
-const ENTITY_LABELS = { sensor: "Sensor", calendar: "Calendar", todo: "To-do list" };
+const ENTITY_FIELDS = { entity_id: "sensor", calendar_entity_id: "calendar", todo_entity_id: "todo", weather_entity_id: "weather" };
+const ENTITY_LABELS = { sensor: "Sensor", calendar: "Calendar", todo: "To-do list", weather: "Weather service" };
 const LIVE_FIELDS = { sensor: ["value", "unit"], agenda: ["events"], reminders: ["items"] };
+// What the source fills in for a weather item: it has no field of its own in the form.
+const WEATHER_VALUES = ["forecast", "temperature", "condition"];
+// Items that can be part of a combination.
+const comboParts = () => state.designs.filter(d => d.template !== "combo" && d.id !== state.edit?.id);
 const prettyChoice = v => CHOICE_LABELS[v] || (v.charAt(0).toUpperCase() + v.slice(1)).replace(/-/g, " / ");
 const editor = { extra: {}, nameTouched: false, entityNames: {}, previewSeq: 0, shape: "landscape", crop: {}, mat: null, dirty: false, feed: null, opened: 0 };
 
@@ -96,7 +100,7 @@ function entityField(field, value) {
 async function openEntityMenu(domain, fld, btn, input) {
   closeMenu();
   const m = document.createElement("div"); m.className = "menu select-menu entity-menu"; m.setAttribute("role", "dialog"); m.setAttribute("aria-label", `Choose a ${ENTITY_LABELS[domain].toLowerCase()}`);
-  m.innerHTML = `<div class="menu-search"><svg class="i"><use href="#i-search"/></svg><input type="search" placeholder="Search ${domain === "sensor" ? "sensors" : domain === "todo" ? "to-do lists" : "calendars"}" aria-label="Search"></div><div class="menu-list" role="listbox"><p class="menu-note">Loading from Home Assistant…</p></div>`;
+  m.innerHTML = `<div class="menu-search"><svg class="i"><use href="#i-search"/></svg><input type="search" placeholder="Search ${{ sensor: "sensors", todo: "to-do lists", weather: "weather services" }[domain] || "calendars"}" aria-label="Search"></div><div class="menu-list" role="listbox"><p class="menu-note">Loading from Home Assistant…</p></div>`;
   (btn.closest("dialog") || document.body).append(m);
   const r = fld.getBoundingClientRect(), width = Math.max(r.width, 340);
   m.style.width = `${width}px`; m.style.maxWidth = "calc(100vw - 16px)"; m.style.left = `${Math.max(8, Math.min(r.left, innerWidth - width - 8))}px`;
@@ -161,7 +165,7 @@ async function checkFeed() {
 }
 function autoName(values = collectFields()) {
   const t = state.editorTemplate;
-  const pick = t === "drawing" ? `Drawing · ${new Date().toLocaleDateString(undefined, { day: "numeric", month: "short" })}` : t === "sensor" ? [values.friendly_name, values.subline].filter(Boolean).join(" · ") : t === "agenda" ? values.calendar : t === "reminders" ? values.list : t === "text" ? (values.text || "").split("\n")[0].slice(0, 40) : t === "weekly_menu" ? "Weekly menu" : "";
+  const pick = t === "drawing" ? `Drawing · ${new Date().toLocaleDateString(undefined, { day: "numeric", month: "short" })}` : t === "sensor" ? [values.friendly_name, values.subline].filter(Boolean).join(" · ") : t === "agenda" ? values.calendar : t === "reminders" ? values.list : t === "text" ? (values.text || "").split("\n")[0].slice(0, 40) : t === "weekly_menu" ? "Weekly menu" : t === "weather" ? `Weather · ${{ "3 hours": "3 hours", week: "week" }[values.period] || "day"}` : t === "combo" ? [values.first, values.second].map(id => designById(id)?.name).filter(Boolean).map(n => n.length > 36 ? n.slice(0, 35).trim() + "…" : n).join(" + ") : "";
   return (pick || typeInfo(t).label).slice(0, 80);
 }
 
@@ -215,6 +219,10 @@ function fieldsFor(templateId, values = {}) {
     let input;
     if (field.multiline) { input = document.createElement("textarea"); input.rows = 3; label.classList.add("wide"); }
     else if (field.key === "typeface") { input = typefaceSelect(); }
+    else if (templateId === "combo" && ["first", "second"].includes(field.key)) {
+      input = document.createElement("select"); label.classList.add("wide");
+      comboParts().forEach(d => { const o = document.createElement("option"); setField(o, d.id); o.textContent = `${d.name} · ${typeInfo(d.template || d.type).label}`; input.append(o); });
+    }
     else if (CHOICES[field.key]) { input = document.createElement("select"); choicesFor(field.key).forEach(v => { const o = document.createElement("option"); setField(o, v); o.textContent = prettyChoice(v); input.append(o); }); }
     else { input = document.createElement("input"); input.type = "text"; }
     input.className = "in"; input.name = field.key;
@@ -244,19 +252,28 @@ function typefaceSelect() {
 }
 const collectFields = () => ({ ...editor.extra, ...Object.fromEntries($$("#item-fields [name]").filter(i => !i.closest("[hidden]")).map(i => [i.name, i.value])) });
 
+// A new combination starts with something to look at: the weather or an agenda, and the next best item.
+function startCombo() {
+  const order = ["weather", "agenda", "reminders", "weekly_menu", "photo", "sensor"], rank = d => { const at = order.indexOf(d.template || d.type); return at < 0 ? order.length : at; };
+  const parts = comboParts().sort((a, b) => rank(a) - rank(b)), first = parts[0];
+  const second = parts.find(d => rank(d) !== rank(first)) || parts[1];
+  return { first: first?.id, second: second?.id };
+}
 async function openItemEditor(item = null, type = "photo") {
   state.edit = item; state.editorTemplate = item ? (item.template || (item.type === "photo" ? "photo" : item.type)) : type;
   const spec = state.templates.find(t => t.id === state.editorTemplate) || state.templates.find(t => t.type === state.editorTemplate);
   if (!spec) return toast("This item type is not available.");
-  if (!item && HA_ONLY.has(spec.id) && !haMode()) return toast("Sensors need E-Ink Studio running as a Home Assistant app.");
+  if (!item && HA_ONLY.has(spec.id) && !haMode()) return toast("This needs E-Ink Studio running as a Home Assistant app.");
+  if (spec.id === "combo" && !item && state.designs.filter(d => d.template !== "combo").length < 2) return toast("Make two items first. Then you can put them on one screen.");
   state.editorTemplate = spec.id;
   editor.extra = {}; editor.nameTouched = !!item; editor.previewSeq++;
   setField($("#item-id"), item?.id || ""); $("#editor-kind").textContent = item ? "EDIT ITEM" : "NEW ITEM";
   $("#editor-title").textContent = item ? item.name : `New ${spec.name.toLowerCase()}`;
-  const config = item?.config || item?.template_values || {};
+  const config = item?.config || item?.template_values || (spec.id === "combo" ? startCombo() : {});
+  if (spec.id === "weather") WEATHER_VALUES.forEach(k => { if (config[k]) editor.extra[k] = config[k]; });
   if (config.alert_active) editor.extra.alert_active = config.alert_active;
   const sr = item?.source_refresh || {};
-  const entityValues = { entity_id: sr.sensor_entity || config.entity_id, calendar_entity_id: sr.calendar_entity || config.calendar_entity_id, todo_entity_id: sr.todo_entity || config.todo_entity_id };
+  const entityValues = { entity_id: sr.sensor_entity || config.entity_id, calendar_entity_id: sr.calendar_entity || config.calendar_entity_id, todo_entity_id: sr.todo_entity || config.todo_entity_id, weather_entity_id: sr.weather_entity || config.weather_entity_id };
   // Agendas made before there was a choice have no source of their own: their live settings tell.
   const source = spec.id !== "agenda" ? {} : { source: sr.ics ? ICS_FEED : entityValues.calendar_entity_id && config.source !== "manual" && config.source !== ICS_FEED ? HA_CALENDAR : config.source || (item || !haMode() ? "manual" : HA_CALENDAR) };
   editor.feed = null; editor.opened++;
@@ -267,7 +284,8 @@ async function openItemEditor(item = null, type = "photo") {
   const photo = spec.id === "photo";
   $("#photo-field").hidden = !spec.needs_image || !!item || spec.id === "drawing"; setField($("#item-photo"), "");
   $("#photo-adjust").hidden = !item || !photo; setOriginal(false); $("#show-original").hidden = !item || !photo;
-  showItemStyle(item || null);
+  showItemStyle(spec.id === "combo" ? null : item || null); // each half keeps its own colours
+  $("#combo-hint").hidden = spec.id !== "combo";
   $("#live-refresh").checked = !!sr.enabled; setField($("#live-interval"), String(sr.interval_minutes || 60));
   syncEditorFields();
   setupDrawing(spec.id === "drawing" ? (item || "new") : null);
@@ -523,11 +541,11 @@ let pickedPhoto = null;
 const chosenPhoto = () => $("#item-photo").files[0] ? (pickedPhoto ||= photoFile($("#item-photo").files[0])) : null;
 $("#item-photo").addEventListener("change", () => { pickedPhoto = null; const f = $("#item-photo").files[0]; if (f && !editor.nameTouched) setField($("#item-name"), f.name.replace(/\.[^.]+$/, "").slice(0, 80)); previewTemplate(); });
 $("#item-fields").addEventListener("input", e => {
-  if (!editor.nameTouched && ["text", "friendly_name", "calendar", "list"].includes(e.target.name)) setField($("#item-name"), autoName());
+  if (!editor.nameTouched && ["text", "friendly_name", "calendar", "list", "first", "second", "period"].includes(e.target.name)) setField($("#item-name"), autoName());
   clearTimeout(state.previewTimer); state.previewTimer = setTimeout(previewTemplate, 300);
 });
 $("#item-fields").addEventListener("change", e => {
-  if (e.target.name === "show") { if (activeSource()) { clearTimeout(state.previewTimer); fillFromSource(false, true); } return; }
+  if (["show", "period"].includes(e.target.name)) { if (activeSource()) { clearTimeout(state.previewTimer); fillFromSource(false, true); } return; }
   if (e.target.name !== "source") return;
   clearTimeout(state.previewTimer); syncEditorFields();
   if (activeSource()) { fillFromSource(false); return; }

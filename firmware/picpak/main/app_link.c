@@ -108,11 +108,12 @@ bool app_link_reachable(const char *server) {
 static link_result_t ask_for_key(const char *server, uint32_t *next_s) {
     uint8_t mac[6];
     if (esp_read_mac(mac, ESP_MAC_BT) != ESP_OK) return LINK_FAILED;
-    char body[200];
+    char body[240], serial[CONFIG_SERIAL_MAX];
+    config_get_serial(serial);
     snprintf(body, sizeof body,
              "{\"device_id\":\"picpak-%02x%02x%02x\",\"mac\":\"%02x:%02x:%02x:%02x:%02x:%02x\",\"kind\":\"%s\","
-             "\"fw_version\":\"%s\"}",
-             mac[3], mac[4], mac[5], mac[0], mac[1], mac[2], mac[3], mac[4], mac[5], DEVICE_KIND, FW_VERSION);
+             "\"fw_version\":\"%s\",\"serial\":\"%s\"}",
+             mac[3], mac[4], mac[5], mac[0], mac[1], mac[2], mac[3], mac[4], mac[5], DEVICE_KIND, FW_VERSION, serial);
     int status;
     cJSON *json = call_json(server, "/api/v1/device/discover", NULL, NULL, body, &status, NULL);
     const cJSON *id = cJSON_GetObjectItemCaseSensitive(json, "device_id");

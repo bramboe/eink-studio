@@ -8,7 +8,8 @@ from pathlib import Path
 
 from .config import Settings
 from .render import item_colour_style, render_flat, render_rgb
-from .render.templates import TEMPLATE_SPECS, create_template
+from .panels import combo_ids, draw_template
+from .render.templates import TEMPLATE_SPECS
 from .devices import (
     display_item,
     get_device_state,
@@ -84,7 +85,7 @@ def _render_item(
     settings: Settings, folder: Path, metadata: dict, values: dict, current: datetime, stale_since: str | None
 ) -> None:
     """Draw the item again, save it and put it on the screens that show it."""
-    image = create_template(metadata["template"], values, stale_since=stale_since)
+    image = draw_template(folder.parent, metadata["template"], values, stale_since=stale_since)
     photo = metadata.get("type") == "photo"
     result = (render_rgb if photo else render_flat)(image.tobytes(), item_colour_style(metadata))
     metadata["template_values"] = values
@@ -111,6 +112,23 @@ def _render_item(
                 assignment=assignment,
                 slice_info=assignment.get("slice"),
             )
+    if metadata["template"] != "combo":
+        redraw_combinations(settings, metadata["id"])
+
+
+def redraw_combinations(settings: Settings, design_id: str) -> None:
+    """An item changed: draw the combinations it is part of again, also on the screens that show them."""
+    for path in (settings.data_dir / "designs").glob("*/design.json"):
+        metadata = _read_json(path, None)
+        if not isinstance(metadata, dict) or metadata.get("template") != "combo":
+            continue
+        values = metadata.get("config") or {}
+        if design_id not in combo_ids(values):
+            continue
+        try:
+            _render_item(settings, path.parent, metadata, values, datetime.now().astimezone(), None)
+        except Exception:  # noqa: BLE001 - its last good image stays
+            _LOGGER.exception("Could not draw combination %s again", metadata.get("id"))
 
 
 async def _refresh_dynamic_designs(settings: Settings, now: datetime | None = None) -> None:

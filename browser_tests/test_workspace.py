@@ -665,3 +665,134 @@ def test_a_frame_gets_its_wifi_from_add_screen(page, app_url):
     expected = {"code": "482915", "ssid": "Home <b>", "password": "correct horse"}
     assert sent[-1] == {**expected, "server": "http://192.0.2.5:8766"}
     assert not errors, errors
+
+
+def test_playlist_rows_fit_and_two_items_on_one_screen(page, app_url):
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.goto(app_url)
+    expect(page.locator("#greeting")).to_be_visible()
+    page.evaluate(
+        """async () => { for (const [name, template_id, values] of [
+          ['A very long name that never fits on one line of a narrow playlist window', 'text', { text: 'One' }],
+          ['List', 'reminders', { items: 'Milk' }]]) {
+          const body = new FormData();
+          Object.entries({ name, template_id, values: JSON.stringify(values) }).forEach(e => body.append(...e));
+          await fetch('/api/designs/template', { method: 'POST', body });
+        } await (await import('/ui/navigation.js')).refresh('designs'); }"""
+    )
+    for width in (375, 1280):
+        page.set_viewport_size({"width": width, "height": 812})
+        page.evaluate("async () => (await import('/ui/playlists.js')).openPlaylist()")
+        body = page.locator("#playlist-dialog .sheet-body")
+        assert body.evaluate("el => el.scrollWidth <= el.clientWidth")
+        edge = body.evaluate("el => el.getBoundingClientRect().right")
+        for button in page.locator("#playlist-items .mv button, #playlist-dialog .sheet-foot button").all():
+            box = button.bounding_box()
+            assert box["x"] + box["width"] <= edge
+        page.locator("#playlist-dialog .close-playlist").first.click()
+    _open_editor(page, "combo")
+    first, second = page.locator("#item-fields [name=first]"), page.locator("#item-fields [name=second]")
+    assert first.input_value() and first.input_value() != second.input_value()
+    expect(page.locator("#item-name")).to_have_value(re.compile(r" \+ "))
+    page.locator("#item-fields [name=layout]").select_option("stacked", force=True)
+    page.locator("#item-name").fill("Two in one")
+    page.locator("#editor button[type=submit]").click()
+    page.locator("#place-dialog").get_by_role("button", name="Keep in library").click()
+    read = "async () => (await (await fetch('/api/designs')).json()).find(d => d.name === 'Two in one')"
+    assert page.evaluate(read)["config"]["layout"] == "stacked"
+    assert not errors, errors
+
+
+def test_weather_and_a_frame_that_hides_its_colour(page, app_url):
+    """Home Assistant itself is faked in the browser: only the pages are under test here."""
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+
+    def info(route):
+        answer = route.fetch()
+        route.fulfill(response=answer, json={**answer.json(), "mode": "ha_app"})
+
+    asked = []
+
+    def fill(route):
+        values = route.request.post_data_json["values"]
+        asked.append(values["period"])
+        route.fulfill(
+            json={**values, "location": "Home", "temperature": "9°", "condition": "cloudy"}
+            | {"forecast": "12:00|rainy|9°||40%", "weather_entity_id": "weather.home"}
+        )
+
+    weather = [{"entity_id": "weather.home", "name": "Home", "state": "cloudy", "attributes": {}}]
+    frame = {"address": "wifi:02:00:00:00:00:01", "name": "PicPak 00:01", "kind": "wifi"}
+    frame |= {"already_added": False, "device_id": None}
+    frame["identity"] = {"kind": "wifi", "sw_version": "0.1.0", "case_color": None}
+    page.route("**/api/info", info)
+    page.route("**/api/home-assistant/fill", fill)
+    page.route("**/api/home-assistant/areas", lambda route: route.fulfill(json=[]))
+    page.route("**/api/home-assistant/entities?domain=weather", lambda route: route.fulfill(json=weather))
+    page.route("**/api/devices/discovered", lambda route: route.fulfill(json=[frame]))
+    page.goto(app_url)
+    expect(page.locator("#greeting")).to_be_visible()
+    _open_editor(page, "weather")
+    expect(page.locator("#item-name")).to_have_value("Weather · day")
+    expect(page.locator("#live-refresh")).to_be_checked()
+    page.locator("#item-fields [name=period]").select_option("week", force=True)
+    expect(page.locator("#item-name")).to_have_value("Weather · week")
+    page.wait_for_function("() => document.querySelector('#item-status').textContent === ''")
+    assert asked == ["day", "week"]
+    page.locator("#close-editor").click()
+    if page.locator("#editor").is_visible():
+        page.evaluate("document.querySelector('#editor').close()")
+
+    page.evaluate("async () => (await import('/ui/add-screen.js')).openScreenDialog()")
+    page.locator("#nearby-results .fr-add").click()
+    expect(page.locator("#screen-colors-hint")).to_be_visible()
+    assert page.locator("#screen-colors input:checked").count() == 0
+    page.locator("#screen-next").click()
+    expect(page.locator("#screen-status")).to_have_text("Choose the colour of the case.")
+    page.locator("#screen-colors .tg", has_text="Blue").click()
+    expect(page.locator("#screen-colors-hint")).to_be_hidden()
+    assert not errors, errors
+
+
+def test_install_firmware_over_usb(page, app_url):
+    """The steps on screen, with the server's answers faked: nothing here touches a real USB port."""
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    address = "02:00:00:00:33:9E"
+    status = {"version": "0.1.1", "connected": [], "backups": [], "job": None}
+    started = []
+
+    def start(route):
+        started.append(route.request.url.rsplit("/", 1)[1])
+        status["job"] = {"address": address, "action": "install", "state": "running"}
+        status["job"] |= {"step": "backup", "percent": 40}
+        route.fulfill(status=202, json=status["job"])
+
+    page.route("**/api/firmware", lambda route: route.fulfill(json=status))
+    page.route("**/api/firmware/**/install", start)
+    page.goto(app_url)
+    expect(page.locator("#greeting")).to_be_visible()
+    status["backups"] = [{"address": address, "made_at": None, "unfinished": True}]
+    page.evaluate("async () => (await import('/ui/add-screen.js')).openScreenDialog()")
+    page.locator("#fw-unfinished").get_by_role("button", name="Continue").click()
+    go = page.locator("#fw-go")
+    expect(page.locator("#fw-message")).to_have_text("Waiting for the frame on USB…")
+    expect(go).to_be_disabled()
+    status["connected"] = [address]
+    expect(go).to_be_enabled()
+    go.click()
+    expect(page.locator("#fw-percent")).to_have_text("40%")
+    expect(go).to_be_hidden()
+    expect(page.locator("#screen-back")).to_be_hidden()
+    page.keyboard.press("Escape")  # the work goes on; opening the dialog again shows it
+    page.evaluate("async () => (await import('/ui/add-screen.js')).openScreenDialog()")
+    expect(page.locator("#fw-message")).to_have_text("Making a backup…")
+    status["job"] = {**status["job"], "state": "done", "step": "verify", "percent": 100}
+    status["backups"][0]["unfinished"] = False
+    expect(page.locator("#fw-title")).to_have_text("PicPak 33:9E has new firmware")
+    go.click()
+    expect(page.locator("#pick-lead")).to_be_visible()
+    assert started == ["install"]
+    assert not errors, errors

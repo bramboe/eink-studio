@@ -11,6 +11,7 @@
 #define CONFIG_ID_MAX      64
 #define CONFIG_TOKEN_MAX   80
 #define CONFIG_ETAG_MAX    80
+#define CONFIG_SERIAL_MAX  32
 
 // What the panel shows when it is not an image from the app.
 typedef enum { SPLASH_NONE = 0, SPLASH_SETUP, SPLASH_READY, SPLASH_LOW_BATTERY,
@@ -37,6 +38,9 @@ void config_get_etag(char out[CONFIG_ETAG_MAX]);
 esp_err_t config_image_painted(const char *etag);
 splash_t config_get_splash(void);
 esp_err_t config_set_splash(splash_t splash);
+
+// The serial number the frame left the factory with; the installer keeps it. Letters and digits, or empty.
+void config_get_serial(char out[CONFIG_SERIAL_MAX]);
 
 uint8_t config_get_waveform(uint8_t fallback);
 

@@ -101,7 +101,7 @@ class TemplateFitTests(unittest.TestCase):
         values = {"title": long, "message": long, "text": long, "name": long, "date": long, "location": long}
         photo = Image.new("RGB", (400, 300), (120, 120, 120))
         for spec in TEMPLATE_SPECS:
-            if spec["id"] == "drawing":
+            if spec["id"] in ("drawing", "combo"):  # a combination needs two items: test_weather_combo.py
                 continue
             for portrait in (False, True):
                 for resolution in (1, 4):

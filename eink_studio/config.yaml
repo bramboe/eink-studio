@@ -19,6 +19,7 @@ panel_icon: mdi:image-frame
 panel_title: E-Ink Studio
 homeassistant_api: true
 hassio_api: true
+uart: true
 map:
   - type: homeassistant_config
     read_only: false
