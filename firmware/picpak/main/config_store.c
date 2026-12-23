@@ -3,6 +3,7 @@
 // Copyright (C) 2026 bramboe <https://github.com/bramboe>
 #include "config_store.h"
 #include "defaults.h"
+#include "origin.h"
 #include <ctype.h>
 #include <string.h>
 #include "esp_log.h"
@@ -14,7 +15,8 @@ static const char *TAG = "config";
 
 esp_err_t config_init(void) {
     esp_err_t err = nvs_flash_init();
-    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+    // Next to the original program this memory also holds what is unique to the frame: never erase it there.
+    if (!origin_present() && (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND)) {
         ESP_LOGW(TAG, "settings unreadable (%s), starting empty", esp_err_to_name(err));
         err = nvs_flash_erase();
         if (err == ESP_OK) err = nvs_flash_init();
@@ -140,10 +142,41 @@ esp_err_t config_set_splash(splash_t splash) {
     return finish(h, nvs_set_u8(h, "splash", (uint8_t)splash));
 }
 
+// The original program keeps it as {"serial_number":"..."}.
+static void read_original_serial(char out[CONFIG_SERIAL_MAX]) {
+    static const char KEY[] = "\"serial_number\":\"";
+    char text[96];
+    size_t n = sizeof text;
+    nvs_handle_t h;
+    if (nvs_open("storage", NVS_READONLY, &h) != ESP_OK) return;
+    bool ok = nvs_get_str(h, "dev_sn", text, &n) == ESP_OK;
+    nvs_close(h);
+    const char *start = ok ? strstr(text, KEY) : NULL;
+    if (!start) return;
+    start += sizeof KEY - 1;
+    n = strcspn(start, "\"");
+    if (n >= CONFIG_SERIAL_MAX) return;
+    memcpy(out, start, n);
+    out[n] = '\0';
+}
+
 void config_get_serial(char out[CONFIG_SERIAL_MAX]) {
-    read_str("serial", out, CONFIG_SERIAL_MAX);
+    if (!read_str("serial", out, CONFIG_SERIAL_MAX)) read_original_serial(out);
     for (const char *c = out; *c; c++)
         if (!isalnum((unsigned char)*c)) { out[0] = '\0'; return; }   // it goes into JSON as it is
+}
+
+uint8_t config_get_starts(void) { return read_u8("starts", 0); }
+
+void config_set_starts(uint8_t starts) {
+    if (starts == config_get_starts()) return;
+    nvs_handle_t h;
+    if (nvs_open(SPACE, NVS_READWRITE, &h) == ESP_OK) finish(h, nvs_set_u8(h, "starts", starts));
+}
+
+void config_forget(void) {
+    nvs_handle_t h;
+    if (nvs_open(SPACE, NVS_READWRITE, &h) == ESP_OK) finish(h, nvs_erase_all(h));
 }
 
 uint8_t config_get_waveform(uint8_t fallback) { return fallback; }

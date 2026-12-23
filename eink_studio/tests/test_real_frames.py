@@ -1,8 +1,10 @@
 """Real PicPaks with stock firmware: recognising, reading and writing them."""
 
 import asyncio
+import base64
 import hashlib
 import importlib.util
+import json
 import sys
 import tempfile
 import types
@@ -28,7 +30,7 @@ class _HomeAssistantError(Exception):
 
 
 def _load_integration():
-    """Import protocol.py and stock.py with stand-ins for bleak and Home Assistant."""
+    """Import protocol.py, stock.py and stock_install.py with stand-ins for bleak and Home Assistant."""
     package = types.ModuleType("frame_pkg")
     package.__path__ = [str(_DIR)]
     bleak = types.ModuleType("bleak")
@@ -46,7 +48,7 @@ def _load_integration():
     }
     loaded = []
     with patch.dict(sys.modules, fakes):
-        for name in ("protocol", "stock"):
+        for name in ("protocol", "stock", "stock_install"):
             spec = importlib.util.spec_from_file_location(f"frame_pkg.{name}", _DIR / f"{name}.py")
             module = importlib.util.module_from_spec(spec)
             sys.modules[spec.name] = module
@@ -56,7 +58,7 @@ def _load_integration():
     return loaded
 
 
-proto, stock = _load_integration()
+proto, stock, stock_install = _load_integration()
 
 
 class FakeFrame:
@@ -201,6 +203,196 @@ class Exchanging(unittest.TestCase):
         self.assertLessEqual(len(proto.image_packets(1, bytes(30000), 118)), 255)
         with self.assertRaises(proto.UnsupportedFrame):
             proto.stock_chunk(23)
+
+
+class InstallFrame(FakeFrame):
+    """What V1.1.20 does with a new program: an answer to every packet but the last, then a restart."""
+
+    def __init__(self, battery=83, version="1.1.20", largest=237, lose_at=None, damaged=False, mtu=517):
+        super().__init__()
+        self.battery, self.version, self.largest, self.lose_at = battery, version, largest, lose_at
+        self.damaged, self.mtu_size = damaged, mtu
+        self.is_connected, self.running, self.spare, self.size = True, b"original", None, None
+
+    async def write_gatt_char(self, channel, packet, response):
+        type_, body = packet[1], packet[2:-1]
+        self.routes.append((channel, type_))
+        if type_ == 0x08:
+            text = lambda value, size: value.encode().ljust(size, b"\0")  # noqa: E731
+            info = (
+                bytes([self.battery, 2, 0])
+                + text("v0.0.1", 10)
+                + text(self.version, 10)
+                + text("D2AB12W", 30)
+            )
+            self._reply("FF02", b"\xaa\x08" + info + b"\xff")
+            return
+        assert channel == "FF03"
+        if type_ == 0x10:
+            assert len(packet) == 33
+            self.size, self.spare = int.from_bytes(body[:4], "little"), b""
+            return
+        index, last, length = int.from_bytes(body[:2], "little"), body[2], body[3]
+        assert len(body) == 4 + length and length <= 237
+        if index == self.lose_at:
+            self.is_connected = False
+            raise OSError("gone")
+        if length > self.largest:
+            self._reply("FF03", b"\xaa\x12" + body[:2] + b"\xff\xff")
+            return
+        self.spare += body[4:]
+        if last and self.damaged:
+            self._reply("FF03", b"\xaa\x12" + body[:2] + b"\xff\xff")
+        elif last:
+            assert len(self.spare) == self.size
+            self.running, self.is_connected = self.spare, False
+            raise OSError("restarted")
+        else:
+            self._reply("FF03", b"\xaa\x12" + body[:2] + b"\x00\xff")
+
+
+class InstallingOverBluetooth(unittest.TestCase):
+    image = b"\xe9" + bytes(range(256)) * 100
+
+    def install(self, frame, image=None):
+        self.said = []
+        with patch.object(stock_install, "BleakClient", lambda *_a, **_k: frame):
+            asyncio.run(
+                stock_install.send_firmware(
+                    types.SimpleNamespace(device=None),
+                    image or self.image,
+                    "0.1.2",
+                    lambda **now: self.said.append(now),
+                )
+            )
+
+    def refused(self, frame, reason, logged=True, image=None):
+        with self.assertRaisesRegex(stock.FrameError, reason):
+            if logged:
+                with self.assertLogs(stock_install._LOGGER, "WARNING"):
+                    self.install(frame, image)
+            else:
+                self.install(frame, image)
+        self.assertEqual(frame.running, b"original")
+
+    def test_the_whole_program_arrives_and_photos_stay(self):
+        frame = InstallFrame()
+        self.install(frame)
+        self.assertEqual(frame.running, self.image)
+        self.assertEqual(frame.slots, {1: b"photo", 500: b"photo"})
+        self.assertEqual({route for route in frame.routes}, {("FF02", 0x08), ("FF03", 0x10), ("FF03", 0x11)})
+        self.assertEqual(self.said[-1]["state"], "checking")
+
+    def test_smaller_packets_when_the_frame_or_the_connection_wants_them(self):
+        frame = InstallFrame(largest=118)
+        with self.assertLogs(stock_install._LOGGER, "WARNING"):
+            self.install(frame)
+        self.assertEqual(frame.running, self.image)
+        frame = InstallFrame(largest=118, mtu=185)
+        self.install(frame)
+        self.assertEqual(frame.running, self.image)
+
+    def test_a_lost_connection_leaves_the_original_program(self):
+        self.refused(InstallFrame(lose_at=30), "Lost contact.*still has its original program")
+
+    def test_a_damaged_program_is_never_started(self):
+        self.refused(InstallFrame(damaged=True), "did not accept.*still has its original program")
+
+    def test_nothing_is_sent_to_a_frame_that_should_not_have_it(self):
+        for frame, reason in (
+            (InstallFrame(battery=39), "Charge the frame"),
+            (InstallFrame(version="2.0.0"), "not known to work"),
+            (InstallFrame(mtu=23), "too narrow"),
+        ):
+            self.refused(frame, reason, logged=False)
+            self.assertEqual(frame.routes, [("FF02", 0x08)])
+        frame = InstallFrame()
+        self.refused(frame, "does not fit", logged=False, image=b"\xe9" * (0x180000 + 1))
+        self.assertEqual(frame.routes, [])
+
+
+class InstallView(unittest.TestCase):
+    """The part in Home Assistant that starts an installation and says how far it is."""
+
+    def setUp(self):
+        http = types.ModuleType("homeassistant.components.http")
+        http.HomeAssistantView = type(
+            "View", (), {"json": lambda self, data, status=200: (status, json.loads(json.dumps(data)))}
+        )
+        exceptions = types.ModuleType("homeassistant.exceptions")
+        exceptions.HomeAssistantError = _HomeAssistantError
+        near = types.ModuleType("frame_pkg.nearby")
+        near.nearby, near.kind_of = lambda _hass: self.near, lambda info: info.kind
+        package = types.ModuleType("frame_pkg")
+        package.__path__ = [str(_DIR)]
+        fakes = {
+            "frame_pkg": package,
+            "frame_pkg.nearby": near,
+            "frame_pkg.stock": stock,
+            "frame_pkg.stock_install": stock_install,
+            "homeassistant": types.ModuleType("homeassistant"),
+            "homeassistant.components": types.ModuleType("homeassistant.components"),
+            "homeassistant.components.http": http,
+            "homeassistant.exceptions": exceptions,
+        }
+        with patch.dict(sys.modules, fakes):
+            spec = importlib.util.spec_from_file_location(
+                "frame_pkg.frame_install", _DIR / "frame_install.py"
+            )
+            self.module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(self.module)
+        self.near = {_ADDRESS: types.SimpleNamespace(kind="frame")}
+        self.good = {"address": _ADDRESS, "version": "0.1.2", "image": base64.b64encode(b"\xe9abc").decode()}
+
+    def run_install(self, send, payload=None, admin=True):
+        async def scenario():
+            tasks = []
+            hass = types.SimpleNamespace(
+                async_create_background_task=lambda work, _name: tasks.append(asyncio.ensure_future(work))
+            )
+            view = self.module.FrameInstallView(hass)
+
+            class Request(dict):
+                async def json(_self):
+                    return self.good if payload is None else payload
+
+            request = Request(hass_user=types.SimpleNamespace(is_admin=admin))
+            first = await view.post(request)
+            second = await view.post(request)
+            await asyncio.gather(*tasks)
+            return first, second, await view.get(request)
+
+        with patch.object(self.module, "send_firmware", send):
+            return asyncio.run(scenario())
+
+    def test_it_is_ready_when_the_frame_comes_back_with_our_firmware(self):
+        async def send(info, image, version, report):
+            self.assertEqual((image, version), (b"\xe9abc", "0.1.2"))
+            report(state="sending", percent=50)
+            self.near = {_ADDRESS: types.SimpleNamespace(kind="studio")}
+
+        first, second, last = self.run_install(send)
+        self.assertEqual(first[1]["job"]["state"], "connecting")
+        self.assertIn("Another frame", second[1]["error"])
+        self.assertEqual(last[1]["job"]["state"], "done")
+
+    def test_a_failure_says_why(self):
+        async def send(*_args):
+            raise stock.FrameError("Charge the frame first.")
+
+        last = self.run_install(send)[2]
+        self.assertEqual(
+            (last[1]["job"]["state"], last[1]["job"]["message"]), ("failed", "Charge the frame first.")
+        )
+
+    def test_who_and_what_is_refused(self):
+        send = AsyncMock()
+        self.assertEqual(self.run_install(send, admin=False)[0][0], 403)
+        for wrong in ({}, [], {**self.good, "image": "?"}, {**self.good, "address": "x"}):
+            self.assertEqual(self.run_install(send, wrong)[0][0], 400)
+        self.near = {}
+        self.assertIn("not in reach", self.run_install(send)[0][1]["error"])
+        send.assert_not_called()
 
 
 class AddingAndSending(unittest.TestCase):

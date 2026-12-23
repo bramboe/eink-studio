@@ -796,3 +796,41 @@ def test_install_firmware_over_usb(page, app_url):
     expect(page.locator("#pick-lead")).to_be_visible()
     assert started == ["install"]
     assert not errors, errors
+
+
+def test_install_firmware_over_bluetooth(page, app_url):
+    """The steps on screen, with Home Assistant's answers faked."""
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    address = "02:00:00:00:33:9E"
+    job = {"address": address, "state": "connecting", "percent": 0, "message": None}
+    answers = [
+        {"status": 409, "json": {"detail": "The frame is not in reach."}},
+        {"status": 202, "json": {"job": job}},
+    ]
+    page.route("**/api/firmware/bluetooth", lambda route: route.fulfill(json={"job": job}))
+    page.route("**/api/firmware/02*/bluetooth", lambda route: route.fulfill(**answers.pop(0)))
+    page.goto(app_url)
+    expect(page.locator("#greeting")).to_be_visible()
+    page.evaluate("async () => (await import('/ui/add-screen.js')).openScreenDialog()")
+    page.evaluate("async a => (await import('/ui/add-screen.js')).openBluetooth(a)", address)
+    go = page.locator("#fw-go")
+    expect(page.locator("#fw-how-ble")).to_be_visible()
+    expect(page.locator("#fw-how-usb")).to_be_hidden()
+    go.click()
+    expect(page.locator("#fw-message")).to_have_text("The frame is not in reach.")
+    expect(go).to_have_text("Try again")
+    go.click()
+    expect(page.locator("#fw-message")).to_have_text("Connecting to the frame…")
+    expect(page.locator("#screen-back")).to_be_hidden()
+    job |= {"state": "sending", "percent": 40}
+    expect(page.locator("#fw-percent")).to_have_text("40%")
+    job |= {"state": "done", "percent": 100}
+    expect(page.locator("#fw-title")).to_have_text("PicPak 33:9E has new firmware")
+    go.click()
+    expect(page.locator("#pick-lead")).to_be_visible()
+    page.evaluate("async a => (await import('/ui/add-screen.js')).openBluetooth(a)", address)
+    page.get_by_role("button", name="Use a USB cable instead").click()
+    expect(page.locator("#fw-how-usb")).to_be_visible()
+    expect(page.locator("#fw-how-ble")).to_be_hidden()
+    assert not errors, errors

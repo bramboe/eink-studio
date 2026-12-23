@@ -255,8 +255,8 @@ function firmwarePanel(id) {
   box.innerHTML = `<strong>Stock firmware ${esc(sw)}</strong>
     <small>Works with images over Bluetooth. To receive a new one, the frame has to be in pairing mode: hold the round button for about 3 seconds. The photos already on it stay. E-Ink Studio firmware will add updates by itself, the button settings and playlists.</small>
     <div class="fw-row"><button type="button" class="btn outline" id="fw-open">Install firmware…</button><span class="chip">Experimental</span></div>
-    <small>A full backup of the frame is made first, so its original firmware can be put back.</small>`;
-  $("#fw-open").onclick = () => openFirmware(chosen.row.address, "install");
+    <small>The original firmware stays on the frame, so you can go back to it.</small>`;
+  $("#fw-open").onclick = () => openBluetooth(chosen.row.address);
 }
 function found(row, id) {
   const extra = [id.device_info?.manufacturer, id.device_info?.hardware && id.device_info.hardware !== id.hw_version ? "hardware " + id.device_info.hardware : ""].filter(Boolean).join(" · ");
@@ -277,6 +277,8 @@ const FW_STEPS = { check: "Checking the frame", backup: "Making a backup", compa
 let working = null, workTimer; // {address, action}
 function openFirmware(address, action) {
   working = { address, action }; chosen = null;
+  $("#fw-how-usb").hidden = false; $("#fw-how-ble").hidden = $("#fw-usb").hidden = true;
+  $("#fw-keep").textContent = "This can take half an hour. Leave the frame connected. You can close this window; the work goes on.";
   show("firmware"); drawFirmware({ connected: [], job: null, backups: [] }, true); watchFirmware();
 }
 function stopFirmware() { working = null; clearTimeout(workTimer); }
@@ -319,10 +321,56 @@ async function startFirmware() {
   catch (error) { toast(error.message); }
   watchFirmware();
 }
+/* Firmware over Bluetooth: Home Assistant sends it, next to the original program on the frame. */
+const BLE_STATES = { connecting: "Connecting to the frame…", sending: "Sending the firmware…", checking: "The frame is checking the firmware…", starting: "The frame is starting. Its screen flashes for a while…" };
+const bluetoothRunning = job => !!job && job.state in BLE_STATES;
+export function openBluetooth(address, job = null) {
+  const mine = working = { address, action: "bluetooth", started: !!job }; chosen = null;
+  $("#fw-how-usb").hidden = true; $("#fw-how-ble").hidden = false;
+  $("#fw-keep").textContent = "This can take 10 to 30 minutes. Keep the frame near the proxy. You can close this window; the work goes on.";
+  $("#fw-about-text").textContent = "E-Ink Studio firmware lets the frame fetch its images over Wi-Fi by itself, so playlists and its button work. The original firmware and the photos stay on the frame. To go back, hold its button for 20 seconds until the light stays on, then let go.";
+  $("#fw-usb").onclick = () => openFirmware(address, "install");
+  show("firmware"); drawBluetooth(job);
+  if (job) workTimer = setTimeout(() => watchBluetooth(mine), 2000);
+}
+async function watchBluetooth(mine) {
+  if (working !== mine) return;
+  try {
+    const { job } = await api("firmware/bluetooth"); if (working !== mine) return;
+    // Nothing known any more: Home Assistant was restarted halfway.
+    const now = job?.address === mine.address ? job : { state: "failed", message: "The installation was stopped. Try again." };
+    drawBluetooth(now); if (!bluetoothRunning(now)) return;
+  } catch (error) { if (working !== mine) return; $("#fw-message").textContent = error.message; }
+  workTimer = setTimeout(() => watchBluetooth(mine), 2000);
+}
+function drawBluetooth(job) {
+  const name = "PicPak " + working.address.slice(-5), running = bluetoothRunning(job), done = job?.state === "done", failed = job?.state === "failed";
+  const go = $("#fw-go"), bar = $("#fw-progress"), message = $("#fw-message");
+  $("#fw-title").textContent = done ? `${name} has new firmware` : `Install firmware on ${name}`;
+  $("#fw-about").hidden = running || done; $("#fw-spin").hidden = $("#fw-keep").hidden = !running;
+  bar.hidden = job?.state !== "sending"; bar.value = job?.percent || 0; bar.setAttribute("aria-label", "Sending the firmware");
+  $("#fw-percent").textContent = bar.hidden ? "" : job.percent + "%";
+  const text = running ? BLE_STATES[job.state] : done ? "It now shows a six-digit code. Continue to connect it to your Wi-Fi." : failed ? job.message : "";
+  if (message.textContent !== text) message.textContent = text;
+  $("#screen-back").hidden = running; $("#fw-usb").hidden = running || done;
+  go.hidden = running; go.disabled = false; go.textContent = done ? "Continue" : failed ? "Try again" : "Install over Bluetooth";
+  go.onclick = done ? pick : startBluetooth;
+}
+async function startBluetooth() {
+  const mine = working; $("#fw-go").disabled = true;
+  try {
+    const { job } = await api(`firmware/${enc(mine.address)}/bluetooth`, { method: "POST" });
+    if (working !== mine) return;
+    drawBluetooth(job); workTimer = setTimeout(() => watchBluetooth(mine), 2000);
+  } catch (error) { if (working === mine) drawBluetooth({ state: "failed", message: error.message }); }
+}
 // Back in this dialog: a frame that is being worked on, or one that was interrupted, comes first.
 async function findUnfinished() {
   const token = scanGeneration, status = await api("firmware").catch(() => null);
-  if (!status || token !== scanGeneration || working) return;
+  const sending = haMode() ? await api("firmware/bluetooth").catch(() => null) : null;
+  if (token !== scanGeneration || working) return;
+  if (bluetoothRunning(sending?.job)) { openBluetooth(sending.job.address, sending.job); return; }
+  if (!status) return;
   if (status.job?.state === "running") { openFirmware(status.job.address, status.job.action); return; }
   $("#fw-unfinished").replaceChildren(...status.backups.filter(b => b.unfinished).map(b => {
     const r = document.createElement("div"); r.className = "flow-row";

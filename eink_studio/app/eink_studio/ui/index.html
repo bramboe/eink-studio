@@ -335,11 +335,13 @@
         <section data-flow="firmware" class="flow-progress flow-firmware" hidden>
           <span class="spin big" id="fw-spin" aria-hidden="true" hidden></span><h3 id="fw-title"></h3>
           <div id="fw-about"><p class="hint" id="fw-about-text"></p>
-          <p class="hint">Connect the frame with a USB data cable to the computer that runs E-Ink Studio, usually your Home Assistant box, and press its button.</p></div>
+          <p class="hint" id="fw-how-usb">Connect the frame with a USB data cable to the computer that runs E-Ink Studio, usually your Home Assistant box, and press its button.</p>
+          <p class="hint" id="fw-how-ble" hidden>Hold the round button for about 3 seconds until the light is on, and keep the frame near a Bluetooth proxy.</p></div>
           <progress id="fw-progress" max="100" hidden></progress>
           <p id="fw-message" role="status"></p><p class="hint" id="fw-percent"></p>
           <p class="hint" id="fw-keep" hidden>This can take half an hour. Leave the frame connected. You can close this window; the work goes on.</p>
           <button type="button" class="btn pri" id="fw-go"></button>
+          <button type="button" class="btn text" id="fw-usb" hidden>Use a USB cable instead</button>
         </section>
         <section data-flow="wifi" class="flow-setup" hidden>
           <div class="flow-found" id="wifi-found"></div>

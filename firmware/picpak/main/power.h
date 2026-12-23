@@ -14,7 +14,7 @@ void power_prepare_button(void);  // Restore GPIO2 to digital input after batter
 bool power_button_held(void);     // GPIO2 currently pressed (active-low)
 
 // What the button said at boot; waits until it is released (see button_gesture.h).
-btn_gesture_t power_boot_gesture(void);
+btn_gesture_t power_boot_gesture(bool has_original);
 
 void power_sleep_until_button(void);       // no return
 void power_deep_sleep(uint32_t seconds);   // timer + button wake, no return
