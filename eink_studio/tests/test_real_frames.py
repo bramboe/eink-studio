@@ -1,0 +1,251 @@
+"""Real PicPaks with stock firmware: recognising, reading and writing them."""
+
+import asyncio
+import hashlib
+import importlib.util
+import sys
+import tempfile
+import types
+import unittest
+from dataclasses import replace
+from pathlib import Path
+from unittest.mock import AsyncMock, patch
+
+from fastapi.testclient import TestClient
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
+
+from eink_studio.config import Settings  # noqa: E402
+from eink_studio.main import create_app  # noqa: E402
+
+_DIR = Path(__file__).resolve().parents[1] / "app/eink_studio/integration/custom_components/eink_studio"
+_FF00 = "0000ff00-0000-1000-8000-00805f9b34fb"
+_ADDRESS = "02:00:00:00:33:9E"
+
+
+class _HomeAssistantError(Exception):
+    pass
+
+
+def _load_integration():
+    """Import protocol.py and stock.py with stand-ins for bleak and Home Assistant."""
+    package = types.ModuleType("frame_pkg")
+    package.__path__ = [str(_DIR)]
+    bleak = types.ModuleType("bleak")
+    bleak.BleakClient, bleak.BleakError = object, type("BleakError", (Exception,), {})
+    exceptions = types.ModuleType("homeassistant.exceptions")
+    exceptions.HomeAssistantError = _HomeAssistantError
+    ble = types.ModuleType("frame_pkg.ble")
+    ble.normalize_uuid = lambda short: short
+    fakes = {
+        "frame_pkg": package,
+        "frame_pkg.ble": ble,
+        "bleak": bleak,
+        "homeassistant": types.ModuleType("homeassistant"),
+        "homeassistant.exceptions": exceptions,
+    }
+    loaded = []
+    with patch.dict(sys.modules, fakes):
+        for name in ("protocol", "stock"):
+            spec = importlib.util.spec_from_file_location(f"frame_pkg.{name}", _DIR / f"{name}.py")
+            module = importlib.util.module_from_spec(spec)
+            sys.modules[spec.name] = module
+            setattr(package, name, module)
+            spec.loader.exec_module(module)
+            loaded.append(module)
+    return loaded
+
+
+proto, stock = _load_integration()
+
+
+class FakeFrame:
+    """A stock V1.1 frame as picpak-ble documents it, with real photos in slots 1 and 500."""
+
+    mtu_size = 517
+
+    def __init__(self, used=(1, 500), upload_status=0, silent=False):
+        self.slots = {slot: b"photo" for slot in used}
+        self.shown, self.upload_status, self.silent = 1, upload_status, silent
+        self.staged, self.notify, self.routes = b"", {}, []
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_):
+        return False
+
+    async def start_notify(self, channel, callback):
+        self.notify[channel] = callback
+
+    def _reply(self, channel, data):
+        for start in range(0, len(data), 200):  # split, as over a narrow connection
+            self.notify[channel](None, bytearray(data[start : start + 200]))
+
+    async def write_gatt_char(self, channel, packet, response):
+        type_, body = packet[1], packet[2:-1]
+        self.routes.append((channel, type_))
+        if self.silent:
+            return
+        if type_ == 0x08 and channel == "FF02":  # on FF01 a real frame says nothing
+            text = lambda value, size: value.encode().ljust(size, b"\0")  # noqa: E731
+            info = bytes([83, 2, 0]) + text("v0.0.1", 10) + text("1.1.11", 10) + text("D2AB12W", 30)
+            self._reply("FF02", b"\xaa\x08" + info + b"\xff")
+            return
+        if channel != "FF01":
+            return
+        slot = int.from_bytes(body[:2], "little")
+        if type_ == 0x30:
+            self._reply("FF01", b"\xaa\x31" + bytes(int(i in self.slots) for i in range(1, 501)) + b"\xff")
+        elif type_ == 0x32:
+            self.slots.pop(slot)
+            self._reply("FF01", b"\xaa\x33" + body[:2] + b"\0\xff")
+        elif type_ == 0x01:
+            self.staged += body[6:]
+        elif type_ == 0x04:
+            assert body[3:] == hashlib.md5(self.staged).digest()
+            if not self.upload_status:
+                self.slots[slot] = self.staged
+            self._reply("FF01", b"\xaa\x05" + body[:2] + bytes([self.upload_status]) + b"\xff")
+        elif type_ == 0x36:
+            self.shown = slot
+            self._reply("FF01", b"\xaa\x37" + body[:2] + b"\0\xff")
+
+
+def _exchange(frame, *args):
+    info = types.SimpleNamespace(device=None)
+
+    async def no_wait(_seconds):
+        return None
+
+    with (
+        patch.object(stock, "BleakClient", lambda *_a, **_k: frame),
+        patch.object(stock.asyncio, "sleep", no_wait),
+    ):
+        return asyncio.run(stock.exchange_stock(info, *args))
+
+
+class Recognising(unittest.TestCase):
+    def test_a_real_frame_is_told_apart_by_what_it_calls_itself(self):
+        own = {0xFFFF: b"PicPak"}
+        self.assertEqual(proto.device_kind(_ADDRESS, [_FF00], own), "frame")  # its name is only its address
+        self.assertEqual(proto.device_kind("PicPak", [_FF00], {}), "frame")
+        self.assertEqual(proto.device_kind("PICPAK-C6-SIM", [_FF00], {}), "simulator")
+        self.assertEqual(proto.stock_name(_ADDRESS), "PicPak 33:9E")
+
+    def test_a_battery_pack_on_the_same_service_is_not_a_frame(self):
+        self.assertIsNone(proto.device_kind("36v 10Ah 40A", [_FF00], {}))
+        self.assertIsNone(proto.device_kind("PicPak", [], {0xFFFF: b"PicPak"}))
+
+
+class Exchanging(unittest.TestCase):
+    image = bytes(range(250)) * 120
+
+    def test_reading_changes_nothing(self):
+        frame = FakeFrame()
+        identity = _exchange(frame)
+        self.assertEqual(
+            (identity["battery_percent"], identity["sw_version"], identity["serial"], identity["kind"]),
+            (83, "1.1.11", "D2AB12W", "frame"),
+        )
+        self.assertEqual(frame.routes, [("FF02", 0x08)])
+
+    def test_an_image_goes_to_a_free_slot_and_photos_stay(self):
+        frame = FakeFrame()
+        self.assertEqual(_exchange(frame, self.image)["slot"], 499)
+        self.assertEqual(frame.slots, {1: b"photo", 500: b"photo", 499: self.image})
+        self.assertEqual(frame.shown, 499)
+        self.assertNotIn(("FF01", 0x32), frame.routes)
+
+    def test_the_next_image_replaces_only_our_own(self):
+        frame = FakeFrame()
+        _exchange(frame, bytes(30000))
+        frame.staged = b""
+        self.assertEqual(_exchange(frame, self.image, 499)["slot"], 499)
+        self.assertEqual(frame.slots, {1: b"photo", 500: b"photo", 499: self.image})
+
+    def test_a_full_frame_keeps_every_photo(self):
+        frame = FakeFrame(used=range(1, 501))
+        with self.assertRaisesRegex(_HomeAssistantError, "memory is full"):
+            _exchange(frame, self.image)
+        self.assertEqual(len(frame.slots), 500)
+
+    def test_a_refused_image_is_not_shown(self):
+        frame = FakeFrame(upload_status=1)
+        with self.assertRaises(stock.FrameError) as caught:
+            _exchange(frame, self.image)
+        self.assertEqual((caught.exception.slot, frame.shown), (499, 1))
+
+    def test_a_narrow_connection_uses_smaller_packets_or_says_so(self):
+        self.assertEqual([proto.stock_chunk(m) for m in (517, 212, 150)], [200, 200, 118])
+        self.assertLessEqual(len(proto.image_packets(1, bytes(30000), 118)), 255)
+        with self.assertRaises(proto.UnsupportedFrame):
+            proto.stock_chunk(23)
+
+
+class AddingAndSending(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        settings = Settings(
+            data_dir=Path(self.temp.name),
+            log_level="info",
+            install_integration=False,
+            ha_config_dir=None,
+            supervisor_token=None,
+        )
+        self.client = TestClient(create_app(replace(settings, supervisor_token="test")))
+        self.calls, self.reply = [], {}
+        patcher = patch("eink_studio.ha_client._ha_api_post", new_callable=AsyncMock)
+        patcher.start().side_effect = self._answer
+        self.addCleanup(patcher.stop)
+
+    def _answer(self, _settings, service, payload, **_kwargs):
+        if service.endswith("nearby"):
+            return {
+                "service_response": {"screens": [{"address": _ADDRESS, "name": "PicPak 33:9E", "rssi": -67}]}
+            }
+        self.calls.append(payload)
+        identity = {"kind": "frame", "hw_version": "v0.0.1", "sw_version": "1.1.11", "serial": "D2AB12W"}
+        return {"service_response": self.reply or {**identity, "battery_percent": 83 - len(self.calls)}}
+
+    def _add(self):
+        item = self.client.get("/api/designs").json()[0]
+        body = {"name": "Hall", "kind": "c6", "discovery_token": _ADDRESS}
+        body["assignment"] = {"type": "item", "item_id": item["id"]}
+        result = self.client.post("/api/devices", json=body)
+        self.assertEqual(result.status_code, 201, result.text)
+        return result.json()["id"]
+
+    def _device(self, device_id):
+        return next(d for d in self.client.get("/api/devices").json() if d["id"] == device_id)
+
+    def test_add_reads_once_then_send_uses_and_remembers_our_slot(self):
+        found = self.client.post(f"/api/devices/discovered/{_ADDRESS}/identify").json()
+        self.assertEqual((found["case_color"], found["suggested_name"]), ("white", "PicPak AB12"))
+        device_id = self._add()
+        self.assertEqual(len(self.calls), 1)  # the dialog's read is reused
+        device = self._device(device_id)
+        self.assertEqual((device["firmware"]["mode"], device["battery_percent"]), ("stock", 82))
+        self.assertTrue(device["needs_send"])
+
+        self.reply = {"kind": "frame", "battery_percent": 80, "slot": 499}
+        self.assertEqual(self.client.post(f"/api/devices/{device_id}/send-frame").status_code, 200)
+        self.assertNotIn("slot", self.calls[-1])
+        device = self._device(device_id)
+        self.assertEqual((device["needs_send"], device["battery_percent"]), (False, 80))
+        self.client.post(f"/api/devices/{device_id}/send-frame")
+        self.assertEqual(self.calls[-1]["slot"], 499)
+
+    def test_a_failed_send_gives_the_reason_and_still_waits(self):
+        device_id = self._add()
+        self.reply = {"error": "The frame is not in reach.", "slot": 498}
+        result = self.client.post(f"/api/devices/{device_id}/send-frame")
+        self.assertEqual((result.status_code, result.json()["detail"]), (502, "The frame is not in reach."))
+        self.assertTrue(self._device(device_id)["needs_send"])
+        self.client.post(f"/api/devices/{device_id}/send-frame")
+        self.assertEqual(self.calls[-1]["slot"], 498)
+
+
+if __name__ == "__main__":
+    unittest.main()

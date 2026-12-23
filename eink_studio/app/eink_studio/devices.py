@@ -97,6 +97,18 @@ def name_from_serial(serial: str | None) -> str | None:
     return f"PicPak {value[2:6]}" if colour_from_serial(value) else None
 
 
+def frame_slot(settings: Settings, address: str) -> int | None:
+    """The image slot this app wrote on a real frame before; its other slots hold the owner's photos."""
+    slot = _read(settings.data_dir / "frame-slots.json", {}).get(address)
+    return slot if type(slot) is int else None
+
+
+@transaction("frame-slots.json")
+def remember_frame_slot(settings: Settings, address: str, slot: int) -> None:
+    path = settings.data_dir / "frame-slots.json"
+    _write(path, {**_read(path, {}), address: slot})
+
+
 @transaction("devices.json")
 def remove_device(settings: Settings, device_id: str) -> None:
     inventory = _load_inventory(settings)
@@ -259,7 +271,10 @@ def list_devices(settings: Settings) -> list[dict]:
                 "current_design": state.get("current_design"),
                 "shown_item": state.get("shown_item"),
                 "updated_at": state.get("updated_at"),
-                "battery_percent": None,
+                "battery_percent": device.get("battery_percent"),
+                "needs_send": bool(device.get("ble_address"))
+                and state.get("updated_at") is not None
+                and state["updated_at"] != device.get("sent_state"),
                 "charging": None,
                 "last_seen": device.get("last_seen") or state.get("updated_at"),
                 "expected_checkin_seconds": device["settings"]["checkin_minutes"] * 60,

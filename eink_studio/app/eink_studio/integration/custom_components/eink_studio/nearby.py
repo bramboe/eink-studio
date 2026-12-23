@@ -1,4 +1,4 @@
-"""Find and identify the C6 BLE test peripheral using Home Assistant's scanners."""
+"""Find and identify PicPaks (and the C6 test board) using Home Assistant's scanners."""
 
 import asyncio
 
@@ -8,8 +8,8 @@ from homeassistant.exceptions import HomeAssistantError
 
 from . import protocol as p
 from .ble import normalize_uuid
+from .stock import PAIRING_HINT, exchange_stock
 
-SERVICE = normalize_uuid("FF00")
 # Standard Bluetooth Device Information Service: read-only strings a frame may expose.
 DEVICE_INFO = {
     "manufacturer": "2A29",
@@ -43,18 +43,30 @@ def _case_colour(*texts: str | None) -> str | None:
     return next((c for c in COLOURS if c in words), None)
 
 
+def kind_of(info) -> str | None:
+    return p.device_kind(info.name, info.service_uuids, info.manufacturer_data)
+
+
 def nearby(hass):
+    """Address -> advertisement, for real frames in pairing mode and the C6 test board."""
     return {
         info.address.upper(): info
         for info in bluetooth.async_discovered_service_info(hass, connectable=True)
-        if info.name == "PICPAK-C6-SIM" and SERVICE in (u.lower() for u in info.service_uuids)
+        if kind_of(info)
     }
 
 
-async def exchange(hass, address, frame=None):
+async def exchange(hass, address, frame=None, slot=None):
+    """Identify a frame and, with `frame`, show that image on it."""
     info = nearby(hass).get(address.upper())
     if not info:
-        raise HomeAssistantError("The C6 is no longer in Bluetooth range")
+        raise HomeAssistantError(f"The frame is not in reach. {PAIRING_HINT}")
+    if kind_of(info) == "frame":
+        return await exchange_stock(info, frame, slot)
+    return await _exchange_simulator(info, frame)
+
+
+async def _exchange_simulator(info, frame=None):
     replies = asyncio.Queue()
     image = normalize_uuid(p.CHR_IMAGE)
     control = normalize_uuid(p.CHR_CONTROL)
@@ -69,6 +81,7 @@ async def exchange(hass, address, frame=None):
             identity = p.parse_device_version(await reply())
             if identity["hw_version"] != "C6-SIM":
                 raise HomeAssistantError("The board did not identify itself as a C6 simulator")
+            identity["kind"] = "simulator"
             identity["device_info"] = await _device_info(client)
             identity["case_color"] = _case_colour(
                 identity["device_info"].get("model"), info.name, identity.get("serial")

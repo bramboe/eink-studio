@@ -12,6 +12,8 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import DOMAIN
 from .coordinator import PicPakCoordinator
+from .nearby import kind_of
+from .protocol import stock_name
 
 DESCRIPTIONS = (
     SensorEntityDescription(key="state", name="Status", icon="mdi:image-frame"),
@@ -67,6 +69,8 @@ async def async_setup_entry(
         service_info: bluetooth.BluetoothServiceInfoBleak,
         change: bluetooth.BluetoothChange,
     ) -> None:
+        if kind_of(service_info) is None:
+            return  # another device that happens to use the same service, such as a battery pack
         address = service_info.address.upper()
         entity = ble_entities.get(address)
         if entity is None:
@@ -133,8 +137,8 @@ class PicPakBleRssiSensor(SensorEntity):
         self._address = service_info.address.upper()
         self._attr_unique_id = f"{self._address.lower()}_ble_rssi"
         self._service_info = service_info
-        name = service_info.name or "PicPak BLE"
-        self._is_simulator = name.startswith("PICPAK-C6-SIM")
+        self._is_simulator = kind_of(service_info) == "simulator"
+        name = service_info.name if self._is_simulator else stock_name(self._address)
         self._attr_device_info = {
             "identifiers": {(DOMAIN, f"ble_{self._address.lower()}")},
             "name": name,

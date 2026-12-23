@@ -5,7 +5,8 @@ from __future__ import annotations
 import logging
 import base64
 
-from .nearby import nearby, exchange
+from .nearby import exchange, kind_of, nearby
+from .protocol import stock_name
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
@@ -66,7 +67,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 "screens": [
                     {
                         "address": address,
-                        "name": info.name,
+                        "name": stock_name(address) if kind_of(info) == "frame" else info.name,
+                        "kind": kind_of(info),
                         "rssi": info.rssi,
                         "proxy": info.source,
                         **proxy(info.source),
@@ -78,7 +80,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         async def contact_c6(call):
             frame = call.data.get("frame")
             raw = base64.b64decode(frame, validate=True) if frame is not None else None
-            return await exchange(hass, call.data["address"], raw)
+            try:
+                return await exchange(hass, call.data["address"], raw, call.data.get("slot"))
+            except HomeAssistantError as err:
+                # Home Assistant's REST API drops the reason of a failed service, so return it.
+                return {"error": str(err), "slot": getattr(err, "slot", None)}
 
         hass.services.async_register(
             DOMAIN, "nearby", list_nearby, schema=vol.Schema({}), supports_response=SupportsResponse.ONLY
@@ -92,6 +98,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 {
                     vol.Required("address"): cv.string,
                     vol.Optional("frame"): vol.All(cv.string, vol.Length(min=40000, max=40000)),
+                    vol.Optional("slot"): vol.All(int, vol.Range(min=1, max=500)),
                 }
             ),
         )

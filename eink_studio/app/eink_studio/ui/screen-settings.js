@@ -67,7 +67,7 @@ function openManage(device) {
   const gestures = Object.entries(gestureLabels).map(([g,label]) =>
     `<div>${field(label,screenSelect(g,actionPairs(g,pairs),cfg.button[g].action))}<div data-target="${g}"></div><button type="button" class="btn text" data-try="${g}">Try</button></div>`).join("");
   body.innerHTML = group("Name and area", field("Name",input("screenName",device.name)) + (field("Area",haMode() ? screenSelect("area", [["","No area"], ...(device.area_id ? [[device.area_id,device.area_id]] : [])],device.area_id) : input("area",device.area_id))) +
-    hint(`${device.ble_address ? "C6 test board · "+device.firmware.version+" · Local preview" : "Simulated " + panel.name} · ${device.current_item?.name || "Nothing showing"} · ${device.last_seen ? "Last seen "+new Date(device.last_seen).toLocaleString() : "No check-in yet"}`)) +
+    hint(`${device.ble_address ? (device.firmware?.mode === "stock" ? "PicPak · firmware " : "C6 test board · ")+(device.firmware?.version || "unknown") : "Simulated " + panel.name} · ${device.current_item?.name || "Nothing showing"} · ${device.last_seen ? "Last seen "+new Date(device.last_seen).toLocaleString() : "No check-in yet"}`)) +
     group("Button", gestures + hint("Hold 10 seconds · Setup mode (always)") + (haMode() ? hint("Every press is also sent to Home Assistant.") : "")) +
     group("Behaviour", field("Check in every",screenSelect("minutes",[5,15,30,60,180].map(n=>[String(n),n>=60?(n===60?"1 hour":n/60+" hours"):n+" minutes"]),String(cfg.checkin_minutes))) +
       '<small class="hint" id="wake-estimate"></small>' + windowFields("night","Night mode") +
@@ -85,14 +85,14 @@ function openManage(device) {
       hint(device.pending?.length ? "Waiting for screen · next check-in "+new Date(device.next_checkin).toLocaleTimeString() : "Settings are up to date"));
   if (device.ble_address) {
     const send = document.createElement("button");
-    send.type = "button"; send.className = "btn tint"; send.textContent = "Send current preview to C6";
+    send.type = "button"; send.className = "btn tint"; send.textContent = "Send to frame";
     send.disabled = !device.current_item;
     send.onclick = async () => {
       send.disabled = true;
       $("#manage-message").textContent = "Transferring the frame over Bluetooth…";
       try {
         await api(endpoint+"/send-frame", {method:"POST"});
-        $("#manage-message").textContent = "The C6 confirmed the display slot.";
+        $("#manage-message").textContent = "The frame has the image. The panel needs about 20 seconds to draw it.";
       } catch (error) { $("#manage-message").textContent = error.message; }
       finally { send.disabled = false; }
     };

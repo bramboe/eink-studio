@@ -245,3 +245,124 @@ def describe_reply(name: str, frame: bytes) -> dict:
         except ValueError as err:
             out["parse_note"] = str(err)
     return out
+
+
+# ---------- real frames with stock firmware (V1.1.x) ----------
+#
+# Layouts follow the MIT-licensed notes of picpak-ble (https://github.com/akx/picpak-ble,
+# PROTOCOL.md). They differ from the V0.5.0 reference above: device commands go to FF02, slot
+# commands to FF01, and a reply carries its own type (request type + 1) for slot commands.
+
+PICPAK_COMPANY_ID = 0xFFFF
+PICPAK_ADVERTISEMENT = b"PicPak"
+SIMULATOR_NAME = "PICPAK-C6-SIM"
+STOCK_SLOTS = 500
+_SERVICE_UUID = "0000ff00-0000-1000-8000-00805f9b34fb"
+
+
+class UnsupportedFrame(ValueError):
+    """The frame answered in a way this protocol version does not describe."""
+
+
+def device_kind(name: str | None, service_uuids, manufacturer_data) -> str | None:
+    """'simulator' for the C6 test board, 'frame' for a real PicPak, None for anything else.
+
+    FF00 alone says nothing: battery packs use the same service. A real frame names itself, in its
+    manufacturer data or its Bluetooth name.
+    """
+    if _SERVICE_UUID not in {str(u).lower() for u in service_uuids or ()}:
+        return None
+    if name == SIMULATOR_NAME:
+        return "simulator"
+    advertised = bytes((manufacturer_data or {}).get(PICPAK_COMPANY_ID, b""))
+    if advertised.startswith(PICPAK_ADVERTISEMENT) or (name or "").strip().lower() == "picpak":
+        return "frame"
+    return None
+
+
+def stock_name(address: str) -> str:
+    """Real frames all call themselves PicPak; the end of the address tells them apart."""
+    return f"PicPak {address.upper()[-5:]}"
+
+
+def stock_channel(type_: int) -> str:
+    """The characteristic a stock frame expects a command on."""
+    return CHR_IMAGE if 0x06 <= type_ <= 0x0B else CHR_CONTROL
+
+
+def slots_packet() -> bytes:
+    return _frame(0x30, b"\x00")
+
+
+def _text(raw: bytes) -> str:
+    return raw.split(b"\x00", 1)[0].decode(errors="replace").strip()
+
+
+def parse_stock_info(frame: bytes) -> dict:
+    """AA 08 battery(u8) images(u16) hw[10] sw[10] serial[30] FF."""
+    type_, p = split_frame(frame)
+    if type_ != 0x08 or len(p) < 53:
+        raise UnsupportedFrame("unexpected device info")
+    return {
+        "battery_percent": p[0] if p[0] <= 100 else None,
+        "stored_images": int.from_bytes(p[1:3], "little"),
+        "hw_version": _text(p[3:13]),
+        "sw_version": _text(p[13:23]),
+        "serial": _text(p[23:53]),
+    }
+
+
+def parse_slots(frame: bytes) -> set[int]:
+    """AA 31 + one byte per slot (01 = holds an image) FF -> the slots in use, counted from 1."""
+    type_, p = split_frame(frame)
+    if type_ != 0x31 or len(p) != STOCK_SLOTS:
+        raise UnsupportedFrame("unexpected slot list")
+    return {i + 1 for i, used in enumerate(p) if used}
+
+
+def parse_slot_status(frame: bytes, expected_type: int, slot: int) -> int:
+    """AA type slot(u16) status … FF for upload (05), erase (33) and display (37); 0 is success."""
+    type_, p = split_frame(frame)
+    if type_ != expected_type or len(p) < 3 or int.from_bytes(p[0:2], "little") != slot:
+        raise UnsupportedFrame(f"unexpected reply {frame[:8].hex(' ')}")
+    return p[2]
+
+
+def choose_slot(used: set[int], own: int | None) -> int:
+    """The slot to write: the one this app wrote before, else the highest free one.
+
+    A slot that holds someone's photo and is not ours is never chosen.
+    """
+    if own is not None and 1 <= own <= STOCK_SLOTS:
+        return own
+    free = next((slot for slot in range(STOCK_SLOTS, 0, -1) if slot not in used), None)
+    if free is None:
+        raise UnsupportedFrame("the frame's memory is full")
+    return free
+
+
+def stock_chunk(mtu: int) -> int:
+    """Image bytes per write: like the vendor app where the connection allows, else the minimum."""
+    if mtu >= CHUNK + 12:
+        return CHUNK
+    smallest = -(-FRAME_BYTES // 255)
+    if mtu >= smallest + 12:
+        return smallest
+    raise UnsupportedFrame(f"the Bluetooth connection is too narrow (MTU {mtu})")
+
+
+class Reassembler:
+    """Joins notifications of one characteristic into whole AA … FF frames."""
+
+    def __init__(self) -> None:
+        self._buffer = bytearray()
+
+    def feed(self, data: bytes) -> bytes | None:
+        if data[:1] == b"\xaa":
+            self._buffer.clear()
+        self._buffer.extend(data)
+        if len(self._buffer) < 3 or self._buffer[0] != 0xAA or self._buffer[-1] != 0xFF:
+            return None
+        frame = bytes(self._buffer)
+        self._buffer.clear()
+        return frame

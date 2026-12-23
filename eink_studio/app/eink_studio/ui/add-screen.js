@@ -12,7 +12,7 @@ let identities = new Map(), reading = false;
 // A serial of only zeros is a placeholder (the C6 test board sends SN000000000000): leave it out.
 const serialText = sn => !sn || /^(SN)?0+$/i.test(sn.trim()) ? "" : /^SN/i.test(sn) ? sn : "SN " + sn;
 const details = id => [
-  id.device_info?.model || id.hw_version,
+  id.device_info?.model || (id.kind === "frame" ? id.hw_version && "hardware " + id.hw_version : id.hw_version),
   id.device_info?.firmware || id.sw_version ? "firmware " + (id.device_info?.firmware || id.sw_version) : "",
   id.battery_percent != null ? id.battery_percent + "% battery" : "",
   serialText(id.device_info?.serial || id.serial),
@@ -60,7 +60,7 @@ function drawRows(rows) {
   lastRows = rows;
   const results = $("#nearby-results");
   results.replaceChildren();
-  if (!rows.length) { results.innerHTML = '<p class="flow-empty">No frames found yet. Turn the frame on and keep it within a few metres of a Bluetooth proxy.</p>'; return; }
+  if (!rows.length) { results.innerHTML = '<p class="flow-empty">No frames found yet. Hold the round button for about 3 seconds until the light is on, and keep the frame within a few metres of a Bluetooth proxy.</p>'; return; }
   for (const row of rows) {
     const known = identities.get(row.address), id = known?.id;
     const colour = id?.case_color && HOUSINGS[id.case_color];
@@ -139,7 +139,7 @@ function firmwarePanel(id) {
     return;
   }
   box.innerHTML = `<strong>Stock firmware ${esc(sw)}</strong>
-    <small>Works now with images over Bluetooth. Installing E-Ink Studio firmware adds the button settings, faster updates and on-device playlists.</small>
+    <small>Works with images over Bluetooth. To receive a new one, the frame has to be in pairing mode: hold the round button for about 3 seconds. The photos already on it stay. E-Ink Studio firmware will add updates by itself, the button settings and playlists.</small>
     <div class="fw-row"><button type="button" class="btn outline" disabled>Install firmware…</button><span class="chip">Coming soon</span></div>
     <small>A full backup of the frame is made first, so it can always go back to how it came.</small>`;
 }
@@ -178,7 +178,7 @@ function pick() {
   show("pick");
   $("#nearby-group").hidden = !haMode();
   $("#pick-lead").textContent = haMode()
-    ? "Turn on the frame and keep it near a Bluetooth proxy. Frames Home Assistant finds appear here by themselves."
+    ? "Hold the round button of your PicPak for about 3 seconds until the light is on. It then appears here by itself."
     : "Adding a real frame needs E-Ink Studio inside Home Assistant. A simulated screen works everywhere.";
   if (haMode()) { $("#nearby-results").innerHTML = ""; lastRows.length ? drawRows(lastRows) : null; scanNearby(); }
 }
@@ -221,7 +221,7 @@ $("#screen-form").addEventListener("submit", async e => {
     if (linked && first) {
       toast("Screen added. Sending the first image…");
       try { await api("devices/" + enc(device.id) + "/send-frame", { method: "POST" }); toast("The frame shows its first image."); }
-      catch (error) { toast("Screen added. Send the image again from Screen settings. " + error.message); }
+      catch (error) { toast("Screen added. Send the image again from its page. " + error.message); }
     } else if (linked && state.devices.find(d => d.id === device.id)?.start_image) {
       toast("Screen added. Sending it a code to scan…");
       try { await api("devices/" + enc(device.id) + "/send-frame", { method: "POST" }); toast("Scan the code on the frame to choose what it shows."); }

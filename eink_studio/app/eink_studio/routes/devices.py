@@ -30,10 +30,12 @@ from eink_studio.devices import (
     default_preferences,
     update_device,
     update_settings,
+    remember_frame_slot,
     remove_device,
     reorder_devices,
     checkin,
     colour_from_serial,
+    frame_slot,
     name_from_serial,
     set_assignments,
 )
@@ -159,6 +161,32 @@ def build_router(settings: Settings):
             raise HTTPException(502, "Update the E-Ink Studio integration and restart Home Assistant")
         return response
 
+    identities: dict[str, tuple[float, dict]] = {}
+
+    async def contact_frame(address: str, frame: bytes | None = None) -> dict:
+        """Read a frame, or show an image on it, in the one slot that is ours."""
+        payload = {"address": address}
+        if frame is not None:
+            payload["frame"] = base64.b64encode(frame).decode("ascii")
+            slot = frame_slot(settings, address)
+            if slot is not None:
+                payload["slot"] = slot
+        result = await c6_service("contact_c6", payload)
+        if type(result.get("slot")) is int:
+            # Also after a failure: the slot may have been written, and is ours to use again.
+            remember_frame_slot(settings, address, result["slot"])
+        if result.get("error"):
+            raise HTTPException(502, result["error"])
+        return result
+
+    async def send_to_device(device: dict, frame: bytes) -> dict:
+        result = await contact_frame(device["ble_address"], frame)
+        seen = {"last_seen": datetime.now(timezone.utc).isoformat()}
+        if result.get("battery_percent") is not None:
+            seen["battery_percent"] = result["battery_percent"]
+        update_device(settings, device["id"], seen)
+        return result
+
     @router.get("/api/devices/discovered")
     async def discovered_screens():
         if not settings.is_ha_app:
@@ -169,10 +197,11 @@ def build_router(settings: Settings):
 
     @router.post("/api/devices/discovered/{address}/identify")
     async def identify_nearby(address: str):
-        identity = await c6_service("contact_c6", {"address": address})
+        identity = await contact_frame(address)
         serial = (identity.get("device_info") or {}).get("serial") or identity.get("serial")
         identity["case_color"] = colour_from_serial(serial) or identity.get("case_color")
         identity["suggested_name"] = name_from_serial(serial)
+        identities[address] = (time.monotonic(), identity)
         return identity
 
     def _identify_frame(number, colour) -> tuple[bytes, bytes]:
@@ -196,9 +225,7 @@ def build_router(settings: Settings):
         frame, _ = _identify_frame(payload.get("number", 1), payload.get("colour"))
         if not any(r["address"] == address for r in await discovered_screens()):
             raise HTTPException(422, "This frame is no longer nearby")
-        return await c6_service(
-            "contact_c6", {"address": address, "frame": base64.b64encode(frame).decode("ascii")}
-        )
+        return await contact_frame(address, frame)
 
     @router.post("/api/devices/{device_id}/identify")
     async def identify_screen(device_id: str) -> dict:
@@ -207,18 +234,17 @@ def build_router(settings: Settings):
         number = next((i + 1 for i, d in enumerate(get_devices(settings)) if d["id"] == device_id), 1)
         frame, _ = _identify_frame(number, device.get("case_color"))
         if device.get("ble_address"):
-            await c6_service(
-                "contact_c6",
-                {"address": device["ble_address"], "frame": base64.b64encode(frame).decode("ascii")},
-            )
+            await send_to_device(device, frame)
+            update_device(settings, device_id, {"sent_state": None})  # its own content is off the panel
         return {"number": number, "colour": device.get("case_color"), "sent": bool(device.get("ble_address"))}
 
     @router.post("/api/devices/{device_id}/send-frame")
     async def send_c6_frame(device_id: str):
         device = get_device(settings, device_id)
         if not device.get("ble_address"):
-            raise HTTPException(422, "Choose a linked C6")
+            raise HTTPException(422, "Choose a linked frame")
         path = device_image_path(settings, device_id, "frame.bin")
+        shown = get_device_state(settings, device_id).get("updated_at")
         if path.is_file():
             frame = path.read_bytes()
         else:
@@ -226,10 +252,9 @@ def build_router(settings: Settings):
             if start is None:
                 raise HTTPException(409, "Choose content for this screen first")
             frame = start.frame
-        return await c6_service(
-            "contact_c6",
-            {"address": device["ble_address"], "frame": base64.b64encode(frame).decode("ascii")},
-        )
+        result = await send_to_device(device, frame)
+        update_device(settings, device_id, {"sent_state": shown})
+        return result
 
     @router.post("/api/devices", status_code=201)
     async def add_device(payload: dict = Body(...)) -> dict:
@@ -260,12 +285,15 @@ def build_router(settings: Settings):
             if not isinstance(address, str) or not any(
                 r["address"] == address for r in await discovered_screens()
             ):
-                raise HTTPException(422, "Choose a nearby C6")
-            identity = await identify_nearby(address)
-            if identity.get("hw_version") != "C6-SIM":
-                raise HTTPException(422, "Unexpected board identity")
+                raise HTTPException(422, "This frame is no longer nearby")
             if any(d.get("ble_address") == address for d in get_devices(settings)):
                 raise HTTPException(409, "Screen already added")
+            # The dialog has just read this frame; a second connection only costs time and battery.
+            read_at, identity = identities.get(address, (0.0, None))
+            if identity is None or time.monotonic() - read_at > 600:
+                identity = await identify_nearby(address)
+            if identity.get("hw_version") != "C6-SIM" and identity.get("kind") != "frame":
+                raise HTTPException(422, "Unexpected board identity")
         area = payload.get("area_id")
         if area is not None and (not isinstance(area, str) or len(area) > 100):
             raise HTTPException(422, "Invalid area")
@@ -285,7 +313,11 @@ def build_router(settings: Settings):
                 screen["id"],
                 {
                     "ble_address": address,
-                    "firmware": {"mode": "c6", "version": identity.get("sw_version")},
+                    "battery_percent": identity.get("battery_percent"),
+                    "firmware": {
+                        "mode": "stock" if identity.get("kind") == "frame" else "c6",
+                        "version": identity.get("sw_version"),
+                    },
                     "serial": (identity.get("device_info") or {}).get("serial") or identity.get("serial"),
                     "hardware": identity.get("hw_version"),
                     "device_info": identity.get("device_info") or {},
@@ -683,10 +715,7 @@ def build_router(settings: Settings):
             # A linked frame that is in reach gets the blank image now; otherwise at its next check-in.
             try:
                 blank = render_flat(bytes([255]) * (400 * 300 * 3)).frame
-                await c6_service(
-                    "contact_c6",
-                    {"address": device["ble_address"], "frame": base64.b64encode(blank).decode("ascii")},
-                )
+                await contact_frame(device["ble_address"], blank)
                 checkin(settings, device_id)
             except HTTPException:
                 pass
