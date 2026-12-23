@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.38
+
+- Port 8766, where frames on Wi-Fi call in, now runs in a process of its own without rights: no files, no Home Assistant token and no way to connect to anything else. If it cannot be shielded, the port stays closed.
+- The app answers only Home Assistant itself. Other apps on the same machine can no longer call it directly.
+
 ## 0.1.37
 
 - PicPaks can now fetch their images over Wi-Fi, so playlists and the button work by themselves. This needs the new E-Ink Studio firmware on the frame, which is experimental and cannot be installed from the app yet.
