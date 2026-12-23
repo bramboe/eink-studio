@@ -620,6 +620,10 @@ dialog::backdrop{background:rgba(0,0,0,.34)}
 .flow-list{border:1px solid var(--line);border-radius:12px;overflow:hidden}
 .flow-row{display:flex;align-items:center;gap:14px;padding:12px 16px;min-height:64px}
 .flow-row+.flow-row{border-top:1px solid var(--line)}
+.nearby-found{padding:0;margin:0;overflow:hidden}
+.nearby-found[hidden]{display:none}
+.home .nearby-found{margin-bottom:14px}
+.nearby-found .fr-text strong,.nearby-found .fr-text small{white-space:normal}
 .fr-ic,.ok-ic{flex:none;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:var(--chip);color:var(--primary)}
 .ok-ic{background:rgba(70,150,90,.16);color:var(--ok)}
 .fr-text{flex:1;min-width:0;display:grid;gap:2px}

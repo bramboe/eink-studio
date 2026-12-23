@@ -1,3 +1,4 @@
+import { startNearby } from "./nearby.js";
 import { $, $$, touchFirst, pointer, plural, state, esc, hasPicPak } from "./state.js";
 import { api, toast } from "./api.js";
 import { refresh, loadAll, setSideCollapsed } from "./navigation.js";
@@ -177,7 +178,7 @@ $("#settings-toggle").addEventListener("click", () => {
 });
 $$("dialog:not(#manage-dialog)").forEach(d => d.addEventListener("click", e => { if (e.target === d) d.close(); }));
 
-export function start(){loadAll(); setTimeout(poll,delay); }
+export function start(){loadAll().then(startNearby); setTimeout(poll,delay); }
 let delay = 30000;
 async function poll() {
   try { if (!document.hidden) { state.devices=await api("devices"); renderScreens(); renderPanel(); delay=30000; } }

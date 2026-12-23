@@ -9,7 +9,7 @@ Everything lives in one app. There is no separate server, firmware download or H
 ## Features
 
 ### Screens
-- **Add a screen like you add a device in Home Assistant.** Add screen opens a dialog with every PicPak your Bluetooth proxies can hear, the signal in plain words and the proxy that hears it best.
+- **Add a screen like you add a device in Home Assistant.** A new frame shows itself on Home and Screens with an Add button. Add screen opens a dialog with every PicPak your Bluetooth proxies can hear, the signal in plain words and the proxy that hears it best.
 - **Start from the screen:** a screen without content shows a QR code. Scan it with your phone and choose what it shows.
 - **Device info read automatically:** model, hardware, firmware, battery and serial number. The case colour (black, white, blue or red) is taken from the serial number.
 - **Smart defaults when you set it up:** the name and Home Assistant area come from the proxy that hears the frame best, and you pick what it shows first, with a preview.

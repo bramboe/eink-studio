@@ -188,7 +188,7 @@ function drawRows(rows) {
     if (openIdentify === row.address) identifyRow(r, row, rows.indexOf(row) + 1, true);
   }
 }
-const signal = rssi => rssi >= -60 ? "Excellent signal" : rssi >= -70 ? "Good signal" : rssi >= -80 ? "Fair signal" : "Weak signal";
+export const signal = rssi => rssi >= -60 ? "Excellent signal" : rssi >= -70 ? "Good signal" : rssi >= -80 ? "Fair signal" : "Weak signal";
 function stopScan() { scanGeneration++; clearTimeout(scanTimer); }
 function show(step) {
   $$("[data-flow]").forEach(s => { s.hidden = s.dataset.flow !== step; });
@@ -323,7 +323,7 @@ async function startFirmware() {
 }
 /* Firmware over Bluetooth: Home Assistant sends it, next to the original program on the frame. */
 const BLE_STATES = { connecting: "Connecting to the frame…", preparing: "Showing on the frame that it is being installed…", sending: "Sending the firmware…", checking: "The frame is checking the firmware…", starting: "The frame is starting. Its screen flashes for a while…" };
-const bluetoothRunning = job => !!job && job.state in BLE_STATES;
+export const bluetoothRunning = job => !!job && job.state in BLE_STATES;
 export function openBluetooth(address, job = null) {
   const mine = working = { address, action: "bluetooth", started: !!job }; chosen = null;
   $("#fw-how-usb").hidden = true; $("#fw-how-ble").hidden = false;
@@ -426,13 +426,19 @@ $("#add-simulated-large").onclick = () => { chosen = { kind: "simulator", panel:
 $("#screen-dialog").addEventListener("close", () => { stopScan(); clearWifi(); stopFirmware(); });
 $("#wifi-ssid").onchange = networkChanged;
 $("#wifi-reveal").onchange = e => { $("#wifi-password").type = e.target.checked ? "text" : "password"; };
-function openScreenDialog() {
+/* With a row from the list of frames nearby it starts with that frame; Back leads to the whole list. */
+function openScreenDialog(row = null) {
   identities = new Map(); lastRows = []; openIdentify = null;
   const choices = contentChoices(), examples = state.playlists.find(p => p.name === "Examples");
   $("#first-content").innerHTML = options(choices, examples ? "playlist:" + examples.id : choices[0][0]);
   const box = $("#screen-colors"); box.replaceChildren();
   Object.entries(HOUSINGS).forEach(([id, hs], i) => { const l = document.createElement("label"); l.className = "tg"; l.style.setProperty("--h", hs.h); l.innerHTML = `<input type="radio" name="case" value="${id}"${i === 0 ? " checked" : ""}><i></i>${hs.name}`; box.append(l); });
   pick(); $("#screen-dialog").showModal();
+  if (!row) return;
+  if (row.job) openBluetooth(row.address, row.job);
+  else if (row.kind === "studio") askCode(row);
+  else if (row.kind === "wifi") { chosen = { kind: "wifi", row }; found(row, row.identity); }
+  else connect(row);
 }
 function openRestore(device) { openScreenDialog(); openFirmware(device.wifi.mac, "restore"); }
 $$(".close-screen").forEach(el => el.addEventListener("click", () => $("#screen-dialog").close()));
