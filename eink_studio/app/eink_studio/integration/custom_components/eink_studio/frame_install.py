@@ -15,6 +15,7 @@ from homeassistant.components.http import HomeAssistantView
 from homeassistant.exceptions import HomeAssistantError
 
 from .nearby import kind_of, nearby
+from .protocol import FRAME_BYTES
 from .stock import PAIRING_HINT
 from .stock_install import SLOT_BYTES, send_firmware
 
@@ -23,7 +24,7 @@ SHOWS_UP_WITHIN = 180  # its screen comes first, then it announces itself
 
 
 class FrameInstallView(HomeAssistantView):
-    """POST {address, image, version} starts it. GET returns the last job: address, state, percent, message."""
+    """POST {address, image, version, screen} starts it. GET returns the last job: address, state, percent, message."""
 
     url = "/api/eink_studio/frame_install"
     name = "api:eink_studio:frame_install"
@@ -46,6 +47,9 @@ class FrameInstallView(HomeAssistantView):
             image = base64.b64decode(payload["image"], validate=True)
             if not re.fullmatch(r"(?:[0-9A-F]{2}:){5}[0-9A-F]{2}", address) or len(image) > SLOT_BYTES:
                 raise ValueError
+            screen = base64.b64decode(payload["screen"], validate=True) if payload.get("screen") else None
+            if screen is not None and len(screen) != FRAME_BYTES:
+                raise ValueError
             if not re.fullmatch(r"[0-9A-Za-z.]{1,20}", version):
                 raise ValueError
         except (ValueError, KeyError, TypeError, AttributeError, binascii.Error):
@@ -57,13 +61,13 @@ class FrameInstallView(HomeAssistantView):
             return self.json({"error": f"The frame is not in reach. {PAIRING_HINT}"})
         self._job = {"address": address, "state": "connecting", "percent": 0, "message": None}
         self._hass.async_create_background_task(
-            self._work(info, image, version, self._job), "eink_studio frame install"
+            self._work(info, image, version, screen, self._job), "eink_studio frame install"
         )
         return self.json({"job": self._job})
 
-    async def _work(self, info, image: bytes, version: str, job: dict) -> None:
+    async def _work(self, info, image: bytes, version: str, screen: bytes | None, job: dict) -> None:
         try:
-            await send_firmware(info, image, version, lambda **now: job.update(now))
+            await send_firmware(info, image, version, lambda **now: job.update(now), screen)
             job.update(state="starting")
             for _ in range(SHOWS_UP_WITHIN // 2):
                 seen = nearby(self._hass).get(job["address"])

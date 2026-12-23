@@ -322,7 +322,7 @@ async function startFirmware() {
   watchFirmware();
 }
 /* Firmware over Bluetooth: Home Assistant sends it, next to the original program on the frame. */
-const BLE_STATES = { connecting: "Connecting to the frame…", sending: "Sending the firmware…", checking: "The frame is checking the firmware…", starting: "The frame is starting. Its screen flashes for a while…" };
+const BLE_STATES = { connecting: "Connecting to the frame…", preparing: "Showing on the frame that it is being installed…", sending: "Sending the firmware…", checking: "The frame is checking the firmware…", starting: "The frame is starting. Its screen flashes for a while…" };
 const bluetoothRunning = job => !!job && job.state in BLE_STATES;
 export function openBluetooth(address, job = null) {
   const mine = working = { address, action: "bluetooth", started: !!job }; chosen = null;

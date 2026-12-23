@@ -10,9 +10,10 @@ import asyncio
 import logging
 
 from bleak import BleakClient, BleakError
+from homeassistant.exceptions import HomeAssistantError
 
 from . import protocol as p
-from .stock import PAIRING_HINT, FrameError, _Session
+from .stock import PAIRING_HINT, FrameError, _Session, _show
 
 _LOGGER = logging.getLogger(__name__)
 SLOT_BYTES = 0x180000  # the size of a program slot on a frame as sold
@@ -20,6 +21,7 @@ MIN_BATTERY = 40
 CHUNKS = (237, 118)  # the most the frame takes, and what images are known to arrive with
 FIRST_ANSWER = 60  # the frame empties the slot before it answers
 NEXT_ANSWER = 20
+PANEL_SETTLES = 20  # seconds; the frame may answer before its panel is done
 
 
 class _Refused(Exception):
@@ -45,8 +47,35 @@ async def _answer(session: _Session, index: int, timeout: float) -> None:
         raise _Refused(f"packet {index}: answer {got}, status {status}")
 
 
+async def _show_notice(session: _Session, client: BleakClient, screen: bytes) -> list[int]:
+    """Let the frame say what is going on. Returns the slot it is in. The installation never fails on this."""
+    notice = []
+    try:
+        slot = p.choose_slot(p.parse_slots(await session.ask(p.slots_packet(), 0x31)), None)
+        notice.append(slot)
+        await _show(session, client, screen, slot, set())
+        await asyncio.sleep(PANEL_SETTLES)
+    except (HomeAssistantError, TimeoutError, BleakError, OSError, ValueError) as err:
+        _LOGGER.warning("The frame does not show that it is being installed: %s", repr(err))
+        if not client.is_connected:
+            raise
+    return notice
+
+
+async def _remove_notice(session: _Session, client: BleakClient, notice: list[int]) -> None:
+    """Only the slot that was free before; the panel keeps the picture without it."""
+    if not notice:
+        return
+    try:
+        await session.ask(p.delete_packet(notice.pop()), 0x33)  # once, also when a second attempt follows
+    except (TimeoutError, BleakError, OSError) as err:
+        _LOGGER.warning("The installation picture stays in the frame's memory: %s", repr(err))
+        if not client.is_connected:  # or the last packet would seem to have arrived
+            raise
+
+
 async def _send(
-    client: BleakClient, session: _Session, image: bytes, version: str, chunk: int, report
+    client: BleakClient, session: _Session, image: bytes, version: str, chunk: int, report, notice: list[int]
 ) -> None:
     packets = p.ota_data_packets(image, chunk)
     session.forget_replies()
@@ -57,6 +86,7 @@ async def _send(
         if index % 20 == 0:
             report(state="sending", percent=index * 100 // len(packets))
     report(state="checking", percent=100)
+    await _remove_notice(session, client, notice)  # after the last packet the original program is gone
     # No answer to the last packet means it was right: the frame checks everything and restarts.
     try:
         await session.send(packets[-1])
@@ -72,8 +102,10 @@ async def _send(
     raise _Refused("an answer to the last packet")
 
 
-async def send_firmware(info, image: bytes, version: str, report) -> None:
-    """Send it and return when the frame has restarted. `report` hears how far it is."""
+async def send_firmware(info, image: bytes, version: str, report, screen: bytes | None = None) -> None:
+    """Send it and return when the frame has restarted. `report` hears how far it is.
+
+    With `screen` the frame shows that picture meanwhile."""
     check_image(image)
     session = None
     try:
@@ -82,18 +114,24 @@ async def send_firmware(info, image: bytes, version: str, report) -> None:
             await session.start(p.CHR_CONTROL, p.CHR_IMAGE, p.CHR_OTA)
             session.step = "reading its details"
             check_frame(p.parse_stock_info(await session.ask(p.device_version_packet(), 0x08)))
-            session.step = "sending the firmware"
             room = (getattr(client, "mtu_size", 0) or 0) - 3 - 7
             chunks = [chunk for chunk in CHUNKS if chunk <= room]
             if not chunks:
                 raise p.UnsupportedFrame(f"the Bluetooth connection is too narrow (MTU {room + 10})")
+            notice = []
+            if screen is not None:
+                report(state="preparing")
+                notice = await _show_notice(session, client, screen)
+            session.step = "sending the firmware"
             for chunk in chunks:
                 try:
-                    await _send(client, session, image, version, chunk, report)
+                    await _send(client, session, image, version, chunk, report, notice)
                     return
                 except (_Refused, TimeoutError) as err:
                     _LOGGER.warning("Firmware in packets of %s bytes stopped: %s", chunk, repr(err))
                     if chunk == chunks[-1] or not client.is_connected:
+                        if client.is_connected:
+                            await _remove_notice(session, client, notice)
                         raise FrameError(
                             "The frame did not accept the firmware. It still has its original program."
                         ) from err

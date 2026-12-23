@@ -7,6 +7,8 @@ from fastapi import APIRouter, HTTPException
 from eink_studio import ha_client, wifi_frames
 from eink_studio.config import Settings
 from eink_studio.flasher import APP, Flasher, FlashError, bundled_firmware
+from eink_studio.render import render_flat
+from eink_studio.render.installing import installing_image
 
 
 def build_router(settings: Settings, flasher: Flasher | None = None):
@@ -48,6 +50,7 @@ def build_router(settings: Settings, flasher: Flasher | None = None):
         payload = {
             "address": mac,
             "version": firmware["version"],
+            "screen": base64.b64encode(render_flat(installing_image().tobytes()).frame).decode(),
             "image": base64.b64encode(firmware["parts"][APP]).decode(),
         }
         return await ask_home_assistant(
