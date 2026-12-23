@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from contextlib import asynccontextmanager
 
 from bleak import BleakClient, BleakError
 from homeassistant.exceptions import HomeAssistantError
@@ -35,7 +36,7 @@ class _Session:
         self.upload_answered = False
 
     async def start(self, *channels: str) -> None:
-        for channel in channels or (p.CHR_CONTROL, p.CHR_IMAGE):
+        for channel in channels:
             joiner = p.Reassembler()
 
             def received(_sender, data, joiner=joiner) -> None:
@@ -66,6 +67,29 @@ class _Session:
         self.forget_replies()
         await self.send(packet)
         return await self.reply(reply_type, timeout)
+
+
+@asynccontextmanager
+async def connected(device, *channels: str):
+    """Yield (client, session) with the frame listening on these channels.
+
+    Home Assistant and the Bluetooth proxies remember what a frame offers. After a change of firmware,
+    such as going back to the original, that list is of the other firmware: forget it and connect again.
+    """
+    channels = channels or (p.CHR_CONTROL, p.CHR_IMAGE)
+    for attempt in (1, 2):
+        async with BleakClient(device, timeout=15) as client:
+            offered = client.services
+            known = all(offered.get_characteristic(normalize_uuid(channel)) for channel in channels)
+            clear = getattr(client, "clear_cache", None)
+            if known or attempt == 2 or clear is None:
+                session = _Session(client)
+                await session.start(*channels)
+                yield client, session
+                return
+            _LOGGER.info("The remembered services are not those of the original firmware; reading them again")
+            await clear()
+        await asyncio.sleep(1)
 
 
 async def _show(session: _Session, client: BleakClient, frame: bytes, slot: int, used: set[int]) -> None:
@@ -99,9 +123,7 @@ async def exchange_stock(info, frame: bytes | None = None, own_slot: int | None 
     slot = None
     session = None
     try:
-        async with asyncio.timeout(150), BleakClient(info.device, timeout=15) as client:
-            session = _Session(client)
-            await session.start()
+        async with asyncio.timeout(150), connected(info.device) as (client, session):
             session.step = "reading its details"
             identity = p.parse_stock_info(await session.ask(p.device_version_packet(), 0x08))
             identity.update(kind="frame", device_info={}, case_color=None)

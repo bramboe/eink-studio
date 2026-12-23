@@ -72,14 +72,29 @@ class FakeFrame:
         self.shown, self.upload_status, self.silent = 1, upload_status, silent
         self.chatty = chatty  # says something unrelated during an upload
         self.staged, self.notify, self.routes = b"", {}, []
+        self.remembered = None  # what a proxy still knows of the firmware it had before
+        self.connections, self.cleared = 0, 0
+
+    @property
+    def services(self):
+        offers = self.remembered or ("FF01", "FF02", "FF03")
+        return types.SimpleNamespace(get_characteristic=lambda uuid: uuid if uuid in offers else None)
+
+    async def clear_cache(self):
+        self.cleared += 1  # counts from the next connection on, as with a real proxy
 
     async def __aenter__(self):
+        self.connections += 1
+        if self.cleared:
+            self.remembered = None
         return self
 
     async def __aexit__(self, *_):
         return False
 
     async def start_notify(self, channel, callback):
+        if not self.services.get_characteristic(channel):
+            raise OSError(f"Characteristic {channel} was not found!")
         self.notify[channel] = callback
 
     def _reply(self, channel, data):
@@ -157,6 +172,20 @@ class Exchanging(unittest.TestCase):
             (83, "1.1.11", "D2AB12W", "frame"),
         )
         self.assertEqual(frame.routes, [("FF02", 0x08)])
+
+    def test_a_frame_back_on_its_original_firmware_is_read_again(self):
+        frame = FakeFrame()
+        frame.remembered = ("setup",)  # of E-Ink Studio firmware
+        self.assertEqual(_exchange(frame)["kind"], "frame")
+        self.assertEqual((frame.connections, frame.cleared), (2, 1))
+
+    def test_a_frame_that_really_lacks_it_is_tried_only_twice(self):
+        frame = FakeFrame()
+        frame.remembered = ("setup",)
+        frame.clear_cache = AsyncMock()
+        with self.assertRaisesRegex(stock.FrameError, "while connecting"), self.assertLogs(stock._LOGGER):
+            _exchange(frame)
+        self.assertEqual(frame.connections, 2)
 
     def test_an_image_goes_to_a_free_slot_and_photos_stay(self):
         frame = FakeFrame()
@@ -273,7 +302,7 @@ class InstallingOverBluetooth(unittest.TestCase):
             return None
 
         with (
-            patch.object(stock_install, "BleakClient", lambda *_a, **_k: frame),
+            patch.object(stock, "BleakClient", lambda *_a, **_k: frame),
             patch.object(stock_install.asyncio, "sleep", no_wait),
         ):
             asyncio.run(
@@ -302,6 +331,13 @@ class InstallingOverBluetooth(unittest.TestCase):
         self.assertEqual(frame.slots, {1: b"photo", 500: b"photo"})
         self.assertEqual({route for route in frame.routes}, {("FF02", 0x08), ("FF03", 0x10), ("FF03", 0x11)})
         self.assertEqual(self.said[-1]["state"], "checking")
+
+    def test_it_can_be_installed_again_after_going_back(self):
+        frame = InstallFrame()
+        frame.remembered = ("FF01", "FF02")
+        self.install(frame)
+        self.assertEqual(frame.running, self.image)
+        self.assertEqual((frame.connections, frame.cleared), (2, 1))
 
     def test_smaller_packets_when_the_frame_or_the_connection_wants_them(self):
         frame = InstallFrame(largest=118)

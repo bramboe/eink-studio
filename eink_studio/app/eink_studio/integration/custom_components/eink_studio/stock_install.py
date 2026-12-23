@@ -13,7 +13,7 @@ from bleak import BleakClient, BleakError
 from homeassistant.exceptions import HomeAssistantError
 
 from . import protocol as p
-from .stock import PAIRING_HINT, FrameError, _Session, _show
+from .stock import PAIRING_HINT, FrameError, _Session, _show, connected
 
 _LOGGER = logging.getLogger(__name__)
 SLOT_BYTES = 0x180000  # the size of a program slot on a frame as sold
@@ -113,9 +113,8 @@ async def send_firmware(info, image: bytes, version: str, report, screen: bytes 
     check_image(image)
     session = None
     try:
-        async with asyncio.timeout(45 * 60), BleakClient(info.device, timeout=15) as client:
-            session = _Session(client)
-            await session.start(p.CHR_CONTROL, p.CHR_IMAGE, p.CHR_OTA)
+        channels = (p.CHR_CONTROL, p.CHR_IMAGE, p.CHR_OTA)
+        async with asyncio.timeout(45 * 60), connected(info.device, *channels) as (client, session):
             session.step = "reading its details"
             check_frame(p.parse_stock_info(await session.ask(p.device_version_packet(), 0x08)))
             room = (getattr(client, "mtu_size", 0) or 0) - 3 - 7
