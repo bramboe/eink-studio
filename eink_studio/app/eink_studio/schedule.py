@@ -53,6 +53,55 @@ def _enabled(value: Any) -> bool:
     return value
 
 
+def _item_settings(raw: Any, ids: list[str]) -> dict[str, dict]:
+    """What differs per item: {item id: {"when": {days, from, to}, "seconds", "skip_empty"}}.
+
+    Only what is set is kept; settings of an item that left the playlist go with it."""
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise HTTPException(422, "Item settings must be an object")
+    kept = {}
+    for item_id in ids:
+        own = raw.get(item_id)
+        if own is None:
+            continue
+        if not isinstance(own, dict):
+            raise HTTPException(422, "Item settings must be an object")
+        clean: dict[str, Any] = {}
+        when = own.get("when")
+        if when is not None:
+            if not isinstance(when, dict):
+                raise HTTPException(422, "Choose when the item shows")
+            days = when.get("days")
+            days = list(range(7)) if days is None else days
+            if (
+                not isinstance(days, list)
+                or not days
+                or any(type(d) is not int or not 0 <= d <= 6 for d in days)
+            ):
+                raise HTTPException(422, "Choose at least one day")
+            days = sorted(set(days))
+            start = _valid_time(when.get("from"), "From", optional=True)
+            end = _valid_time(when.get("to"), "To", optional=True)
+            if bool(start) != bool(end):
+                raise HTTPException(422, "Enter both a start and an end time")
+            if start and start == end:
+                raise HTTPException(422, "The start and end time cannot be the same")
+            if start or len(days) < 7:
+                clean["when"] = {"days": days, "from": start, "to": end}
+        seconds = own.get("seconds")
+        if seconds is not None:
+            if type(seconds) is not int or not 60 <= seconds <= 604800:
+                raise HTTPException(422, "An item stays between 60 seconds and 7 days")
+            clean["seconds"] = seconds
+        if own.get("skip_empty"):
+            clean["skip_empty"] = True
+        if clean:
+            kept[item_id] = clean
+    return kept
+
+
 def list_playlists(settings: Settings) -> list[dict]:
     return _read(settings.data_dir / "playlists.json", [])
 
@@ -87,11 +136,18 @@ def save_playlist(settings: Settings, payload: dict, playlist_id: str | None = N
         payload.get("target_device_ids"),
         default=existing.get("target_device_ids", []) if existing else [],
     )
+    order = payload.get("order", (existing or {}).get("order", "listed"))
+    if order not in ("listed", "shuffled"):
+        raise HTTPException(422, "Play the items in order or shuffled")
     saved = {
         "id": playlist_id or uuid.uuid4().hex,
         "name": name.strip(),
         "design_ids": ids,
         "interval_seconds": interval,
+        "order": order,
+        "item_settings": _item_settings(
+            payload.get("item_settings", (existing or {}).get("item_settings")), ids
+        ),
         "target_device_ids": targets,
         "quiet_start": _valid_time(
             payload.get("quiet_start", existing.get("quiet_start") if existing else None),

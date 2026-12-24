@@ -695,11 +695,16 @@ def test_playlist_rows_fit_and_two_items_on_one_screen(page, app_url):
     )
     for width in (375, 1280):
         page.set_viewport_size({"width": width, "height": 812})
-        page.evaluate("async () => (await import('/ui/playlists.js')).openPlaylist()")
+        page.evaluate(
+            "async () => (await import('/ui/playlists.js')).openPlaylist(null, { items: "
+            "(await import('/ui/state.js')).state.designs.map(d => d.id) })"
+        )
         body = page.locator("#playlist-dialog .sheet-body")
         assert body.evaluate("el => el.scrollWidth <= el.clientWidth")
         edge = body.evaluate("el => el.getBoundingClientRect().right")
-        for button in page.locator("#playlist-items .mv button, #playlist-dialog .sheet-foot button").all():
+        for button in page.locator(
+            "#playlist-items .pl-row button, #playlist-dialog .sheet-foot button"
+        ).all():
             box = button.bounding_box()
             assert box["x"] + box["width"] <= edge
         page.locator("#playlist-dialog .close-playlist").first.click()
@@ -1413,3 +1418,82 @@ def test_how_a_frame_connects(page, app_url):
     page.goto(app_url + "/#/screens/simulator")
     expect(page.locator("#screen-detail")).to_contain_text("-71 dBm · Bluetooth")
     assert not errors
+
+
+def test_playlist_items_get_their_own_times(page, app_url):
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.goto(app_url)
+    expect(page.locator("#greeting")).to_be_visible()
+    page.evaluate(
+        """async () => {
+          for (const old of await (await fetch('/api/designs')).json()) await fetch('/api/designs/' + old.id, { method: 'DELETE' });
+          for (const [name, template_id, values] of [
+          ['Weather today', 'text', { text: 'Sun' }], ['Groceries', 'reminders', { items: 'Milk' }], ['Note', 'text', { text: 'Hi' }]]) {
+          const body = new FormData();
+          Object.entries({ name, template_id, values: JSON.stringify(values) }).forEach(e => body.append(...e));
+          await fetch('/api/designs/template', { method: 'POST', body });
+        } await (await import('/ui/navigation.js')).refresh('designs', 'playlists');
+        (await import('/ui/playlists.js')).openPlaylist(); }"""
+    )
+    dialog = page.locator("#playlist-dialog")
+    # Only the kitchen example finds something in this library.
+    expect(dialog.locator(".pl-starter", has_text="Photo frame")).to_be_disabled()
+    expect(dialog.locator(".pl-starter", has_text="Kitchen")).to_be_enabled()
+    page.locator("#playlist-name").fill("My day")
+    dialog.get_by_role("button", name="Add items").click()
+    for name in ("Weather today", "Groceries", "Note"):
+        dialog.get_by_role("button", name=f"Add {name}", exact=True).click()
+    rows = page.locator("#playlist-items .pl-item")
+    expect(rows).to_have_count(3)
+    expect(rows.nth(1)).to_contain_text("skipped when empty")
+    expect(page.locator("#playlist-gap")).to_have_text("")
+
+    # Everything in the morning leaves the rest of the day open, and the window says so.
+    for index in range(3):
+        rows.nth(index).locator(".pl-open").click()
+        rows.nth(index).locator("[data-when]").select_option("morning", force=True)
+        expect(rows.nth(index).locator(".pl-open small")).to_contain_text("Morning")
+    expect(page.locator("#playlist-gap")).to_contain_text("Every day has hours without an item")
+    expect(page.locator(".pl-parts li")).to_have_count(3)
+    expect(page.locator(".pl-parts li").nth(1)).to_contain_text("06:00–11:00")
+    rows.nth(2).locator("[data-when]").select_option("always", force=True)
+    rows.nth(2).locator("[data-stay]").select_option("10800", force=True)
+    expect(page.locator("#playlist-gap")).to_have_text("")
+    rows.nth(0).locator(".pl-open").click()
+    rows.nth(0).locator("[data-when]").select_option("custom", force=True)
+    rows.nth(0).locator(".pl-days label", has_text="Sun").click()
+    rows.nth(0).locator("[data-to]").fill("09:30")
+    rows.nth(0).locator("[data-to]").dispatch_event("change")
+
+    # Order: with the arrow keys, and by dragging the last one to the top.
+    rows.nth(0).locator(".pl-open").click()
+    rows.nth(0).locator(".pl-grip").press("ArrowDown")
+    expect(rows.nth(1)).to_contain_text("Weather today")
+    grip, top = rows.nth(2).locator(".pl-grip"), rows.nth(0)
+    grip.scroll_into_view_if_needed()
+    start, end = grip.bounding_box(), top.bounding_box()
+    page.mouse.move(start["x"] + 10, start["y"] + 10)
+    page.mouse.down()
+    page.mouse.move(start["x"] + 10, end["y"] + 30, steps=5)
+    page.mouse.move(start["x"] + 10, end["y"] + 2, steps=5)
+    page.mouse.up()
+    expect(rows.nth(0)).to_contain_text("Note")
+    dialog.get_by_role("button", name="Save playlist").click()
+    expect(dialog).to_be_hidden()
+    saved = next(p for p in page.request.get(app_url + "/api/playlists").json() if p["name"] == "My day")
+    names = {d["id"]: d["name"] for d in page.request.get(app_url + "/api/designs").json()}
+    assert [names[i] for i in saved["design_ids"]] == ["Note", "Groceries", "Weather today"]
+    own = {names[key]: value for key, value in saved["item_settings"].items()}
+    assert own == {
+        "Note": {"seconds": 10800},
+        "Groceries": {
+            "when": {"days": [0, 1, 2, 3, 4, 5, 6], "from": "06:00", "to": "11:00"},
+            "skip_empty": True,
+        },
+        "Weather today": {"when": {"days": [0, 1, 2, 3, 4, 5], "from": "06:00", "to": "09:30"}},
+    }
+    # Changing it again keeps what was set.
+    page.locator(".pl", has_text="My day").get_by_role("button", name="Edit").click()
+    expect(rows.nth(2)).to_contain_text("Mon, Tue, Wed, Thu, Fri, Sat 06:00–09:30")
+    assert not errors, errors
