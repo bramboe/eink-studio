@@ -33,6 +33,10 @@ void config_drop_token(void);     // the app no longer accepts it
 uint32_t config_get_sleep_s(void);
 void config_set_sleep_s(uint32_t seconds);
 
+// Chosen in the app: only over Bluetooth, or Wi-Fi with Bluetooth as backup.
+bool config_only_bluetooth(void);
+void config_set_only_bluetooth(bool only);
+
 // The image on the panel. Empty after a splash, so the next check brings the content back.
 void config_get_etag(char out[CONFIG_ETAG_MAX]);
 esp_err_t config_image_painted(const char *etag);

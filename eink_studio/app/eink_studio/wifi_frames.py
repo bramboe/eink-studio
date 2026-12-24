@@ -2,7 +2,8 @@
 
 They run the firmware in firmware/picpak; docs/Decisions.md, items 15 and 16, have the details.
 A frame announces itself, waits until it is added in the app, and then gets a key of its own. The app keeps
-only a hash of that key. Keys live in their own file, so they never travel along with the screen list.
+only a hash of that key, which also seals its visits over Bluetooth (bluetooth_visits.py), so the hash is a
+secret too. Keys live in their own file, so they never travel along with the screen list.
 """
 
 from __future__ import annotations
@@ -150,6 +151,14 @@ def device_for_key(settings: Settings, frame_id: str, key: str) -> str | None:
                 row["open"] = False
                 _write(path, keys)
             return device_id
+    return None
+
+
+def secret_for(settings: Settings, mac: str) -> tuple[str, bytes] | None:
+    """The screen of this frame and what both know, to seal a visit over Bluetooth with."""
+    for device_id, row in _read(settings.data_dir / _FILE, {}).items():
+        if row["mac"] == mac and row["hash"]:
+            return device_id, bytes.fromhex(row["hash"])
     return None
 
 

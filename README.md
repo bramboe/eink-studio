@@ -22,7 +22,7 @@ Everything lives in one app. There is no separate server, firmware download or H
 - **Drawings:** draw on a landscape or portrait sheet. Drawings are kept at full size, so the 13.3″ screen gets them sharp; a sheet of the other shape is shown whole, centred on its own background. With a six-colour screen, the drawing palette also has blue and green (four-colour screens show them in black).
 - **Activity:** each screen has an Activity tab with what happened on it, newest first: what it showed and why (playlist, rule, button, chosen by hand), check-ins, button presses, changed settings. The last 300 events per screen are kept.
 - **On this screen:** select a screen to see what it shows, its playlist, the next change, quiet hours and rules that can interrupt it. Change content, show something now, jump ahead or pause, for each screen on its own.
-- **Screen settings:** check-in interval and connection (Bluetooth or Wi-Fi), each with its effect on battery life explained. Also button actions, quiet hours and device info.
+- **Screen settings:** check-in interval and connection (Wi-Fi with Bluetooth as backup, or Bluetooth only), with what is known about battery life. Also button actions, quiet hours and device info.
 - **Removing a screen:** keep its last image, or clear it. A cleared screen gets a blank image at its next check-in and is removed then. Until then, *Keep this screen* undoes it.
 
 ### The round button
@@ -81,7 +81,7 @@ Content is made from items. Every item is rendered into the panel's four colours
 3. **Compose.** You build items in the library, put them in playlists and add rules.
 4. **Render.** The app renders each item into the frame's exact 400×300, four-colour image.
 5. **Deliver.** At each check-in the screen gets its next image. Button presses come back as events.
-6. **Firmware (experimental).** Stock frames work over Bluetooth. With the [E-Ink Studio firmware](firmware/picpak/README.md) a frame fetches its images over Wi-Fi by itself; it gets its network from Add screen, [encrypted over Bluetooth](docs/Setup%20protocol.md). It starts on a real frame, but the setup has not been tried there yet. The next stage is installing it from the app, always with a verified backup of the frame first and a one-click restore of the stock firmware.
+6. **Firmware (experimental).** Stock frames work over Bluetooth. With the [E-Ink Studio firmware](firmware/picpak/README.md) a frame fetches its images over Wi-Fi by itself, with [Bluetooth as a backup](docs/Bluetooth%20check-in.md) or as its only way from firmware 0.1.6 (not yet tried on a real frame); it gets its network from Add screen, [encrypted over Bluetooth](docs/Setup%20protocol.md). It starts on a real frame, but the setup has not been tried there yet. The next stage is installing it from the app, always with a verified backup of the frame first and a one-click restore of the stock firmware.
 
 ## Install in Home Assistant
 

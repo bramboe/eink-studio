@@ -101,6 +101,63 @@ def check_updates(host):
     print(f"frames accept the firmware in the app, {update['version']}")
 
 
+def check_visits(host):
+    """The app's own side of a visit over Bluetooth against the frame's."""
+    import asyncio
+    import json
+    import tempfile
+    from types import SimpleNamespace
+
+    sys.path.insert(0, str(ROOT / "eink_studio/app"))
+    from eink_studio import bluetooth_visits, wifi_frames
+
+    mac = "02:00:00:00:33:9E"
+    with tempfile.TemporaryDirectory() as folder:
+        settings = SimpleNamespace(data_dir=Path(folder))
+        wifi_frames.link(settings, "wall", mac, "picpak-00339e")
+        _, token = wifi_frames.hand_out_key(settings, mac)
+        image, seen = b"", []
+
+        async def visit(device, report):
+            seen.append((device, report))
+            return {"next_poll_s": 1800}, image, {}
+
+        visits = bluetooth_visits.Visits(settings, visit, lambda *_: None)
+        report = {"fw_version": "0.1.6", "battery_pct": 61, "etag": '"' + "0" * 32 + '"'}
+        for round_ in range(200):
+            image = bytes([1]) + bytes(29998) + bytes([2]) if round_ % 2 else b""
+            theirs = hashlib.sha256(bytes([round_])).digest()[:16]
+            plain = mac.replace(":", "")
+            first = visits.begin(bluetooth_visits.HELLO + bytes.fromhex(plain) + theirs)
+            nonces = (theirs + first["data"]).hex()
+            sealed = host.ask(f"visit {token} {plain} {nonces} {json.dumps(report).encode().hex()}")
+            back = asyncio.run(visits.report(first["visit"], bytes.fromhex(sealed), None))
+            assert seen[-1] == ("wall", report | {"rssi": None})
+            data = bytearray(back["data"])
+            visits.done(back["visit"])
+            if round_ % 10 == 9:
+                data[round_ * 7] ^= 1
+            (Path(folder) / "answer").write_bytes(data)
+            got = host.ask(str(Path(folder) / "answer"))
+            wanted = '1 2 {"next_poll_s":1800}' if image else '-1 -1 {"next_poll_s":1800}'
+            assert got == ("refused" if round_ % 10 == 9 else wanted), (round_, got)
+    print("the app and the frame understand each other over Bluetooth; a changed answer is refused")
+
+    wifi, bluetooth = "1", "2"
+    for (only, needs, wifi_misses, bluetooth_misses, wake), way in {
+        (0, 0, 0, 0, 5): wifi + bluetooth,
+        (0, 0, 2, 0, 5): wifi + bluetooth,
+        (0, 0, 3, 0, 5): bluetooth + wifi,
+        (0, 0, 3, 3, 16): wifi + bluetooth,
+        (1, 0, 0, 0, 5): bluetooth + "0",
+        (1, 0, 0, 3, 5): bluetooth + wifi,
+        (1, 1, 3, 0, 5): wifi + "0",
+        (0, 1, 3, 0, 5): wifi + "0",
+    }.items():
+        assert host.ask(f"plan {only} {needs} {wifi_misses} {bluetooth_misses} {wake}") == way, way
+    print("a frame can always find its way back")
+
+
 def main():
     host, rounds = Host(sys.argv[1]), int(sys.argv[2]) if len(sys.argv) > 2 else 300
     started = time.monotonic()
@@ -145,6 +202,7 @@ def main():
 
     assert host.ask("vault") == "0", "the original program can get lost"
     print("the original program survives a power cut at every step")
+    check_visits(host)
     check_updates(host)
 
 

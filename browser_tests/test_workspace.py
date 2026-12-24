@@ -1376,3 +1376,40 @@ def test_a_photo_item_from_an_icloud_album(page, app_url, tmp_path, width):
     assert asked[2:] == ["next"]
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     assert not errors
+
+
+def test_how_a_frame_connects(page, app_url):
+    """Bluetooth is a choice only on a frame that can do it, inside Home Assistant."""
+    errors, saved = [], []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    extra = {"bluetooth": False, "firmware": {"mode": "wifi", "version": "0.1.5"}}
+
+    def devices(route):
+        rows = route.fetch().json()
+        row = next(d for d in rows if d["id"] == "simulator")
+        row |= extra | {"name": "Wall", "rssi": -71, "last_link": "bluetooth"}
+        row["settings"]["connection"] = "ble_wifi"
+        route.fulfill(json=rows)
+
+    def settings(route):
+        saved.append(route.request.post_data_json["connection"])
+        route.fulfill(json={})
+
+    page.route("**/api/info", lambda r: r.fulfill(json=r.fetch().json() | {"mode": "ha_app"}))
+    page.route("**/api/devices", devices)
+    page.route("**/api/devices/*/settings", settings)
+
+    page.goto(app_url + "/#/screens/simulator/display")
+    choice = page.locator('#screen-detail select[name="connection"]')
+    expect(choice.locator("option")).to_have_text(["Wi-Fi"])
+    expect(page.locator("body")).to_contain_text("needs newer firmware on this frame")
+    extra.update(bluetooth=True, firmware={"mode": "wifi", "version": "0.1.6"})
+    page.reload()
+    expect(choice.locator("option")).to_have_text(["Wi-Fi, with Bluetooth as backup", "Bluetooth only"])
+    choice.select_option("ble", force=True)
+    page.locator("#screen-detail").get_by_role("button", name="Save", exact=True).click()
+    page.wait_for_timeout(300)
+    assert saved == ["ble"]
+    page.goto(app_url + "/#/screens/simulator")
+    expect(page.locator("#screen-detail")).to_contain_text("-71 dBm · Bluetooth")
+    assert not errors

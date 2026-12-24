@@ -1,6 +1,6 @@
 # E-Ink Studio firmware for PicPak
 
-The frame fetches its images from E-Ink Studio over Wi-Fi, sleeps in between and reports its button and battery. It is set up from the app; it has no web page, cloud or account of its own.
+The frame fetches its images from E-Ink Studio over Wi-Fi, or [over Bluetooth](../../docs/Bluetooth%20check-in.md) through Home Assistant, sleeps in between and reports its button and battery. It is set up from the app; it has no web page, cloud or account of its own.
 
 **Experimental.** It starts, draws its screen, reads its battery and connects to Wi-Fi and the app on one real frame; the button and battery life are not tried there yet. Install it from the app: Add screen, choose a frame with stock firmware, *Install firmware*. Over Bluetooth it goes next to the original program, which stays on the frame. Over USB it replaces everything, after a full backup. Never erase the whole flash: it holds data that is unique to each frame.
 
@@ -23,7 +23,7 @@ To put a backup back by hand, write the first part without flash options: `--fla
 pio run -e picpak
 ```
 
-`tools/make_screens.py` draws the frame's own screens. `tests/build_host.sh OUT` builds the encryption and the screens for a computer, and `tests/check_host.py OUT/host_frame` runs the app's side against it.
+`tools/make_screens.py` draws the frame's own screens. `tests/build_host.sh OUT` builds the encryption, the order of Wi-Fi and Bluetooth and the screens for a computer, and `tests/check_host.py OUT/host_frame` runs the app's side against it.
 
 ## Origin and licence
 

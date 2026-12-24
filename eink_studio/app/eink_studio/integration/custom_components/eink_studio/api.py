@@ -52,6 +52,10 @@ class PicPakApi:
         """Return the devices currently known to Builder."""
         return await self._request("GET", "/api/devices")
 
+    async def async_bluetooth_visit(self, packet: dict) -> dict:
+        """Pass on one packet of a frame that checks in over Bluetooth."""
+        return await self._request("POST", "/api/bluetooth-visits", json=packet)
+
     async def async_show_on_screens(self, design_id: str, target_device_ids: list[str] | None = None) -> dict:
         """Display one saved item on selected screens, or every screen by default."""
         devices = await self.async_devices()

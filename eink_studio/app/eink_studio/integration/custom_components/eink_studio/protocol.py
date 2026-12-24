@@ -262,6 +262,10 @@ _SERVICE_UUID = "0000ff00-0000-1000-8000-00805f9b34fb"
 SETUP_SERVICE = "8f3be100-6c1e-4d52-9a07-e1c55f2d10a0"
 SETUP_SESSION = "8f3be101-6c1e-4d52-9a07-e1c55f2d10a0"
 SETUP_REQUEST = "8f3be102-6c1e-4d52-9a07-e1c55f2d10a0"
+# The same frame when it checks in over Bluetooth, see bluetooth_visits.py.
+VISIT_SERVICE = "8f3be200-6c1e-4d52-9a07-e1c55f2d10a0"
+VISIT_OUT = "8f3be201-6c1e-4d52-9a07-e1c55f2d10a0"
+VISIT_IN = "8f3be202-6c1e-4d52-9a07-e1c55f2d10a0"
 
 
 class UnsupportedFrame(ValueError):

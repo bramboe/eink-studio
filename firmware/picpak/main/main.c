@@ -11,6 +11,7 @@
 #include "epd_driver.h"
 #include "framebuf.h"
 #include "led.h"
+#include "link_plan.h"
 #include "lowbatt.h"
 #include "origin.h"
 #include "power.h"
@@ -35,7 +36,9 @@ RTC_DATA_ATTR static uint32_t s_press_number;
 RTC_DATA_ATTR static uint8_t s_failed_visits, s_unknown_visits;
 RTC_DATA_ATTR static char s_setup_code[7];
 RTC_DATA_ATTR static unsigned s_wrong_codes;
-RTC_DATA_ATTR static bool s_update_next, s_code_accepted;
+RTC_DATA_ATTR static bool s_update_next, s_code_accepted, s_update_without_wifi;
+RTC_DATA_ATTR static uint8_t s_wifi_misses, s_bluetooth_misses;
+RTC_DATA_ATTR static uint32_t s_wakes;
 // Survives the restart that ends the setup.
 #define JUST_SET_UP 0x53545544u
 RTC_NOINIT_ATTR static uint32_t s_just_set_up;
@@ -86,7 +89,7 @@ static void battery_gate(btn_gesture_t gesture) {
     power_deep_sleep(lowbatt_wake_s());
 }
 
-static link_result_t visit(press_t press, uint32_t *next_s, bool just_set_up, bool trial) {
+static link_result_t visit_wifi(press_t press, uint32_t *next_s, bool just_set_up, bool trial) {
     *next_s = 0;
     vTaskDelay(pdMS_TO_TICKS(WIFI_SETTLE_MS));
     link_result_t result = wifi_start_sta() == ESP_OK ? app_link_visit(press, next_s) : LINK_FAILED;
@@ -106,12 +109,37 @@ static link_result_t visit(press_t press, uint32_t *next_s, bool just_set_up, bo
     return result;
 }
 
+static link_result_t visit_one(via_t via, press_t press, uint32_t *next_s, bool just_set_up, bool trial) {
+    uint8_t *misses = via == VIA_WIFI ? &s_wifi_misses : &s_bluetooth_misses;
+    link_result_t result;
+    if (via == VIA_WIFI) result = visit_wifi(press, next_s, just_set_up, trial);
+    else {
+        vTaskDelay(pdMS_TO_TICKS(WIFI_SETTLE_MS));
+        result = app_link_bluetooth(press, s_update_without_wifi ? "wifi" : NULL, next_s);
+    }
+    if (result != LINK_FAILED) { *misses = 0; s_update_without_wifi = false; }
+    else if (*misses < PLAN_MISSES) (*misses)++;
+    return result;
+}
+
+static link_result_t visit(press_t press, uint32_t *next_s, bool just_set_up, bool trial) {
+    char id[CONFIG_ID_MAX], token[CONFIG_TOKEN_MAX];
+    config_get_link(id, token);
+    link_plan_t plan = link_plan(config_only_bluetooth(), just_set_up || trial || !token[0], s_wifi_misses,
+                                 s_bluetooth_misses, s_wakes++);
+    link_result_t result = visit_one(plan.first, press, next_s, just_set_up, trial);
+    if (result == LINK_FAILED && plan.second != VIA_NONE)
+        result = visit_one(plan.second, press, next_s, just_set_up, trial);
+    return result;
+}
+
 // Nothing else happens in this wake: no image, no panel.
 static void __attribute__((noreturn)) update_wake(void) {
     uint32_t next_s = 0;
     s_update_next = false;
     vTaskDelay(pdMS_TO_TICKS(WIFI_SETTLE_MS));
     if (wifi_start_sta() == ESP_OK) app_link_update(&next_s);
+    else s_update_without_wifi = true;   // told at the next visit, or this would go on at every one
     wifi_stop();
     power_deep_sleep(next_s ? next_s : config_get_sleep_s());
     for (;;) vTaskDelay(portMAX_DELAY);
