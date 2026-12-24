@@ -198,7 +198,7 @@ export function renderPanel() {
     if (pl) {
       const dd = fact(dl, "Playlist", ""); dd.append(el("strong", "", pl.name), " · changes " + intervalLabel(pl.interval_seconds));
       if (items.length) {
-        fact(dl, "Next", d.paused || !pl.enabled ? "Paused" : (designById(items[(idx + 1) % items.length])?.name || "Item") + (d.playback?.next_at ? " at " + time(d.playback.next_at) : ""));
+        fact(dl, "Next", d.paused || !pl.enabled ? "Paused" : d.playback?.next_id ? (designById(d.playback.next_id)?.name || "Item") + " at " + time(d.playback.next_at) : "This item stays");
         const strip = el("div", "order-strip");
         items.forEach((id, i) => {
           const b = el("button", "order-dot", String(i + 1)); b.type = "button";

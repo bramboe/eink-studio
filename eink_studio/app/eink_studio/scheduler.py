@@ -16,11 +16,12 @@ from .devices import (
     display_item,
     clear_display,
     get_device,
+    get_device_state,
     list_devices as get_devices,
     set_assignment,
 )
 
-from eink_studio import ha_client
+from eink_studio import ha_client, playlist_turns
 from eink_studio.albums import refresh_albums
 from eink_studio.refresh import _refresh_dynamic_designs
 from eink_studio.storage import _read_json
@@ -109,14 +110,17 @@ async def _schedule_tick(settings: Settings) -> None:
                     ids = pl.get("design_ids", [])
                     if ids:
                         record = playback.get("screens", {}).get(device["id"], {})
-                        index = int(record.get("index", 0)) % len(ids)
+                        index = playlist_turns.current_index(pl, record, None) or 0
                         design = _read_json(settings.data_dir / "designs" / ids[index] / "design.json", None)
                         if design:
                             display_item(settings, device["id"], design, via={"rule_ended": True})
             runtime["overrides"].pop(device["id"], None)
             changed = True
 
-    # Each playlist advances independently; all assigned screens see that same item.
+    def read_design(design_id: str) -> dict | None:
+        return _read_json(settings.data_dir / "designs" / design_id / "design.json", None)
+
+    # Each screen has its own place in its playlist.
     inventory = get_devices(settings)
     for playlist in playlists.values():
         if not playlist.get("enabled") or not playlist.get("design_ids"):
@@ -145,28 +149,19 @@ async def _schedule_tick(settings: Settings) -> None:
             record = playback.get("screens", {}).get(key, {})
             if record.get("playlist_id") != playlist["id"]:
                 record = playback.get(playlist["id"], {})
-            try:
-                due = datetime.fromisoformat(record["last_at"]) + timedelta(
-                    seconds=playlist["interval_seconds"]
-                )
-            except (KeyError, ValueError, TypeError):
-                due = now
-            if now < due:
+            shown = (get_device_state(settings, key).get("current_item") or {}).get("id")
+            following = playlist_turns.turn(playlist, read_design, record, shown, now)
+            if following is None:
                 continue
-            index = (int(record.get("index", -1)) + 1) % len(playlist["design_ids"])
-            design = _read_json(
-                settings.data_dir / "designs" / playlist["design_ids"][index] / "design.json", None
-            )
-            if design:
+            if following["item"] != shown or not record.get("last_at"):
                 display_item(
-                    settings, key, design, assignment={"type": "playlist", "playlist_id": playlist["id"]}
+                    settings,
+                    key,
+                    read_design(following["item"]),
+                    assignment={"type": "playlist", "playlist_id": playlist["id"]},
                 )
-                playback.setdefault("screens", {})[key] = {
-                    "playlist_id": playlist["id"],
-                    "index": index,
-                    "last_at": now.isoformat(),
-                }
-                changed = True
+            playback.setdefault("screens", {})[key] = following
+            changed = True
 
     def apply_override(rule: dict) -> None:
         design = _read_json(settings.data_dir / "designs" / rule["design_id"] / "design.json", None)

@@ -318,11 +318,22 @@
       <div class="sheet-body">
         <input id="playlist-id" type="hidden">
         <label class="fld"><span class="lbl">Playlist name</span><input class="in" id="playlist-name" required maxlength="80" placeholder="Evening rotation"></label>
-        <label class="fld"><span class="lbl">Change item every</span><select class="in" id="playlist-interval"><option value="60">1 minute</option><option value="300">5 minutes</option><option value="900">15 minutes</option><option value="3600" selected>1 hour</option><option value="21600">6 hours</option><option value="86400">Daily</option></select></label>
-        <div class="group"><span class="lbl">Items in order</span><div id="playlist-items" class="choice-list"></div></div>
-        <details><summary>Quiet hours</summary><div class="quiet-hours"><label class="fld"><span class="lbl">From</span><input class="in" id="playlist-quiet-start" type="time"></label><label class="fld"><span class="lbl">To</span><input class="in" id="playlist-quiet-end" type="time"></label></div></details>
+        <div class="group" id="playlist-starters"><span class="lbl">Start with an example</span><div class="pl-starters"></div></div>
+        <p class="hint" id="playlist-missing" hidden></p>
+        <div class="form-grid">
+          <label class="fld"><span class="lbl">Change item every</span><select class="in" id="playlist-interval"></select></label>
+          <label class="fld"><span class="lbl">Order</span><select class="in" id="playlist-order"><option value="listed">As listed</option><option value="shuffled">Shuffled</option></select></label>
+        </div>
+        <p class="hint" id="playlist-checkin" hidden></p>
+        <div class="group"><span class="lbl" id="playlist-items-label">Items</span><div id="playlist-items" class="choice-list" role="list" aria-labelledby="playlist-items-label"></div>
+          <p class="hint" id="playlist-none">No items yet. Add one or more from your library.</p>
+          <button type="button" class="btn tint" id="playlist-add" aria-expanded="false" aria-controls="playlist-library"><svg class="i"><use href="#i-plus"/></svg>Add items</button>
+          <div id="playlist-library" class="pl-library" hidden><label class="fld"><span class="lbl">Find an item</span><input class="in" id="playlist-find" type="search" autocomplete="off"></label><div class="pl-found"></div><button class="btn text" type="button" id="browse-library">Save and browse library</button></div></div>
+        <div class="group" id="playlist-day"><div class="pl-day-head"><span class="lbl">What plays when</span><div class="seg" role="group" aria-label="Day"></div></div><ol class="pl-parts"></ol><p class="hint" id="playlist-gap" role="status"></p></div>
+        <details><summary>Quiet hours</summary><p class="hint">The screen stays as it is between these times.</p><div class="quiet-hours"><label class="fld"><span class="lbl">From</span><input class="in" id="playlist-quiet-start" type="time"></label><label class="fld"><span class="lbl">To</span><input class="in" id="playlist-quiet-end" type="time"></label></div></details>
+        <span class="visually-hidden" id="playlist-moved" aria-live="polite"></span>
       </div>
-      <div class="sheet-foot"><span id="playlist-status" class="muted grow" role="status"></span><button class="btn text close-playlist" type="button">Cancel</button><button class="btn" type="submit" id="browse-library">Save and browse library</button><button class="btn pri" type="submit">Save playlist</button></div>
+      <div class="sheet-foot"><span id="playlist-status" class="muted grow" role="status"></span><button class="btn text close-playlist" type="button">Cancel</button><button class="btn pri" type="submit">Save playlist</button></div>
     </form>
   </dialog>
 
