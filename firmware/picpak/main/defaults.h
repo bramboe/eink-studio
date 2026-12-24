@@ -5,7 +5,7 @@
 #pragma once
 
 #ifndef FW_VERSION
-#define FW_VERSION                 "0.1.5"
+#define FW_VERSION                 "0.1.6"
 #endif
 #define DEVICE_KIND                "picpak_studio"   // how the app recognises this firmware
 
@@ -30,6 +30,10 @@
 #define WIFI_TX_POWER_QDBM         40                // 10 dBm; the board browns out at 13 on a low battery
 #define WIFI_SETTLE_MS             250               // let the supply recover before the radio starts
 #define BROWNOUT_RECOVERY_SLEEP_S  180
+
+#define BLE_CALL_MS                12000             // nobody connected: no proxy near, or Home Assistant is away
+#define BLE_RETURN_MS              30000             // the connection was lost: wait this long for another
+#define BLE_VISIT_MS               45000             // whatever happens
 
 #define SETUP_TIMEOUT_S            600
 #define FIRST_LINK_WAIT_S          240               // right after setup: stay awake while the user adds the frame

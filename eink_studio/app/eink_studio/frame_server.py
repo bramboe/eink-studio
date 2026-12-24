@@ -17,6 +17,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 
 from . import __version__, wifi_frames
+from .bluetooth_visits import Visits
 from .config import Settings
 from .devices import checkin, get_device, get_device_state, image_path, update_device
 from .frame_updates import Updates
@@ -56,6 +57,10 @@ def upside_down(frame: bytes) -> bytes:
 
 def _number(value, low: int, high: int) -> int | None:
     return value if type(value) is int and low <= value <= high else None
+
+
+def etag_of(data: bytes) -> str:
+    return f'"{hashlib.sha256(data).hexdigest()[:32]}"'
 
 
 def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, updates=None) -> FastAPI:
@@ -108,6 +113,12 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
         # This firmware does not turn the image itself, so an upside-down frame gets it turned.
         return (upside_down(data) if device["settings"]["rotate_180"] else data), shown
 
+    def delivered(device_id: str, shown: str | None) -> None:
+        got = {"sent_state": shown}
+        if shown == "identify":
+            got["identify"] = None  # once is enough; the next check-in brings its content back
+        update_device(settings, device_id, got)
+
     @app.get("/")
     async def hello() -> dict:
         return {"service": "E-Ink Studio frames"}
@@ -151,7 +162,7 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
         if len(data) != FRAME_BYTES:
             _LOGGER.error("The image for %s has the wrong size", device["name"])
             return Response(status_code=204)
-        etag = f'"{hashlib.sha256(data).hexdigest()[:32]}"'
+        etag = etag_of(data)
         if request.headers.get("if-none-match") == etag:
             update_device(settings, device["id"], {"sent_state": shown})
             return Response(status_code=304, headers={"ETag": etag})
@@ -174,10 +185,7 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
         found = downloads.get(name)
         if found is None or found["until"] < time.monotonic():
             raise HTTPException(404, "This image is no longer available")
-        got = {"sent_state": found["shown"]}
-        if found["shown"] == "identify":
-            got["identify"] = None  # once is enough; the next check-in brings its content back
-        update_device(settings, found["id"], got)
+        delivered(found["id"], found["shown"])
         return Response(found["data"], media_type="application/octet-stream")
 
     @app.get("/api/v1/device/{frame_id}/firmware")
@@ -200,7 +208,11 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
         device = screen_for(request, frame_id)
         payload = await _body(request)
         device = await handle_press(device, payload.get("button"), payload.get("button_event_id"))
-        seen = {"rssi": _number(payload.get("rssi"), -127, 0)}
+        return take_report(device, payload, "wifi")
+
+    def take_report(device: dict, payload: dict, over: str) -> dict:
+        seen = {"rssi": _number(payload.get("rssi"), -127, 0), "last_link": over}
+        seen["bluetooth"] = payload.get("bluetooth") is True or over == "bluetooth"
         battery = _number(payload.get("battery_pct"), 0, 100)
         if battery is not None:
             seen["battery_percent"] = battery
@@ -224,9 +236,33 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
         )
         return {
             **({"update": offer} if offer else {}),
-            "config": {"sleep_interval_s": device["settings"]["checkin_minutes"] * 60},
+            "config": {
+                "sleep_interval_s": device["settings"]["checkin_minutes"] * 60,
+                "connection": device["settings"]["connection"],
+            },
             "next_poll_s": seconds,
             "server_time": int(time.time()),
         }
 
+    async def bluetooth_visit(device_id: str, report: dict) -> tuple[dict, bytes, dict]:
+        """Everything a visit over Wi-Fi does in several requests, at once."""
+        device = get_device(settings, device_id)
+        device = await handle_press(device, report.get("button"), report.get("button_event_id"))
+        now, image, remember = current_frame(device), b"", {}
+        etag = None
+        if now and len(now[0]) == FRAME_BYTES:
+            etag, remember = etag_of(now[0]), {"shown": now[1]}
+            if report.get("etag") != etag:
+                image = now[0]
+        answer = take_report(device, report, "bluetooth")
+        return {**answer, **({"etag": etag} if image else {})}, image, remember
+
+    def bluetooth_delivered(device_id: str, remember: dict) -> None:
+        if "shown" in remember:
+            try:
+                delivered(device_id, remember["shown"])
+            except HTTPException:
+                pass  # removed in the meantime
+
+    app.state.visits = Visits(settings, bluetooth_visit, bluetooth_delivered)
     return app

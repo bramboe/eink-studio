@@ -66,7 +66,7 @@ esp_err_t config_save_setup(const char *ssid, const char *password, const char *
     if (err == ESP_OK) err = nvs_set_str(h, "ssid", ssid);
     if (err == ESP_OK) err = nvs_set_str(h, "pass", password);
     if (err == ESP_OK) err = nvs_set_str(h, "server", server);
-    drop(h, "id"); drop(h, "token"); drop(h, "etag"); drop(h, "ap_bssid"); drop(h, "ap_chan");
+    drop(h, "id"); drop(h, "token"); drop(h, "etag"); drop(h, "ap_bssid"); drop(h, "ap_chan"); drop(h, "conn");
     if (err == ESP_OK) err = nvs_commit(h);
     if (err == ESP_OK) err = nvs_set_u8(h, "ready", 1);
     return finish(h, err);
@@ -119,6 +119,14 @@ void config_set_sleep_s(uint32_t seconds) {
     if (seconds < SLEEP_INTERVAL_MIN_S || seconds > SLEEP_INTERVAL_MAX_S || seconds == config_get_sleep_s()) return;
     nvs_handle_t h;
     if (nvs_open(SPACE, NVS_READWRITE, &h) == ESP_OK) finish(h, nvs_set_u32(h, "sleep_s", seconds));
+}
+
+bool config_only_bluetooth(void) { return read_u8("conn", 0) == 1; }
+
+void config_set_only_bluetooth(bool only) {
+    if (only == config_only_bluetooth()) return;
+    nvs_handle_t h;
+    if (nvs_open(SPACE, NVS_READWRITE, &h) == ESP_OK) finish(h, nvs_set_u8(h, "conn", only));
 }
 
 void config_get_etag(char out[CONFIG_ETAG_MAX]) { read_str("etag", out, CONFIG_ETAG_MAX); }

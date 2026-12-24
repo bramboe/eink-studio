@@ -18,6 +18,8 @@ bool app_link_server_valid(const char *server);
 bool app_link_reachable(const char *server);     // is it E-Ink Studio that answers there?
 // One visit. Sets *next_s to when the app wants to see the frame again, 0 when it did not say.
 link_result_t app_link_visit(press_t press, uint32_t *next_s);
+// The same over Bluetooth, for a frame that has its key. `problem`: why the last update did not happen, or NULL.
+link_result_t app_link_bluetooth(press_t press, const char *problem, uint32_t *next_s);
 void app_link_painted(void);
 
 // The app offered a newer version of this program at the last visit.

@@ -3,8 +3,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "ble_seal.h"
 #include "board.h"
 #include "frame_name.h"
+#include "link_plan.h"
 #include "protocomm_security2.h"
 #include "screens.h"
 #include "setup_code.h"
@@ -31,6 +33,7 @@ int main(void) {
     static setup_secret_t secret;
     static protocomm_security2_params_t params;
     static volatile unsigned wrong;
+    unsigned plan[5];
     protocomm_security_t security;
     protocomm_security_handle_t handle = NULL;
     while (fgets(line, sizeof line, stdin)) {
@@ -65,6 +68,32 @@ int main(void) {
             offer.size = limit;
             offer.signature_len = (uint8_t)n;
             printf("%d\n", ok && update_signed(&offer, c)); fflush(stdout);
+        } else if (sscanf(line, "plan %u %u %u", &plan[0], &plan[1], &plan[2]) == 3 &&
+                   sscanf(line, "plan %*u %*u %*u %u %u", &plan[3], &plan[4]) == 2) {
+            link_plan_t way = link_plan(plan[0], plan[1], plan[2], plan[3], plan[4]);
+            printf("%d%d\n", way.first, way.second); fflush(stdout);
+        } else if (!strncmp(line, "visit ", 6)) {   // TOKEN MAC NONCES REPORT ANSWER_FILE: seals one, opens the other
+            static uint8_t sealed[EPD_FB_BYTES + 2048];
+            uint8_t mac[32], nonces[64], report[600];
+            seal_keys_t keys;
+            if (sscanf(line + 6, "%63s %63s %1023s %1023s", a, b, c, d) != 4) return 4;
+            from_hex(b, mac); from_hex(c, nonces);
+            size_t n = from_hex(d, in);
+            if (!seal_derive(a, mac, nonces, nonces + SEAL_NONCE, &keys) || !seal_close(keys.ours, in, n, report)) return 5;
+            answer(report, (ssize_t)n + SEAL_TAG);
+            if (!fgets(line, sizeof line, stdin)) return 6;
+            line[strcspn(line, "\n")] = 0;
+            FILE *f = fopen(line, "rb");
+            if (!f) return 7;
+            n = fread(sealed, 1, sizeof sealed, f);
+            fclose(f);
+            const char *text; size_t text_len; const uint8_t *image;
+            if (!seal_open(keys.theirs, sealed, &n) || !seal_split(sealed, n, EPD_FB_BYTES, &text, &text_len, &image)) {
+                printf("refused\n"); fflush(stdout);
+                continue;
+            }
+            printf("%d %d %.*s\n", image ? image[0] : -1, image ? image[EPD_FB_BYTES - 1] : -1, (int)text_len, text);
+            fflush(stdout);
         } else if (!strncmp(line, "raw", 3)) {
             security = protocomm_security2;
             printf("ok\n"); fflush(stdout);

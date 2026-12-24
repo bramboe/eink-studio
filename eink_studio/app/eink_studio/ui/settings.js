@@ -56,17 +56,16 @@ async function defaultsForm() {
     read[key] = () => ({ action: c.value, ...(prop ? { [prop]: target?.value } : {}) });
   }
   const minutes = select(box, "Check in every", [5, 15, 30, 60, 180].map(n => [String(n), n >= 60 ? (n / 60) + (n === 60 ? " hour" : " hours") : n + " minutes"]), String(cfg.checkin_minutes));
-  const connection = select(box, "Connect over", [["ble", "Bluetooth"], ["ble_wifi", "Bluetooth and Wi-Fi"]], cfg.connection);
   const impact = document.createElement("p"); impact.className = "hint set-impact"; box.after(impact);
   const why = document.createElement("p"); why.className = "hint set-impact"; impact.after(why);
-  const showImpact = () => { const i = batteryImpact(minutes.value, connection.value); impact.textContent = i.line; why.textContent = i.why; };
+  const showImpact = () => { const i = batteryImpact(minutes.value, "own"); impact.textContent = i.line; why.textContent = i.why; };
   showImpact();
-  for (const c of [minutes, connection]) c.onchange = () => { status.textContent = "Unsaved changes"; showImpact(); };
+  minutes.onchange = () => { status.textContent = "Unsaved changes"; showImpact(); };
   save.disabled = false;
   form.onsubmit = async e => {
     e.preventDefault(); save.disabled = true;
     try {
-      await api("settings/new-screens", json("PUT", { button: Object.fromEntries(Object.entries(read).map(([k, fn]) => [k, fn()])), checkin_minutes: Number(minutes.value), connection: connection.value }));
+      await api("settings/new-screens", json("PUT", { button: Object.fromEntries(Object.entries(read).map(([k, fn]) => [k, fn()])), checkin_minutes: Number(minutes.value), connection: cfg.connection }));
       status.textContent = "Saved. New screens start with these settings.";
     } catch (err) { status.textContent = err.message; }
     finally { save.disabled = false; }

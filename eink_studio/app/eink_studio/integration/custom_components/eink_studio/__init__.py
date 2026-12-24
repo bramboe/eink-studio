@@ -6,6 +6,7 @@ import logging
 import base64
 import time
 
+from .bluetooth_visits import listen_for_frames
 from .frame_install import FrameInstallView
 from .frame_setup import FrameSetupView
 from .nearby import exchange, kind_of, nearby
@@ -51,6 +52,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     coordinator = PicPakCoordinator(hass, entry.data["url"])
     await coordinator.async_config_entry_first_refresh()
     hass.data[DOMAIN][entry.entry_id] = coordinator
+    entry.async_on_unload(listen_for_frames(hass, entry, coordinator))
 
     if not hass.services.has_service(DOMAIN, "nearby"):
 

@@ -6,7 +6,7 @@ import { writeRoute } from "./routes.js";
 import { screenView, showIdentify } from "./screens.js";
 import { showMenu } from "./menu.js";
 import { screenStatus, picker, command } from "./on-screen.js";
-import { openManage, pressScreen, batteryImpact, actionPairs, actionLabels, gestureLabels, options } from "./screen-settings.js";
+import { openManage, pressScreen, impactOf, connectionChoices, actionPairs, actionLabels, gestureLabels, options } from "./screen-settings.js";
 import { haMode } from "./library.js";
 import { loadEntities } from "./editor.js";
 import { openRestore } from "./add-screen.js";
@@ -196,16 +196,16 @@ function overview(d, body) {
   row("Model", modelOf(d)); row("Panel", `${panel.size} · ${panel.colour_label}`); row("Resolution", isPortrait(d) ? `${panel.height} × ${panel.width} · portrait` : `${panel.width} × ${panel.height}`);
   if (panel.case_colours) row("Case", hs.name);
   row("Connection", connectionOf(d));
-  row("Firmware", isWifi(d) ? "Wi-Fi firmware " + (d.firmware.version || "") : d.firmware?.version || (d.ble_address ? "" : "Simulator"));
+  row("Firmware", isWifi(d) ? "E-Ink Studio " + (d.firmware.version || "") : d.firmware?.version || (d.ble_address ? "" : "Simulator"));
   row("Battery", d.battery_percent != null ? d.battery_percent + "%" + (d.charging ? " · charging" : "") : "Not reported");
-  if (d.rssi != null) row("Signal", (d.rssi >= -60 ? "Excellent" : d.rssi >= -70 ? "Good" : d.rssi >= -80 ? "Fair" : "Weak") + ` · ${d.rssi} dBm`);
+  if (d.rssi != null) row("Signal", (d.rssi >= -60 ? "Excellent" : d.rssi >= -70 ? "Good" : d.rssi >= -80 ? "Fair" : "Weak") + ` · ${d.rssi} dBm` + (d.last_link === "bluetooth" ? " · Bluetooth" : ""));
   row("Area", d.area_id || "No area");
   if (isWifi(d) && d.wifi?.mac) {
     const back = el("button", "link-btn", "Put the original firmware back…"); back.type = "button"; back.onclick = () => openRestore(d); det.append(back);
   }
   aside.append(det);
 
-  const m = d.settings.checkin_minutes, impact = batteryImpact(m, isWifi(d) ? "wifi" : d.settings.connection);
+  const m = d.settings.checkin_minutes, impact = impactOf(d, m, d.settings.connection);
   const ratio = (20 + 48) / (20 + (1440 / m) * (!isWifi(d) && d.settings.connection === "ble_wifi" ? 2.5 : 1));
   const ck = el("section", "card sdp-card");
   ck.innerHTML = `<h2>Check-in</h2><div class="sdp-big">${esc(minutesLabel(m))}</div>
@@ -284,12 +284,12 @@ function display(d, body) {
     box.innerHTML = `<div class="sdp-split"><div><span class="lbl-plain">Colours</span><div class="sdp-inks">${inksOf(d).map(([n, h]) => `<span><i style="background:${h}"></i>${n}</span>`).join("")}</div></div>
       <div><span class="lbl-plain">Orientation</span><div class="toggles sdp-orient">${ORIENTATIONS.map(([v, l]) => `<label class="tg"><input type="radio" name="orientation" value="${v}" ${(s.orientation || "landscape") === v ? "checked" : ""}>${l}</label>`).join("")}</div><label class="check"><input type="checkbox" class="sw" name="rotate_180" ${s.rotate_180 ? "checked" : ""}> Mounted upside down</label></div></div>
       <h3>Updates</h3><div class="form-grid">${fld("Check in every", sel("minutes", [5, 15, 30, 60, 180].map(n => [String(n), n >= 60 ? (n === 60 ? "1 hour" : n / 60 + " hours") : n + " minutes"]), String(s.checkin_minutes)))}
-      ${fld("Connect over", sel("connection", isWifi(d) ? [[s.connection, "Wi-Fi"]] : panel.connections.map(c => [c, CONNECTIONS[c]]), s.connection))}</div><small class="hint" data-impact></small>
+      ${fld("Connect over", sel("connection", connectionChoices(d).pairs, s.connection))}</div><small class="hint">${esc(connectionChoices(d).hint)}</small><small class="hint" data-impact></small>
       <h3>Quiet hours</h3><p class="hint">No changes reach the screen between these times. Leave empty to use the playlist's.</p><div class="form-grid">${fld("From", timeIn("quietFrom", s.quiet?.from))}${fld("To", timeIn("quietTo", s.quiet?.to))}</div>
       <h3>Night mode</h3><p class="hint">The screen sleeps and skips check-ins.</p><div class="form-grid">${fld("From", timeIn("nightFrom", s.night?.from))}${fld("To", timeIn("nightTo", s.night?.to))}</div>
       <h3>Status light</h3><div class="form-grid">${fld("Light", sel("led", [["on_press", "On press"], ["off", "Off"]], s.led))}</div>
       <label class="check"><input type="checkbox" class="sw" name="wake_on_motion" ${s.wake_on_motion ? "checked" : ""}> Wake on motion</label>`;
-    const est = () => { const c = form.elements; $("[data-impact]", box).textContent = batteryImpact(c.minutes.value, isWifi(d) ? "wifi" : c.connection.value).line; };
+    const est = () => { const c = form.elements; $("[data-impact]", box).textContent = impactOf(d, c.minutes.value, c.connection.value).line; };
     est(); box.addEventListener("change", est);
   }, (cfg, c) => {
     cfg.orientation = c.orientation.value; cfg.rotate_180 = c.rotate_180.checked; cfg.wake_on_motion = c.wake_on_motion.checked;

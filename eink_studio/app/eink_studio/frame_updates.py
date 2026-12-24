@@ -28,6 +28,7 @@ PROBLEMS = {
     "download": "The frame could not fetch all of the firmware. Bring it closer to your Wi-Fi, then try again.",
     "damaged": "The firmware did not arrive in one piece. Try again.",
     "flash": "The frame could not store the firmware. Try again.",
+    "wifi": "Firmware only goes over Wi-Fi, and the frame could not reach yours. Bring it closer, then try again.",
     "returned": "The new version could not reach the app, so the frame went back to the version it had.",
 }
 

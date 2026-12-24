@@ -215,7 +215,7 @@ export function renderPanel() {
     const n = state.rules.filter(r => r.enabled && r.target_device_ids?.includes(d.id)).length;
     const r = fact(dl, "Rules", n ? n + (n === 1 ? " rule can interrupt" : " rules can interrupt") : "None can interrupt");
     if (n) inlineLink(r, "View", () => { state.ruleScreen = d.id; setPage("rules"); renderRules(); });
-    fact(dl, "Status", [d.last_seen ? "Seen " + time(d.last_seen) : "No check-in yet", d.battery_percent != null ? "battery " + d.battery_percent + "%" : "", isFrame(d) ? "over " + (isWifi(d) ? "Wi-Fi" : "Bluetooth") : "simulated"].filter(Boolean).join(" · "));
+    fact(dl, "Status", [d.last_seen ? "Seen " + time(d.last_seen) : "No check-in yet", d.battery_percent != null ? "battery " + d.battery_percent + "%" : "", isFrame(d) ? "over " + (isWifi(d) && d.last_link !== "bluetooth" ? "Wi-Fi" : "Bluetooth") : "simulated"].filter(Boolean).join(" · "));
   } else {
     const names = el("div", "sp-names"); devices.forEach(x => names.append(el("span", "chip", x.name))); body.append(names);
     const same = devices.every(x => JSON.stringify(base(x)) === JSON.stringify(base(d)));

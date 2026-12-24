@@ -2,4 +2,3 @@
 httpx==0.28.1
 ruff==0.15.17
 pytest-playwright==0.7.2
-cryptography==51.0.1  # comes with Home Assistant; the tests of the bundled integration need it

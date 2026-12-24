@@ -13,9 +13,21 @@ const actionLabels = {next_item: "Next item", previous_item: "Previous item", sh
 /* Battery impact of the check-in interval and connection, relative to the default (every 30 minutes over
    Bluetooth). A simple model until a frame is measured: a fixed sleep cost per day plus a cost per check-in,
    higher for Wi-Fi (associating draws far more current than a Bluetooth exchange). */
+/* What "Connect over" offers for this screen, and what to know about it. */
+function connectionChoices(d) {
+  const now = d.settings.connection, both = ["ble_wifi", "ble"].map(c => [c, CONNECTIONS[c]]);
+  if (d.ble_address) return { pairs: [[now, "Bluetooth"]], hint: "The original firmware only knows Bluetooth." };
+  if (!isWifi(d)) return { pairs: panelOf(d).connections.length > 1 ? both : panelOf(d).connections.map(c => [c, CONNECTIONS[c]]), hint: "This screen is simulated, so this only changes the estimate." };
+  if (!haMode()) return { pairs: [[now, "Wi-Fi"]], hint: "Bluetooth needs E-Ink Studio inside Home Assistant." };
+  if (!d.bluetooth) return { pairs: [[now, "Wi-Fi"]], hint: "Bluetooth as a backup needs newer firmware on this frame." };
+  return { pairs: both, hint: "Bluetooth needs a Home Assistant Bluetooth proxy near the frame, and a new image takes longer. Firmware updates always go over Wi-Fi." };
+}
+// Our firmware: only the interval counts, because its two ways have not been compared on a frame yet.
+const impactOf = (d, minutes, connection) => batteryImpact(minutes, isWifi(d) ? "own" : connection);
 function batteryImpact(minutes, connection) {
   const cost = (m, c) => 20 + (1440 / m) * (c === "ble" ? 1 : 2.5);
-  const wifiOnly = connection === "wifi", base = wifiOnly ? "wifi" : "ble";
+  const wifiOnly = connection === "wifi", own = connection === "own", base = wifiOnly || own ? connection : "ble";
+  const over = own ? "" : ` over ${wifiOnly ? "Wi-Fi" : "Bluetooth"}`;
   const ratio = cost(30, base) / cost(Number(minutes), connection);
   const rel = Math.abs(ratio - 1) < 0.08 ? "about the same battery life as the default"
     : ratio > 1 ? `about ${ratio.toFixed(1).replace(/\.0$/, "")}× the battery life of the default`
@@ -23,8 +35,8 @@ function batteryImpact(minutes, connection) {
   const isDefault = Number(minutes) === 30 && connection === base;
   return {
     line: isDefault ? "Battery: this is the default, a balance between fresh content and battery life. Estimate, not yet measured on your frame."
-      : `Battery: ${rel} (every 30 minutes over ${wifiOnly ? "Wi-Fi" : "Bluetooth"}). Estimate, not yet measured on your frame.`,
-    why: "Every check-in wakes the radio, so shorter intervals mean fresher content but more wake-ups; a new image costs far more than a check-in. Bluetooth through a proxy draws little current but sends an image in ~30 s; Wi-Fi sends it in about a second but draws much more while connecting. Wi-Fi suits screens that change often or are far from a proxy; Bluetooth gives the longest battery life.",
+      : `Battery: ${rel} (every 30 minutes${over}). Estimate, not yet measured on your frame.`,
+    why: "Every check-in wakes the radio, so shorter intervals mean fresher content but more wake-ups; a new image costs far more than a check-in. Wi-Fi sends an image in about a second. Bluetooth goes through a proxy and takes longer, but works where Wi-Fi is weak. Which of the two is easier on the battery has not been measured yet.",
   };
 }
 // The double-press row says plainly what "Do nothing" means there: no wait before a single press.
@@ -74,8 +86,8 @@ function openManage(device) {
       field("Status light",screenSelect("led",[["on_press","On press"],["off","Off"]],cfg.led)) +
       field("Orientation",screenSelect("orientation",ORIENTATIONS,cfg.orientation || "landscape")) +
       ["wake_on_motion","rotate_180"].map((k,i)=>`<label class="check"><input type="checkbox" class="sw" name="${k}" ${cfg[k]?"checked":""}> ${["Wake on motion","Mounted upside down"][i]}</label>`).join("")) +
-    group("Connection",field("Connect over",screenSelect("connection",isWifi(device) ? [[cfg.connection,"Wi-Fi"]] : panel.connections.map(c=>[c,CONNECTIONS[c]]),cfg.connection)) +
-      '<small class="hint" id="connection-impact"></small>' + (isWifi(device) ? "" : hint("Radio settings are simulated until E-Ink Studio firmware runs on the frame."))) +
+    group("Connection",field("Connect over",screenSelect("connection",connectionChoices(device).pairs,cfg.connection)) +
+      '<small class="hint" id="connection-impact"></small>' + hint(connectionChoices(device).hint)) +
     (device.ble_address ? group("Device info", (() => {
       const di = device.device_info || {};
       const rows = [["Model", di.model], ["Manufacturer", di.manufacturer], ["Serial number", /^(SN)?0+$/i.test(String(di.serial || device.serial || "").trim()) ? "" : di.serial || device.serial], ["Hardware", di.hardware || device.hardware], ["Firmware", di.firmware || device.firmware?.version], ["Bluetooth address", device.ble_address]].filter(([, v]) => v);
@@ -119,7 +131,7 @@ function openManage(device) {
     }).catch(() => { if(area.isConnected) report(new Error("Could not load Home Assistant areas.")); });
   }
   const wakeEstimate = () => {
-    const impact = batteryImpact(controls.minutes.value, isWifi(device) ? "wifi" : controls.connection.value);
+    const impact = impactOf(device, controls.minutes.value, controls.connection.value);
     $("#wake-estimate").textContent = `${impact.line} ${1440/Number(controls.minutes.value)} check-ins a day before night mode.`;
     $("#connection-impact").textContent = impact.why;
   };
@@ -198,4 +210,4 @@ function openManage(device) {
   dialog.showModal();
 }
 
-export { batteryImpact, actionPairs, actionLabels,gestureLabels,pressScreen,options, openManage, moveScreen, assignmentFor, contentChoices };
+export { batteryImpact, impactOf, connectionChoices, actionPairs, actionLabels,gestureLabels,pressScreen,options, openManage, moveScreen, assignmentFor, contentChoices };

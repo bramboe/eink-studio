@@ -24,7 +24,17 @@ from eink_studio.designs_store import UI_DIR
 from eink_studio.scheduler import _run_scheduler
 
 
-from .routes import albums, designs, devices, firmware, playlists_rules, ha, sources, library
+from .routes import (
+    albums,
+    bluetooth_visits,
+    designs,
+    devices,
+    firmware,
+    playlists_rules,
+    ha,
+    sources,
+    library,
+)
 
 
 def _integration_status(integration, seen: str | None) -> str:
@@ -99,6 +109,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.include_router(module.build_router(settings))
     # Served on its own port, see __main__: the app itself must not be open to the network.
     app.state.frame_app = create_frame_app(settings, waiting, screens.press_button, updates)
+    app.include_router(bluetooth_visits.build_router(app.state.frame_app.state.visits))
 
     @app.get("/")
     async def index() -> Response:

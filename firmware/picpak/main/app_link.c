@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 bramboe <https://github.com/bramboe>
 #include "app_link.h"
+#include "ble_link.h"
+#include "ble_seal.h"
 #include "board.h"
 #include "config_store.h"
 #include "defaults.h"
@@ -190,16 +192,15 @@ static bool read_offer(const cJSON *update) {
     return true;
 }
 
-static bool report(const char *server, const char *id, const char *token, press_t press, const char *problem,
-                   uint32_t *next_s) {
-    char path[CONFIG_ID_MAX + 40];
-    snprintf(path, sizeof path, "/api/v1/device/%s/status", id);
+// How this frame is doing. free() the text.
+static char *make_report(press_t press, const char *problem, int rssi, const char *etag) {
     cJSON *body = cJSON_CreateObject();
     int mv = power_battery_mv();
     if (mv > 0) cJSON_AddNumberToObject(body, "battery_pct", power_battery_pct(mv));
-    int rssi = wifi_rssi();
     if (rssi < 0) cJSON_AddNumberToObject(body, "rssi", rssi);
+    if (etag && etag[0]) cJSON_AddStringToObject(body, "etag", etag);
     cJSON_AddStringToObject(body, "fw_version", FW_VERSION);
+    cJSON_AddTrueToObject(body, "bluetooth");   // this version can also visit that way
     if (problem) cJSON_AddStringToObject(body, "update_error", problem);
     if (press.name) {
         cJSON_AddStringToObject(body, "button", press.name);
@@ -207,16 +208,31 @@ static bool report(const char *server, const char *id, const char *token, press_
     }
     char *text = cJSON_PrintUnformatted(body);
     cJSON_Delete(body);
+    return text;
+}
+
+// What the app wants from this frame.
+static void take_wishes(const cJSON *json, const char *problem, uint32_t *next_s) {
+    const cJSON *config = cJSON_GetObjectItemCaseSensitive(json, "config");
+    const cJSON *sleep = cJSON_GetObjectItemCaseSensitive(config, "sleep_interval_s");
+    const cJSON *connection = cJSON_GetObjectItemCaseSensitive(config, "connection");
+    const cJSON *next = cJSON_GetObjectItemCaseSensitive(json, "next_poll_s");
+    if (cJSON_IsNumber(sleep) && sleep->valueint > 0) config_set_sleep_s((uint32_t)sleep->valueint);
+    if (cJSON_IsString(connection)) config_set_only_bluetooth(!strcmp(connection->valuestring, "ble"));
+    if (cJSON_IsNumber(next) && next->valueint > 0) *next_s = (uint32_t)next->valueint;
+    s_offered = !problem && read_offer(cJSON_GetObjectItemCaseSensitive(json, "update"));
+}
+
+static bool report(const char *server, const char *id, const char *token, press_t press, const char *problem,
+                   uint32_t *next_s) {
+    char path[CONFIG_ID_MAX + 40];
+    snprintf(path, sizeof path, "/api/v1/device/%s/status", id);
+    char *text = make_report(press, problem, wifi_rssi(), NULL);
     if (!text) return false;
     int status;
     cJSON *json = call_json(server, path, token, NULL, text, &status, NULL);
     free(text);
-    const cJSON *config = cJSON_GetObjectItemCaseSensitive(json, "config");
-    const cJSON *sleep = cJSON_GetObjectItemCaseSensitive(config, "sleep_interval_s");
-    const cJSON *next = cJSON_GetObjectItemCaseSensitive(json, "next_poll_s");
-    if (cJSON_IsNumber(sleep) && sleep->valueint > 0) config_set_sleep_s((uint32_t)sleep->valueint);
-    if (cJSON_IsNumber(next) && next->valueint > 0) *next_s = (uint32_t)next->valueint;
-    s_offered = !problem && read_offer(cJSON_GetObjectItemCaseSensitive(json, "update"));
+    take_wishes(json, problem, next_s);
     cJSON_Delete(json);
     lost_key(status);
     ESP_LOGI(TAG, "report: %d, next in %lu s", status, (unsigned long)*next_s);
@@ -240,6 +256,40 @@ link_result_t app_link_visit(press_t press, uint32_t *next_s) {
     if (press_heard) press.name = NULL;   // otherwise the report carries it, under the same number
     bool reported = report(server, id, token, press, NULL, next_s);
     return result == LINK_FAILED && reported ? LINK_SAME : result;
+}
+
+link_result_t app_link_bluetooth(press_t press, const char *problem, uint32_t *next_s) {
+    char id[CONFIG_ID_MAX], token[CONFIG_TOKEN_MAX], etag[CONFIG_ETAG_MAX];
+    *next_s = 0;
+    s_new_etag[0] = '\0';
+    config_get_link(id, token);
+    if (!token[0]) return LINK_FAILED;
+    config_get_etag(etag);
+    char *text = make_report(press, problem, 0, etag);
+    if (!text) return LINK_FAILED;
+    uint8_t *answer = NULL;
+    const uint8_t *image = NULL;
+    const char *wishes;
+    size_t len = 0, wishes_len = 0;
+    bool ok = ble_link_visit(token, text, &answer, &len);
+    free(text);
+    memset(token, 0, sizeof token);
+    cJSON *json = ok && seal_split(answer, len, EPD_FB_BYTES, &wishes, &wishes_len, &image)
+                      ? cJSON_ParseWithLength(wishes, wishes_len) : NULL;
+    link_result_t result = json ? LINK_SAME : LINK_FAILED;
+    if (json) {
+        take_wishes(json, problem, next_s);
+        const cJSON *shown = cJSON_GetObjectItemCaseSensitive(json, "etag");
+        if (image && cJSON_IsString(shown) && strlen(shown->valuestring) < sizeof s_new_etag) {
+            strlcpy(s_new_etag, shown->valuestring, sizeof s_new_etag);
+            memcpy(framebuf(), image, EPD_FB_BYTES);
+            result = LINK_NEW_IMAGE;
+        }
+    }
+    cJSON_Delete(json);
+    free(answer);
+    ESP_LOGI(TAG, "over Bluetooth: %d, next in %lu s", (int)result, (unsigned long)*next_s);
+    return result;
 }
 
 typedef struct { const char *server, *id, *token; } source_t;
