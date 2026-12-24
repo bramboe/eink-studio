@@ -1190,6 +1190,51 @@ body[data-page=playlists] .content-head [data-upload],body[data-page=playlists] 
 #frame-updates p{white-space:pre-line}
 .sdp-send p{margin:0;flex:1 1 240px}
 /* Three buttons do not fit beside each other on a phone. */
-@media (max-width:480px){#playlist-dialog .sheet-foot{flex-wrap:wrap}#playlist-dialog .sheet-foot .muted:empty{display:none}#playlist-dialog .sheet-foot .btn:not(.text){flex:1 1 auto}#playlist-dialog #browse-library{order:-1;flex-basis:100%}}
+@media (max-width:480px){#playlist-dialog .sheet-foot{flex-wrap:wrap}#playlist-dialog .sheet-foot .muted:empty{display:none}#playlist-dialog .sheet-foot .btn:not(.text){flex:1 1 auto}}
 /* Fewer device pixels than the panel has: smooth, or thin strokes of small digits drop out of the preview. */
 @media (max-resolution:1.4dppx){#item-preview{image-rendering:auto}}
+
+/* Playlist editor: chosen items with their own times, the library to add from, and the day */
+.pl-starters{display:grid;gap:8px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.pl-starter{display:grid;gap:4px;align-content:start;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--fg);font:inherit;text-align:left;cursor:pointer}
+.pl-starter:hover:not(:disabled){border-color:var(--control)}
+.pl-starter:disabled{opacity:.6;cursor:default}
+.pl-starter strong{font-size:13.5px}
+.pl-starter small{font-size:12px;color:var(--mute);line-height:1.35}
+.choice.pl-item{display:block;padding:4px}
+.pl-item.dragging{box-shadow:0 0 0 2px var(--primary);position:relative;z-index:1}
+.pl-row{display:flex;align-items:center;gap:4px}
+.pl-grip{flex:none;width:32px;height:44px;border:0;border-radius:6px;background:none;cursor:grab;touch-action:none;display:grid;place-items:center}
+.pl-grip i{width:10px;height:16px;background:radial-gradient(circle,var(--mute) 1.4px,transparent 1.8px) 0 0/5px 5.33px}
+.dragging .pl-grip{cursor:grabbing}
+.pl-open{flex:1;min-width:0;display:flex;align-items:center;gap:10px;min-height:44px;padding:0 4px 0 0;border:0;border-radius:6px;background:none;color:var(--fg);font:inherit;text-align:left;cursor:pointer}
+.pl-open b,.pl-open small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pl-open b{font-size:13.5px;font-weight:500}
+.pl-open small{font-size:12px;color:var(--mute)}
+.pl-open svg{flex:none;transition:transform .15s}
+.pl-open[aria-expanded="true"] svg{transform:rotate(180deg)}
+.pl-options{display:grid;gap:12px;padding:10px 8px 8px}
+.pl-options .fld{background:var(--card)}
+.pl-options input.in{width:100%;height:auto}
+.pl-options .quiet-hours{margin-top:0}
+.pl-days{gap:6px}
+.pl-days .tg{padding:0 10px}
+.pl-library{display:grid;gap:8px;margin-top:8px;padding:12px;border:1px solid var(--line);border-radius:var(--radius)}
+.pl-found{display:grid;gap:6px;grid-template-columns:minmax(0,1fr);max-height:300px;overflow-y:auto}
+.pl-found .choice{border:0;color:var(--fg);font:inherit;text-align:left;cursor:pointer}
+#playlist-add{margin-top:8px;justify-self:start}
+.pl-day-head{display:grid;gap:6px}
+.pl-day-head .seg{justify-self:start;flex-wrap:nowrap}
+.pl-day-head .seg button{padding:0 9px}
+.pl-parts{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:2px}
+.pl-parts li{display:flex;gap:12px;padding:7px 10px;border-left:3px solid var(--primary);background:var(--fill);font-size:13.5px}
+.pl-parts li b{font-weight:500}
+.pl-parts li small{display:block;color:var(--mute);font-size:12px}
+.pl-parts .quiet,.pl-parts .gap{border-left-color:var(--line);color:var(--mute)}
+.pl-parts .gap{border-left-style:dashed;border-left-color:var(--mute)}
+.pl-time{flex:none;width:86px;font-variant-numeric:tabular-nums;color:var(--mute)}
+#playlist-gap:empty{display:none}
+#playlist-gap{margin-top:8px}
+.st .w{display:block;padding:5px 6px;font-size:11px;color:var(--mute);background:var(--fill);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.st:has(.w) .n{bottom:auto;top:0;height:90px;display:flex;align-items:flex-end}
+@media (max-width:600px){.pl-starters{grid-template-columns:1fr}.pl-days{gap:4px}.pl-days .tg{padding:0 7px;font-size:13px}}

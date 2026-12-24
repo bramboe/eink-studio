@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import functools
 import time
 import uuid
 import re
@@ -12,7 +13,7 @@ import io
 
 from fastapi.responses import FileResponse, Response
 
-from eink_studio import activity, wifi_frames
+from eink_studio import activity, playlist_turns, wifi_frames
 from eink_studio.config import Settings
 from eink_studio.schedule import (
     _write as _write_schedule,
@@ -66,6 +67,9 @@ def build_router(
     updates = updates or Updates()
     router = APIRouter()
 
+    def read_item(design_id: str) -> dict | None:
+        return _read_json(settings.data_dir / "designs" / design_id / "design.json", None)
+
     @router.get("/api/devices")
     async def list_devices() -> list[dict]:
         """Return the ordered screen inventory and last known display state."""
@@ -74,6 +78,7 @@ def build_router(
         overrides = _read_json(settings.data_dir / "rule-runtime.json", {}).get("overrides", {})
         playlists = {p["id"]: p for p in list_playlists(settings)}
         address = app_address(settings)
+        read_once = functools.cache(read_item)
         for screen in screens:
             screen["start_image"] = None if screen["current_item"] else start_version(address, screen)
             active = overrides.get(screen["id"])
@@ -85,17 +90,22 @@ def build_router(
                 record = positions.get("screens", {}).get(screen["id"], {})
                 if record.get("playlist_id") != playlist["id"]:
                     record = positions.get(playlist["id"], {})
-                index = record.get("index", 0)
                 shown = (screen.get("current_item") or {}).get("id")
-                if not active and shown in playlist["design_ids"]:
-                    index = playlist["design_ids"].index(shown)
-                next_at = None
-                if record.get("last_at") and playlist["enabled"] and not screen.get("paused"):
-                    next_at = (
-                        datetime.fromisoformat(record["last_at"])
-                        + timedelta(seconds=playlist["interval_seconds"])
-                    ).isoformat()
-                screen["playback"] = {"index": index, "next_at": next_at}
+                if active:  # what the playlist returns to
+                    place = playlist_turns.current_index(playlist, record, None)
+                    shown = None if place is None else playlist["design_ids"][place]
+                following = None
+                if playlist["enabled"] and playlist["design_ids"] and not screen.get("paused"):
+                    following = playlist_turns.coming_up(
+                        playlist, read_once, record, shown, datetime.now().astimezone()
+                    )
+                screen["playback"] = {
+                    "index": playlist_turns.current_index(playlist, record, shown) or 0
+                    if playlist["design_ids"]
+                    else 0,
+                    "next_at": following[0].isoformat() if following else None,
+                    "next_id": following[1] if following else None,
+                }
         return screens
 
     @router.post("/api/devices/{device_id}/firmware-update")
@@ -129,19 +139,34 @@ def build_router(
         update_device(settings, device_id, {"firmware_update": None})
         return {"ok": True}
 
-    def jump(device_id, playlist, index):
+    def keep_place(device_id, record):
+        path = settings.data_dir / "playback.json"
+        positions = _read_json(path, {})
+        positions.setdefault("screens", {})[device_id] = record
+        _write_schedule(path, positions)
+
+    def place_of(device_id, playlist):
+        record = _read_json(settings.data_dir / "playback.json", {}).get("screens", {}).get(device_id, {})
+        return record if record.get("playlist_id") == playlist["id"] else {}
+
+    def start(device_id, playlist):
+        """Show the first item that may show now; the first of all when none may."""
+        now = datetime.now().astimezone()
+        first = playlist_turns.turn(playlist, read_item, {}, None, now)
+        first = first or playlist_turns.place_record(playlist, 0, now)
+        display_item(settings, device_id, _read_design(_design_path(settings, first["item"])))
+        keep_place(device_id, first)
+
+    def jump(device_id, playlist, index, by_hand=False):
         ids = playlist["design_ids"]
         if type(index) is not int or not 0 <= index < len(ids):
             raise HTTPException(422, "Choose an item in this playlist")
         display_item(settings, device_id, _read_design(_design_path(settings, ids[index])))
-        path = settings.data_dir / "playback.json"
-        positions = _read_json(path, {})
-        positions.setdefault("screens", {})[device_id] = {
-            "playlist_id": playlist["id"],
-            "index": index,
-            "last_at": datetime.now(timezone.utc).isoformat(),
-        }
-        _write_schedule(path, positions)
+        now = datetime.now().astimezone()
+        keep_place(
+            device_id,
+            playlist_turns.place_record(playlist, index, now, place_of(device_id, playlist), by_hand),
+        )
 
     @router.post("/api/devices/{device_id}/playback")
     async def control_playback(device_id: str, payload: dict = Body(...)):
@@ -187,7 +212,7 @@ def build_router(
         elif action in ("pause", "resume") and pl:
             update_device(settings, device_id, {"paused": action == "pause"})
         elif action == "jump" and pl and not screen.get("override"):
-            jump(device_id, pl, payload.get("index"))
+            jump(device_id, pl, payload.get("index"), by_hand=True)
         else:
             raise HTTPException(422, "Action unavailable for this screen")
         return {"ok": True}
@@ -612,7 +637,7 @@ def build_router(
             )
             _write_schedule(settings.data_dir / "playlists.json", playlists)
             for id_ in device_ids:
-                jump(id_, playlist, 0)
+                start(id_, playlist)
         else:
             _detach_devices_from_playlists(settings, device_ids)
             set_assignments(settings, device_ids, None)
@@ -817,16 +842,25 @@ def build_router(
             playlist = next((p for p in list_playlists(settings) if p["id"] == playlist_id), {})
             items = playlist.get("design_ids", [])
             if items:
-                shown = (get_device_state(settings, device_id).get("current_item") or {}).get("id")
-                index = 0
-                if shown in items and action != "switch_playlist":
-                    index = (items.index(shown) + (-1 if action == "previous_item" else 1)) % len(items)
+                if action == "switch_playlist":  # already started by assigning it
+                    following = place_of(device_id, playlist)
+                else:
+                    shown = (get_device_state(settings, device_id).get("current_item") or {}).get("id")
+                    following = playlist_turns.step(
+                        playlist,
+                        read_item,
+                        place_of(device_id, playlist),
+                        shown,
+                        now.astimezone(),
+                        back=action == "previous_item",
+                    )
                 display_item(
                     settings,
                     device_id,
-                    _read_design(_design_path(settings, items[index])),
+                    _read_design(_design_path(settings, following["item"])),
                     via={"press": press},
                 )
+                keep_place(device_id, following)
         elif action == "show_item":
             await assign_screens(
                 {"device_ids": [device_id], "assignment": {"type": "item", "item_id": choice["item_id"]}}

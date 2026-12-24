@@ -554,6 +554,7 @@ def build_router(settings: Settings):
             for item in playlists:
                 if design_id in item.get("design_ids", []):
                     item["design_ids"] = [value for value in item["design_ids"] if value != design_id]
+                    (item.get("item_settings") or {}).pop(design_id, None)
                     if item["design_ids"]:
                         item["position"] = int(item.get("position", 0)) % len(item["design_ids"])
                     else:

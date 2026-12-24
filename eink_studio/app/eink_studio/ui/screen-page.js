@@ -1,5 +1,6 @@
 import { $, state, enc, esc, icon, HOUSINGS, panelOf, isPortrait, ORIENTATIONS, itemPreview, CONNECTIONS, INK_HEX, isFrame, isWifi, connectionOf } from "./state.js";
 import { api, json, toast, designById, playlistById, intervalLabel } from "./api.js";
+import { settingsLabel } from "./playlist-times.js";
 import { renderAll, refresh, setPage } from "./navigation.js";
 import { renderRules } from "./rules.js";
 import { writeRoute } from "./routes.js";
@@ -167,15 +168,18 @@ function overview(d, body) {
   else fact("Source", base(d)?.item_id ? "One item" : "Nothing", base(d)?.item_id ? "stays until you change it" : "");
 
   const next = $(".sdp-next", show);
-  if (items.length > 1) {
+  // Which item follows is known; after that only for a playlist that simply goes round.
+  const plain = pl && pl.order !== "shuffled" && !Object.values(pl.item_settings || {}).some(own => own.when || own.skip_empty);
+  const upcoming = items.length < 2 ? [] : plain ? [1, 2, 3].map(k => items[(idx + k) % items.length]).slice(0, Math.min(3, items.length - 1)) : d.playback?.next_id ? [d.playback.next_id] : [];
+  if (upcoming.length) {
     next.append(el("span", "l", "Up next"));
-    const row = el("div", "sdp-thumbs"), upcoming = [1, 2, 3].map(k => items[(idx + k) % items.length]).slice(0, Math.min(3, items.length - 1));
+    const row = el("div", "sdp-thumbs");
     for (const id of upcoming) {
       const it = designById(id), t = el("span", "sdp-thumb");
       t.title = it?.name || "Item"; t.innerHTML = `<img alt="${esc(it?.name || "Item")}" loading="lazy" src="${itemPreview(it || id, d)}">`;
       row.append(t);
     }
-    if (items.length - 1 > upcoming.length) row.append(el("span", "sdp-thumb more-n", "+" + (items.length - 1 - upcoming.length)));
+    if (plain && items.length - 1 > upcoming.length) row.append(el("span", "sdp-thumb more-n", "+" + (items.length - 1 - upcoming.length)));
     next.append(row);
   }
   const rules = state.rules.filter(r => r.enabled && r.target_device_ids?.includes(d.id));
@@ -244,7 +248,7 @@ function content(d, body) {
   const ids = pl ? pl.design_ids : base(d)?.item_id ? [base(d).item_id] : [];
   ids.forEach((id, i) => {
     const it = designById(id), li = el("li", pl && i === idx ? "now" : "");
-    li.innerHTML = `<img alt="" loading="lazy" src="${itemPreview(it || id, d)}"><span class="grow"><b>${esc(it?.name || "Missing item")}</b><span class="hint">${pl ? (i === idx ? "On the screen now" : "Item " + (i + 1)) : "On the screen now"}</span></span>`;
+    li.innerHTML = `<img alt="" loading="lazy" src="${itemPreview(it || id, d)}"><span class="grow"><b>${esc(it?.name || "Missing item")}</b><span class="hint">${pl ? (i === idx ? "On the screen now" : "Item " + (i + 1)) + (pl.item_settings?.[id] ? " · " + esc(settingsLabel(pl.item_settings[id])) : "") : "On the screen now"}</span></span>`;
     if (pl && i !== idx) {
       const j = el("button", "btn text", "Show now"); j.type = "button"; j.disabled = !!d.override;
       j.onclick = () => command(d, { action: "jump", index: i }).then(() => toast("Jumped to " + (it?.name || "item") + ".")).catch(e => toast(e.message));
