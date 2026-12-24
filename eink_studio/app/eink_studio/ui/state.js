@@ -83,10 +83,10 @@ function itemTrouble(item) {
     const parts = [item.config?.first, item.config?.second].map(id => state.designs.find(d => d.id === id));
     return parts.map(itemTrouble).find(Boolean) || null;
   }
-  const error = item?.source_refresh?.enabled && item.source_refresh_error;
+  const error = (item?.source_refresh?.enabled || item?.album) && item.source_refresh_error;
   if (!error) return null;
   const last = item.source_refreshed_at, reason = String(error).replace(/[.\s]+$/, "");
-  return { reason: `${reason}. ${last ? `Last updated ${ago(last)}.` : "Not updated yet."}`, feed: !!item.source_refresh.ics, missing: /no ics feed is connected/i.test(error) };
+  return { reason: `${reason}. ${last ? `Last updated ${ago(last)}.` : "Not updated yet."}`, feed: !!item.source_refresh?.ics, missing: /no ics feed is connected/i.test(error) };
 }
 /* A screen that shows something, and shows it as it is now. */
 const upToDate = d => d.available !== false && !d.removing && !d.pending?.length && !!d.current_item

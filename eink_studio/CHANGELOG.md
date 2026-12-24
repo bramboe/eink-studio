@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.50
+
+### Added
+- iCloud shared album: paste the link of an album and get one photo item that moves on to another photo by itself, from every hour to every week, shuffled, from old to new, or always the latest. New photos in the album join in. You find it under Add content, and on a phone under the + button.
+- In the editor such an item has its order, its pace and a button for the next photo. Passe-partout, brightness, contrast and colours stay; the framing starts centred for each photo.
+
+### Good to know
+- The album must be open to *Anyone with the Link* (in albums from before iOS 27: *Public Website*). Everyone who has the link can see it, so use an album with only the photos for your frames. You do not sign in to Apple, and albums for invited people only cannot be used.
+- Apple offers no official way to read an album. If it changes something, the last photo stays on the screen and the item says that it is not updating.
+- Videos are skipped.
+- Home Assistant does not need a restart for this update.
+
 ## 0.1.49
 
 ### Added

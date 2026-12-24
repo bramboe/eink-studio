@@ -47,7 +47,7 @@ Content is made from items. Every item is rendered into the panel's four colours
 - **Never an empty canvas:** new items open already filled in from your own Home Assistant data, such as your outdoor temperature, first calendar or shopping list. A new install starts with example items and an Examples playlist.
 - **Styling:** colours per element from the four panel colours, a choice of bundled open-source typefaces, weight, size and header style. Text always fits: it shrinks, then wraps, then shows "+N more".
 - **Live refresh:** items from Home Assistant, calendars and ICS update by themselves. A screen only refreshes when something changed. If a source fails, the last good image stays and the app tries again, first after a minute and then less often; after half an hour a strip on the image says since when it was not updated.
-- **Photo sources:** upload from a phone or computer, import a local folder, or pick from Immich.
+- **Photo sources:** upload from a phone or computer, import a local folder, pick from Immich, or let an iCloud shared album fill one item that moves on to another photo by itself.
 
 ### Playlists
 - Rotate items on one or more screens, from every few minutes to once a day.
@@ -101,7 +101,7 @@ PYTHONPATH=app python -m eink_studio
 
 Open http://127.0.0.1:8099. With Docker, publish the port on loopback only: `-p 127.0.0.1:8099:8099`. Frames on Wi-Fi need a second port that the network can reach: `-p 8766:8766`.
 
-Standalone mode has no login and no Home Assistant data, so items that need Home Assistant are hidden. Keep its data directory private: the ICS feed URL and the Immich API key are stored there.
+Standalone mode has no login and no Home Assistant data, so items that need Home Assistant are hidden. Keep its data directory private: the ICS feed URL, the Immich API key and the links of iCloud albums are stored there.
 
 ## Development
 

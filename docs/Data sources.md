@@ -34,6 +34,19 @@ The user provides the base URL and an Immich API key. The connector uses metadat
 
 The current search route is `POST /api/search/metadata`. Previews use `GET /api/assets/{id}/thumbnail?size=preview`. Validate this connector against the deployed server version after Immich upgrades.
 
+## iCloud shared album
+
+One photo item shows the photos of a shared album in turn. The user pastes the album's link; the album must be open to *Anyone with the Link*, or have *Public Website* on if it was made before iOS 27. Nobody signs in, and nothing in the album is changed. Albums for invited people only are refused with an explanation.
+
+Apple documents no API for this. The app asks what the album's own web page asks, so a change by Apple can break it; the last photo then stays on the screen and the item says that it is not updating.
+
+- **Links on `photos.icloud.com/shared/album/`** (iOS 27 and later): `records/resolve` on `ckdatabasews.icloud.com` gives the album's zone, a server and a short-lived anonymous token; `records/query` on that server lists the photos with a download address each.
+- **Links on `www.icloud.com/sharedalbum/`** (older): `webstream` lists the photos and names the right server, `webasseturls` gives the address of one photo.
+
+Videos and copies that are only HEIC are skipped. Of each photo the smallest JPEG or PNG of at least 1600 pixels is used. Requests only go to Apple's own hosts, without following redirects. The link opens the album for whoever has it, so it is kept in `album.json` in the item's folder with file mode `0600`, and is not in API responses, errors or the log.
+
+How the newer albums answer was learned from [ha-haus-visualisierung](https://github.com/T-abr/ha-haus-visualisierung) and [icloud-shared-album-go](https://github.com/Shogoki/icloud-shared-album-go); the code here is our own.
+
 ## Battery-life estimate
 
 The battery-estimate API accepts battery capacity, sleep current, measured charge per full refresh, and a reserve percentage. The estimate uses:

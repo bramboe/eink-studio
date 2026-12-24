@@ -5,6 +5,7 @@ import { openSources, refresh, renderAll } from "./navigation.js";
 import { haMode, HA_ONLY } from "./library.js";
 import { setupDrawing, setDrawFull, exportDrawing } from "./drawing.js";
 import { openPlace } from "./add-content.js";
+import { showAlbum, saveAlbum, onNextPhoto } from "./album.js";
 
 /* ---------- item editor ----------
    UX principle: never start with an empty canvas. A new item opens with real data where we
@@ -332,7 +333,7 @@ async function openItemEditor(item = null, type = "photo") {
   $("#photo-field").hidden = !spec.needs_image || !!item || spec.id === "drawing"; setField($("#item-photo"), "");
   $("#photo-adjust").hidden = !item || !photo; setOriginal(false); $("#show-original").hidden = !item || !photo;
   openCompare(false); showItemStyle(spec.id === "combo" ? null : item || null); // each half keeps its own colours
-  $("#combo-hint").hidden = spec.id !== "combo";
+  $("#combo-hint").hidden = spec.id !== "combo"; showAlbum(item);
   $("#live-refresh").checked = !!sr.enabled; setField($("#live-interval"), String(sr.interval_minutes || 60));
   syncEditorFields();
   syncDesigns();
@@ -678,6 +679,7 @@ $("#item-form").addEventListener("submit", async e => {
       const body = { name, config: collectFields(), source_refresh: liveRefreshConfig() };
       if (isPhoto(state.edit)) body.adjust = { brightness: Number($("#photo-brightness").value), contrast: Number($("#photo-contrast").value) };
       saved = await api(`designs/${state.edit.id}`, json("PUT", body));
+      await saveAlbum(state.edit);
     } else if (state.editorTemplate === "photo") {
       const f = await chosenPhoto(); if (!f) throw new Error("Choose a photo first");
       const body = new FormData(); body.append("name", name); body.append("file", f); saved = await api("designs", { method: "POST", body });
@@ -691,6 +693,12 @@ $("#item-form").addEventListener("submit", async e => {
     toast(isNew ? "Item added to your library." : "Item saved.");
     if (isNew) openPlace(state.designs.find(d => d.id === saved?.id) || saved);
   } catch (error) { $("#item-status").textContent = error.message; }
+});
+
+// Another photo from the album: it starts without the framing of the one before.
+onNextPhoto(saved => {
+  state.edit = saved; editor.crop = JSON.parse(JSON.stringify(saved.crop || {})); framingImage = null;
+  showAlbum(saved); showSaved(); showCompare();
 });
 
 export { openItemEditor, loadEntities };

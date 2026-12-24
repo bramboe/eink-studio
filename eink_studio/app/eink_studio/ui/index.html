@@ -99,6 +99,7 @@
           </label>
           <input type="file" accept="image/*" capture="environment" hidden id="camera-upload">
           <button type="button" class="card camera-row" data-camera><span class="ic" data-tone="green" aria-hidden="true"><svg class="i"><use href="#i-camera"/></svg></span><span><b>Take a photo</b><span>Straight to a screen.</span></span></button>
+          <button type="button" class="card album-row" data-album><span class="ic" data-tone="green" aria-hidden="true"><svg class="i"><use href="#i-image"/></svg></span><span><b>iCloud shared album</b><span>One item that shows its photos in turn, new ones too.</span></span></button>
           <section class="card phone-qr" id="phone-qr" hidden>
             <img id="phone-qr-img" alt="QR code that opens E-Ink Studio on your phone" width="112" height="112">
             <span><b>Photos on your phone?</b><span id="phone-qr-text">Scan this to open E-Ink Studio on your phone, then pick a photo or take one. No app needed.</span></span>
@@ -293,6 +294,12 @@
         <label id="photo-field" class="group" hidden><span class="lbl">Photo</span><input id="item-photo" type="file" accept="image/*"><small class="hint">Photos fill every screen, landscape or portrait, in its own colours. Once saved, open the photo to move and zoom it per shape.</small></label>
         <div id="item-fields" class="item-fields"></div>
         <p class="hint" id="combo-hint" hidden>When one of the two items changes, this one changes with it. On a portrait screen they always go above each other.</p>
+        <section id="album-options" class="live-options" hidden>
+          <label class="fld"><span class="lbl">Photos from the album</span><select class="in" id="item-album-order"><option value="shuffle" selected>Shuffled</option><option value="in_order">Oldest to newest</option><option value="newest">Always the latest photo</option></select></label>
+          <label class="fld"><span class="lbl">Next photo</span><select class="in" id="item-album-interval"><option value="60">Every hour</option><option value="180">Every 3 hours</option><option value="360">Every 6 hours</option><option value="720">Every 12 hours</option><option value="1440" selected>Every day</option><option value="10080">Every week</option></select></label>
+          <button type="button" class="btn" id="item-album-next">Show the next photo now</button>
+          <small class="hint" id="item-album-hint"></small>
+        </section>
         <section id="feed-missing" class="feed-missing" hidden><span class="grow"><b>No calendar feed yet</b><small>Connect a calendar link from Google, Outlook or iCloud once. <span id="feed-until"></span></small></span><button type="button" class="btn pri" id="feed-connect">Connect a feed</button></section>
         <section id="live-options" class="live-options" hidden>
           <label class="check"><input id="live-refresh" type="checkbox" class="sw"> Keep this item up to date</label>
@@ -494,6 +501,20 @@
       </div>
       <div class="sheet-body place-done" id="place-done" hidden></div>
       <div class="sheet-foot"><span id="place-status" class="muted grow" role="status"></span><button class="btn text" type="button" data-place-close id="place-later">Keep in library</button><button class="btn pri" type="submit" id="place-go">Show it</button></div>
+    </form>
+  </dialog>
+  <dialog id="album-dialog" class="sheet-dialog" aria-labelledby="album-title">
+    <form id="album-form" class="sheet">
+      <div class="sheet-head"><div class="grow"><p class="eyebrow">NEW ITEM</p><h2 id="album-title">iCloud shared album</h2></div><button class="hbtn" type="button" data-album-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button></div>
+      <div class="sheet-body">
+        <p class="hint">In Photos, open the shared album and set its sharing to <b>Anyone with the Link</b> (in older albums: <b>Public Website</b>). Then copy the link and paste it here. You do not sign in to Apple.</p>
+        <label class="fld"><span class="lbl">Album link</span><input class="in" id="album-link" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" required placeholder="https://photos.icloud.com/shared/album/…"></label>
+        <label class="fld"><span class="lbl">Name</span><input class="in" id="album-name" maxlength="80" placeholder="The name of the album"></label>
+        <label class="fld"><span class="lbl">Photos from the album</span><select class="in" id="album-order"><option value="shuffle" selected>Shuffled</option><option value="in_order">Oldest to newest</option><option value="newest">Always the latest photo</option></select></label>
+        <label class="fld"><span class="lbl">Next photo</span><select class="in" id="album-interval"><option value="60">Every hour</option><option value="180">Every 3 hours</option><option value="360">Every 6 hours</option><option value="720">Every 12 hours</option><option value="1440" selected>Every day</option><option value="10080">Every week</option></select></label>
+        <small class="hint">Everyone who has the link can see the album, so share it with care. E-Ink Studio keeps the link to itself. Videos are skipped.</small>
+      </div>
+      <div class="sheet-foot"><span id="album-status" class="muted grow" role="status"></span><button class="btn text" type="button" data-album-close>Cancel</button><button class="btn pri" type="submit" id="album-go">Add album</button></div>
     </form>
   </dialog>
   <dialog id="add-sheet" class="add-sheet" aria-labelledby="add-sheet-title">

@@ -1302,3 +1302,77 @@ def test_an_item_shows_its_colours_without_and_with(page, app_url):
     expect(corrected).to_have_js_property("naturalWidth", 300)
     page.locator('[data-item-style="better"]').click()
     expect(page.locator("#item-compare-name")).to_have_text("With: richer colours")
+
+
+@pytest.mark.parametrize("width", [1280, 375])
+def test_a_photo_item_from_an_icloud_album(page, app_url, tmp_path, width):
+    """The link makes one photo item; its order and pace are in the editor. Apple itself is not asked here."""
+    import io
+    import json
+
+    from PIL import Image
+
+    errors, asked = [], []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.set_viewport_size({"width": width, "height": 812})
+    buffer = io.BytesIO()
+    Image.linear_gradient("L").resize((800, 600)).convert("RGB").save(buffer, format="JPEG")
+    photo = {"name": "p.jpg", "mimeType": "image/jpeg", "buffer": buffer.getvalue()}
+
+    def add(route):
+        asked.append(route.request.post_data_json)
+        if len(asked) == 1:
+            route.fulfill(status=422, json={"detail": "This album is only for invited people."})
+            return
+        item = page.request.post(
+            app_url + "/api/designs", multipart={"name": "Holiday", "file": photo}
+        ).json()
+        item["album"] = {"order": "shuffle", "interval_minutes": 360, "title": "Holiday", "count": 12}
+        (tmp_path / "designs" / item["id"] / "design.json").write_text(json.dumps(item))
+        route.fulfill(status=201, json=item)
+
+    def following(route):
+        asked.append("next")
+        item = page.request.get(route.request.url.replace("/next", "").replace("albums", "designs")).json()
+        route.fulfill(json=item)
+
+    page.route("**/api/albums", add)
+    page.route("**/api/albums/*/next", following)
+    page.goto(app_url)
+    expect(page.locator("#greeting")).to_be_visible()
+    if width < 500:
+        page.locator(".tabbar .tab-add").click()
+        page.locator("#add-sheet").get_by_role("button", name="iCloud shared album").click()
+    else:
+        page.evaluate("location.hash = '#/add'")
+        page.locator("#page-add").get_by_role("button", name="iCloud shared album").click()
+    form = page.locator("#album-dialog")
+    link = "https://photos.icloud.com/shared/album/08cAbCdEfGhIjKlMnOp-QrS_t"
+    form.locator("#album-link").fill(link)
+    form.locator("#album-interval").select_option("360", force=True)
+    form.get_by_role("button", name="Add album").click()
+    expect(form.locator("#album-status")).to_have_text("This album is only for invited people.")
+    form.get_by_role("button", name="Add album").click()
+    expect(form).to_be_hidden()
+    assert asked[1] == {"link": link, "name": None, "order": "shuffle", "interval_minutes": 360}
+    place = page.locator("#place-dialog")
+    expect(place).to_contain_text("Holiday")
+    place.get_by_role("button", name="Keep in library").click()
+    page.evaluate("location.hash = '#/library'")
+    card = page.locator("#library-items .item", has_text="Holiday")
+    expect(card).to_contain_text("Live")
+    card.get_by_role("button", name="Edit Holiday").click()
+    options = page.locator("#album-options")
+    expect(options).to_contain_text("12 photos in “Holiday”")
+    expect(options.locator("#item-album-interval")).to_have_value("360")
+    options.locator("#item-album-order").select_option("newest", force=True)
+    options.get_by_role("button", name="Show the next photo now").click()
+    expect(page.locator("#item-status")).to_have_text("There is no other photo to show.")
+    options.locator("#item-album-interval").select_option("60", force=True)
+    page.locator("#editor button[type=submit]").click()
+    expect(page.locator("#editor")).to_be_hidden()
+    saved = next(d for d in page.request.get(app_url + "/api/designs").json() if d.get("album"))
+    assert (saved["album"]["order"], saved["album"]["interval_minutes"]) == ("newest", 60)
+    assert asked[2:] == ["next"]
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    assert not errors

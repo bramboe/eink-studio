@@ -13,5 +13,6 @@ import "./add-screen.js";
 import "./home.js";
 import "./screen-page.js";
 import "./add-content.js";
+import "./album.js";
 import { start } from "./settings.js";
 start();

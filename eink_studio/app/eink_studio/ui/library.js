@@ -93,7 +93,7 @@ function renderGallery() {
     const inLists = state.playlists.filter(pl => pl.design_ids.includes(it.id));
     const fixed = state.devices.filter(d => d.assignment?.type === "item" && d.assignment.item_id === it.id && !d.assignment.rule_id).length;
     const usedRules = state.rules.filter(r => r.design_id === it.id).length;
-    const live = it.source_refresh?.enabled, trouble = itemTrouble(it);
+    const live = it.source_refresh?.enabled || it.album, trouble = itemTrouble(it);
     // Shown the way a screen shows it: the screen it is on, otherwise the shape most screens hang in.
     const where = itemScreen(it);
     const src = orig ? itemOriginal(it, where) : itemPreview(it, where);

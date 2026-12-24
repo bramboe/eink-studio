@@ -21,6 +21,7 @@ from .devices import (
 )
 
 from eink_studio import ha_client
+from eink_studio.albums import refresh_albums
 from eink_studio.refresh import _refresh_dynamic_designs
 from eink_studio.storage import _read_json
 
@@ -44,6 +45,7 @@ async def _schedule_tick(settings: Settings) -> None:
     """Advance each assigned playlist and apply/restore targeted rule overrides."""
     now = datetime.now().astimezone()
     await _refresh_dynamic_designs(settings, now)
+    await refresh_albums(settings, now)
     rules = list_rules(settings)
     # Fetch remote states before reading runtime files. All mutations below run in one event-loop turn.
     states = {}
