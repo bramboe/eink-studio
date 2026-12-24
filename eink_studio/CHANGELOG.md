@@ -6,17 +6,27 @@
 - Bluetooth for images. A frame with E-Ink Studio firmware 0.1.6 can now also fetch its image over Bluetooth, through Home Assistant and its Bluetooth proxies. Choose per screen under Display: *Wi-Fi, with Bluetooth as backup* (what every frame starts with) or *Bluetooth only*.
 - Firmware 0.1.6 for the frames, needed for Bluetooth. Install it from Home or Screens.
 - The screen's details say when its last visit went over Bluetooth.
+- Playlist items can have their own days and hours: always, morning, daytime, evening, weekdays, weekend, or your own. An item comes at once when its hours begin and leaves when they end.
+- An item can stay longer or shorter than the rest of its playlist.
+- Agendas, lists and weekly menus can be skipped while there is nothing on them.
+- Playlists can play shuffled: every item once before any comes back.
+- The playlist window shows what plays when, per day, and which hours have no item.
+- New playlists can start from an example: Family day, Photo frame or Kitchen.
 
 ### Changed
 - *Connect over* is gone from the defaults for new screens, where it did nothing.
 - Home and the screen's settings now estimate battery life in the same way.
+- The playlist window lists only the items you chose. Drag them into order, and add others with Add items.
+- After a press on the frame's button, the playlist goes on from the item it shows, which gets its full time.
 
 ### Good to know
 - Restart Home Assistant once after this update: the integration has changed. Without it, frames cannot use Bluetooth.
-- This has not been tried on a real frame yet, and neither has updating a frame over Wi-Fi. Start with one frame. How long an image takes over Bluetooth and what it costs in battery are not measured.
+- Bluetooth has not been tried on a real frame yet, and neither has updating a frame over Wi-Fi. Start with one frame. How long an image takes over Bluetooth and what it costs in battery are not measured.
 - What the frame and the app say to each other over Bluetooth is encrypted. Home Assistant and the proxies only pass it on.
 - Firmware still goes over Wi-Fi only.
 - A frame on *Bluetooth only* tries Wi-Fi after three visits in vain, so it can always find its way back.
+- A frame changes when it checks in, so a change in a playlist can come up to one check-in later. When nothing may show, the last image stays.
+- The new playlist settings have not been tried on a real frame yet.
 
 ## 0.1.50
 
