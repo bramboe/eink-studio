@@ -244,14 +244,14 @@ class RouteTests(unittest.TestCase):
         )
         app = create_app(self.settings)
         self.client, self.lan = TestClient(app), TestClient(app.state.frame_app)
-        self.sent, self.reply = [], {"connected": True}
+        self.sent, self.reply, self.advert = [], {"connected": True}, {}
         patcher = patch("eink_studio.ha_client._ha_api_post", new_callable=AsyncMock)
         patcher.start().side_effect = self.answer
         self.addCleanup(patcher.stop)
 
     def answer(self, _settings, endpoint, payload, **_kwargs):
         if endpoint.endswith("nearby"):
-            row = {"address": ADDRESS, "name": "PicPak 33:9E", "kind": "studio", "rssi": -60}
+            row = {"address": ADDRESS, "name": "PicPak 33:9E", "kind": "studio", "rssi": -60, **self.advert}
             return {"service_response": {"screens": [row]}}
         self.sent.append((endpoint, payload))
         if isinstance(self.reply, Exception):
@@ -287,6 +287,22 @@ class RouteTests(unittest.TestCase):
         self.assertFalse(self.call_in()["registered"])  # the key was used, so no second one by itself
         self.connect(ssid="Other", password=PASSWORD, server="http://192.0.2.5:8766")
         self.assertTrue(self.call_in()["registered"])  # but it is after a new setup with the code
+
+    def test_a_frame_that_works_again_is_not_found_anymore(self):
+        """Home Assistant remembers an advertisement for minutes; a later visit over Wi-Fi says setup is over."""
+        self.call_in()
+        body = {"kind": "wifi", "discovery_token": "wifi:" + ADDRESS, "name": "Wall"}
+        self.client.post("/api/devices", json=body)
+        headers = {"Authorization": "Bearer " + self.call_in()["device_token"]}
+        report = {"battery_pct": 80, "rssi": -50, "fw_version": "0.1.5"}
+        reply = self.lan.post("/api/v1/device/picpak-00339e/status", json=report, headers=headers)
+        self.assertEqual(reply.status_code, 200)
+        self.advert = {"ago": 240.0}
+        self.assertEqual(self.kinds(), [])
+        self.advert = {"ago": 0.0}  # its button was held after that visit: it can be moved to another network
+        self.assertEqual(self.kinds(), [("studio", True)])
+        self.advert = {}  # the integration is older than the app until Home Assistant restarts
+        self.assertEqual(self.kinds(), [("studio", True)])
 
     def test_errors_reach_the_user_without_the_password(self):
         self.reply = {"error": "That is not the code on the frame.", "field": "code"}

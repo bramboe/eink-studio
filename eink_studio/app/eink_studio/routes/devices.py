@@ -108,6 +108,19 @@ def build_router(
             update_device(settings, device_id, {"firmware_update": updates.ask()})
         return updates.for_screen(get_device(settings, device_id))
 
+    @router.post("/api/firmware-updates")
+    async def ask_for_all_updates() -> dict:
+        """Ask for every frame that can update itself now. One that failed is left alone: its reason comes first."""
+        asked = []
+        for screen in get_devices(settings):
+            update = updates.for_screen(screen)
+            if not update or update["how"] != "wifi" or screen.get("removing"):
+                continue
+            if update["state"] is None and not update["charge_first"]:
+                update_device(settings, screen["id"], {"firmware_update": updates.ask()})
+                asked.append(screen["id"])
+        return {"asked": asked}
+
     @router.delete("/api/devices/{device_id}/firmware-update")
     async def cancel_update(device_id: str):
         update = updates.for_screen(get_device(settings, device_id))
@@ -252,13 +265,22 @@ def build_router(
                 return wifi  # Bluetooth trouble does not hide a frame on Wi-Fi
             raise
         linked = {d.get("ble_address") for d in devices}
+        visits = {(d.get("wifi") or {}).get("mac"): d.get("last_seen") for d in devices}
+
+        def carried_on(row) -> bool:
+            """A frame that came by over Wi-Fi after its last advertisement is no longer being set up."""
+            visit, ago = visits.get(row["address"]), row.get("ago")
+            if not visit or not isinstance(ago, (int, float)):
+                return False
+            return (datetime.now(timezone.utc) - datetime.fromisoformat(visit)).total_seconds() < ago
+
         found, setting_up = [], set()
         for row in rows:
             if row.get("kind") != "simulator":
                 row = {**row, "name": frame_name(settings, row["address"])}
             if row.get("kind") != "studio":
                 found.append({**row, "already_added": row["address"] in linked})
-            elif row["address"] not in calling:
+            elif row["address"] not in calling and not carried_on(row):
                 setting_up.add(row["address"])
                 added = by_mac.get(row["address"])
                 found.append({**row, "already_added": added is not None, "device_id": added})

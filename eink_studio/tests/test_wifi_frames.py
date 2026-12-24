@@ -383,6 +383,22 @@ class UpdateTests(Paired, unittest.TestCase):
         self.part(0)
         self.assertEqual(self.client.delete(f"/api/devices/{self.id}/firmware-update").status_code, 409)
 
+    def test_all_frames_at_once(self):
+        """Only frames that can start now are asked; the simulators, a low battery and a failure are left alone."""
+        everyone = lambda: self.client.post("/api/firmware-updates").json()["asked"]  # noqa: E731
+        self.report(battery=39)
+        self.assertEqual(everyone(), [])
+        self.report()
+        self.assertEqual(everyone(), [self.id])
+        self.assertEqual(self.update()["state"], "waiting")
+        self.assertEqual(everyone(), [])  # asked already
+        self.assertEqual(self.report()["version"], "0.1.9")
+        self.report(update_error="signature")
+        self.assertEqual(everyone(), [])
+        self.assertEqual(self.update()["state"], "failed")
+        self.report("0.1.4")
+        self.assertEqual(everyone(), [])
+
     def test_versions_that_cannot_update_themselves(self):
         self.report("0.1.4")
         self.assertEqual(self.update()["how"], "again")

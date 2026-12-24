@@ -6,6 +6,7 @@ import { renderGallery } from "./library.js";
 import { openPlaylist } from "./playlists.js";
 import { moveScreen } from "./screen-settings.js";
 import { openScreenDialog } from "./add-screen.js";
+import { renderUpdates } from "./updates.js";
 
 /* ---------- screens ---------- */
 const rowMQ = matchMedia("(max-width:880px)"), isRow = () => rowMQ.matches, reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
@@ -59,6 +60,7 @@ function screenView(device) {
   return { src: `api/devices/${enc(device.id)}/preview?updated=${enc(device.updated_at || "")}`, key: `d${device.updated_at || ""}` };
 }
 function renderScreens() {
+  renderUpdates();
   const list = $("#screen-list"), keep = isRow() ? list.scrollLeft : list.scrollTop; list.replaceChildren();
   state.devices.forEach(device => {
     const hs = HOUSINGS[device.case_color] || HOUSINGS.black, view = screenView(device), selected = state.sel.has(device.id);

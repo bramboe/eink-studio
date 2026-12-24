@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import base64
+import time
 
 from .frame_install import FrameInstallView
 from .frame_setup import FrameSetupView
@@ -61,6 +62,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                         "name": info.name if kind_of(info) == "simulator" else stock_name(address),
                         "kind": kind_of(info),
                         "rssi": info.rssi,
+                        # Home Assistant keeps the last advertisement for minutes after a frame stopped.
+                        "ago": round(max(0.0, time.monotonic() - info.time), 1),
                         "proxy": info.source,
                         **proxy_details(hass, info.source),
                     }
