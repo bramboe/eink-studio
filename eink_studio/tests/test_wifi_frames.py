@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
-from PIL import Image
+from PIL import Image, ImageChops
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
 
@@ -20,6 +20,8 @@ from eink_studio.config import Settings  # noqa: E402
 from eink_studio.devices import update_device  # noqa: E402
 from eink_studio.frame_server import upside_down  # noqa: E402
 from eink_studio.main import create_app  # noqa: E402
+from eink_studio.render import unpack  # noqa: E402
+from eink_studio.render.updating import with_updating_label  # noqa: E402
 
 MAC = "02:00:00:00:33:9E"
 
@@ -398,6 +400,55 @@ class UpdateTests(Paired, unittest.TestCase):
         self.assertEqual(self.update()["state"], "failed")
         self.report("0.1.4")
         self.assertEqual(everyone(), [])
+
+    def look(self):
+        """The image a visit fetches, as colour codes of the panel, upright."""
+        reply = self.lan.get(f"/api/v1/device/{self.frame.id}/frame", headers=self.frame.auth())
+        frame = self.lan.get(urlsplit(reply.json()["url"]).path).content
+        return Image.frombytes("L", (400, 300), bytes(unpack(frame)))
+
+    def next_visit(self, **extra):
+        body = {"battery_pct": 80, "rssi": -50, "fw_version": "0.1.5", **extra}
+        path = f"/api/v1/device/{self.frame.id}/status"
+        return self.lan.post(path, json=body, headers=self.frame.auth()).json()["next_poll_s"]
+
+    def test_a_small_label_while_it_updates(self):
+        self.show(self.id, self.item("red"))
+        plain = self.look()
+        self.assertEqual(plain.getextrema(), (3, 3))
+        self.ask()
+        left, top, right, bottom = ImageChops.difference(plain, self.look()).getbbox()
+        self.assertTrue(
+            left > 250 and top > 250 and right <= 400 and bottom <= 300, (left, top, right, bottom)
+        )
+        self.assertGreater(self.next_visit(), 60)
+        for number in range(3):
+            self.part(number)
+        self.assertEqual(self.look(), plain)  # the first visit of the new version
+        self.report("0.1.9")
+        self.assertEqual(self.look(), plain)
+
+    def test_the_label_leaves_when_the_update_stops(self):
+        self.show(self.id, self.item("red"))
+        plain = self.look()
+        for stopped in ({"update_error": "signature"}, {"battery_pct": 39}):
+            self.ask()
+            self.assertNotEqual(self.look(), plain)
+            self.assertEqual(self.next_visit(**stopped), 60)
+            self.assertEqual(self.look(), plain)
+            self.assertGreater(self.next_visit(**stopped), 60)
+        self.next_visit()
+        self.assertNotEqual(self.look(), plain)
+        self.client.delete(f"/api/devices/{self.id}/firmware-update")
+        self.assertEqual(self.look(), plain)
+
+    def test_the_label_is_upright_however_the_frame_hangs(self):
+        white = bytes([0x55]) * 30000
+        usual = Image.frombytes("L", (400, 300), bytes(unpack(with_updating_label(white))))
+        tall = Image.frombytes("L", (400, 300), bytes(unpack(with_updating_label(white, True))))
+        label = usual.crop((250, 250, 400, 300))
+        self.assertEqual(tall.rotate(-90, expand=True).crop((150, 350, 300, 400)), label)
+        self.assertEqual(set(label.tobytes()), {0, 1})
 
     def test_versions_that_cannot_update_themselves(self):
         self.report("0.1.4")

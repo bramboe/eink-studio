@@ -23,6 +23,7 @@ from .devices import checkin, get_device, get_device_state, image_path, update_d
 from .frame_updates import Updates
 from .render import FRAME_BYTES, render_flat
 from .render.identify import identify_image
+from .render.updating import with_updating_label
 from .start_screen import start_screen
 
 _LOGGER = logging.getLogger(__name__)
@@ -110,6 +111,9 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
             if start is None:
                 return None
             data, shown = start.frame, None
+        # The frame draws this first and fetches the firmware after it.
+        if shown != "identify" and len(data) == FRAME_BYTES and updates.starts_now(device):
+            data = with_updating_label(data, device["settings"].get("orientation") == "portrait")
         # This firmware does not turn the image itself, so an upside-down frame gets it turned.
         return (upside_down(data) if device["settings"]["rotate_180"] else data), shown
 
@@ -211,6 +215,7 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
         return take_report(device, payload, "wifi")
 
     def take_report(device: dict, payload: dict, over: str) -> dict:
+        labelled = updates.starts_now(device)
         seen = {"rssi": _number(payload.get("rssi"), -127, 0), "last_link": over}
         seen["bluetooth"] = payload.get("bluetooth") is True or over == "bluetooth"
         battery = _number(payload.get("battery_pct"), 0, 100)
@@ -229,6 +234,8 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
         device = checkin(settings, device["id"])
         seconds = wifi_frames.next_wake(device["settings"])
         remember, offer = updates.after_report(device, payload.get("update_error"))
+        if labelled and not offer:
+            seconds = min(seconds, 60)  # it stopped: come back soon for the image without the label
         update_device(
             settings,
             device["id"],

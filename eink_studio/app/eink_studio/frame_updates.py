@@ -82,6 +82,17 @@ class Updates:
             "charge_first": battery is not None and battery < MIN_BATTERY,
         }
 
+    def starts_now(self, device: dict) -> bool:
+        """Whether the frame gets the update at this visit, as far as is known before it reports itself."""
+        asked, update = device.get("firmware_update") or {}, self.for_screen(device)
+        return bool(
+            update
+            and update["state"] in ("waiting", "installing")
+            and not update["charge_first"]
+            and not asked.get("complete")  # it has everything: this is the first visit of the new version
+            and asked["tries"] < TRIES
+        )
+
     def ask(self) -> dict:
         now = datetime.now(timezone.utc).isoformat()
         return {"version": self.offer()["version"], "state": "waiting", "asked_at": now, "tries": 0}
