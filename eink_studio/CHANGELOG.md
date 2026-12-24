@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.52
+
+### Added
+- A small *Updating…* label on a frame's own image while it gets new firmware over Wi-Fi. The rest of the image stays, and the label leaves once the new version runs.
+
+### Good to know
+- The label comes from the app, so it also works on frames that still have firmware 0.1.5. It costs two extra screen refreshes per update.
+- When an update stops, the frame comes back after about a minute for the image without the label.
+- Updating a frame from 0.1.5 to 0.1.6 over Wi-Fi has now worked on three real frames. The label itself has not been tried on one yet.
+- The integration only has a new version number. Bluetooth keeps working without a restart of Home Assistant if you restarted it after 0.1.51.
+
 ## 0.1.51
 
 ### Added
