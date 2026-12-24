@@ -186,7 +186,8 @@ class PlaylistApiTests(unittest.TestCase):
 
     def tick(self, moment):
         with patch.object(scheduler, "datetime", wraps=datetime) as clock:
-            clock.now.return_value = moment
+            # The app goes by the clock where it runs, whatever the time zone of this computer.
+            clock.now.return_value = moment.replace(tzinfo=None).astimezone()
             asyncio.run(scheduler._schedule_tick(self.settings))
         return self.shown()
 
