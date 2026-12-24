@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.1.51
+
+### Added
+- Bluetooth for images. A frame with E-Ink Studio firmware 0.1.6 can now also fetch its image over Bluetooth, through Home Assistant and its Bluetooth proxies. Choose per screen under Display: *Wi-Fi, with Bluetooth as backup* (what every frame starts with) or *Bluetooth only*.
+- Firmware 0.1.6 for the frames, needed for Bluetooth. Install it from Home or Screens.
+- The screen's details say when its last visit went over Bluetooth.
+
+### Changed
+- *Connect over* is gone from the defaults for new screens, where it did nothing.
+- Home and the screen's settings now estimate battery life in the same way.
+
+### Good to know
+- Restart Home Assistant once after this update: the integration has changed. Without it, frames cannot use Bluetooth.
+- This has not been tried on a real frame yet, and neither has updating a frame over Wi-Fi. Start with one frame. How long an image takes over Bluetooth and what it costs in battery are not measured.
+- What the frame and the app say to each other over Bluetooth is encrypted. Home Assistant and the proxies only pass it on.
+- Firmware still goes over Wi-Fi only.
+- A frame on *Bluetooth only* tries Wi-Fi after three visits in vain, so it can always find its way back.
+
 ## 0.1.50
 
 ### Added

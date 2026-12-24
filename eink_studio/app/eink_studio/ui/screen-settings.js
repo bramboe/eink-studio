@@ -10,9 +10,6 @@ const gestureLabels = {single: "Single press", double: "Double press", long: "Lo
 const actionLabels = {next_item: "Next item", previous_item: "Previous item", show_item: "Show a specific item",
   switch_playlist: "Switch to playlist", toggle_pause: "Pause or resume playlist", show_status: "Show status",
   refresh_now: "Refresh from Builder now", send_to_ha: "Send to Home Assistant", run_script: "Run a script", none: "Do nothing"};
-/* Battery impact of the check-in interval and connection, relative to the default (every 30 minutes over
-   Bluetooth). A simple model until a frame is measured: a fixed sleep cost per day plus a cost per check-in,
-   higher for Wi-Fi (associating draws far more current than a Bluetooth exchange). */
 /* What "Connect over" offers for this screen, and what to know about it. */
 function connectionChoices(d) {
   const now = d.settings.connection, both = ["ble_wifi", "ble"].map(c => [c, CONNECTIONS[c]]);
@@ -22,6 +19,9 @@ function connectionChoices(d) {
   if (!d.bluetooth) return { pairs: [[now, "Wi-Fi"]], hint: "Bluetooth as a backup needs newer firmware on this frame." };
   return { pairs: both, hint: "Bluetooth needs a Home Assistant Bluetooth proxy near the frame, and a new image takes longer. Firmware updates always go over Wi-Fi." };
 }
+/* Battery impact of the check-in interval and connection, relative to the default (every 30 minutes over
+   Bluetooth). A simple model until a frame is measured: a fixed sleep cost per day plus a cost per check-in,
+   higher for Wi-Fi (associating draws far more current than a Bluetooth exchange). */
 // Our firmware: only the interval counts, because its two ways have not been compared on a frame yet.
 const impactOf = (d, minutes, connection) => batteryImpact(minutes, isWifi(d) ? "own" : connection);
 function batteryImpact(minutes, connection) {
