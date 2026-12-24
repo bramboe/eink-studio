@@ -1,3 +1,4 @@
+import { readyToUpdate, updateAll } from "./updates.js";
 import { startImage, itemTrouble, upToDate, $, $$, state, esc, enc, plural, icon, HOUSINGS, panelOf, isPortrait, itemOriginal, previewV, isFrame } from "./state.js";
 import { api, toast, designById } from "./api.js";
 import { openSources, setPage, refresh, renderAll } from "./navigation.js";
@@ -90,6 +91,8 @@ const exampleRule = () => state.rules.find(r => r.example && r.enabled === false
 function attentionItems() {
   const rows = [];
   if (!state.devices.length) rows.push({ tone: "info", text: "Add your first screen", sub: "A frame nearby, a new kit, or a simulated one to try things out.", label: "Add screen", run: () => openScreenDialog() });
+  const ready = readyToUpdate();
+  if (ready.length > 1) rows.push({ key: `update-all-${ready[0].update.version}`, tone: "info", text: `Firmware ${ready[0].update.version} for ${ready.length} frames`, sub: "They install it over Wi-Fi at their next check-in.", label: "Update all", run: updateAll });
   state.devices.forEach(d => {
     if (d.removing) rows.push({ tone: "warn", text: `${d.name} is being removed`, sub: "It goes at its next check-in. You can still keep it.", label: "Keep", run: async () => {
       await api(`devices/${enc(d.id)}/cancel-removal`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
@@ -97,7 +100,7 @@ function attentionItems() {
     } });
     else if (d.available === false) rows.push({ tone: "warn", text: `${d.name} is out of reach`, sub: "Move it closer to a Bluetooth proxy, or check its battery.", label: "Open", run: () => openScreen(d) });
     else if (d.update?.state === "failed") rows.push({ key: `update-${d.id}-${d.update.version}`, tone: "warn", text: `${d.name} was not updated`, sub: d.update.problem, label: "Open", run: () => openScreen(d) });
-    else if (d.update?.how === "wifi" && !d.update.state && !d.update.charge_first) rows.push({ key: `update-${d.id}-${d.update.version}`, tone: "info", text: `Firmware ${d.update.version} for ${d.name}`, sub: "It installs over Wi-Fi at the next check-in.", label: "Update", done: "The frame updates at its next check-in.",
+    else if (ready.length === 1 && ready[0] === d) rows.push({ key: `update-${d.id}-${d.update.version}`, tone: "info", text: `Firmware ${d.update.version} for ${d.name}`, sub: "It installs over Wi-Fi at the next check-in.", label: "Update", done: "The frame updates at its next check-in.",
       run: async () => { await api(`devices/${enc(d.id)}/firmware-update`, { method: "POST" }); await refresh("devices"); } });
     else if (d.battery_percent != null && d.battery_percent <= 40) {
       const m = Number(d.settings?.checkin_minutes) || 30, conn = d.settings?.connection;

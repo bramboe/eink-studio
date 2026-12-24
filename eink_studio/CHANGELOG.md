@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.49
+
+### Added
+- Update all frames at once. When new firmware is available, Home and Screens show one button for every frame that can update itself. Screens also names the frames that wait, need charging or need one more installation by hand.
+
+### Changed
+- The explanation for frames whose firmware was installed over USB no longer points to Add screen, which cannot replace that firmware.
+
+### Fixed
+- A frame that was already added and working could still show up under *Discovered*, as ready for another network. Home Assistant remembers a Bluetooth signal for minutes after it stopped. The app now leaves the frame out once it has come by over Wi-Fi again.
+
+### Good to know
+- Restart Home Assistant once after this update: the integration has changed.
+- Nothing starts without your press. Frames below 40% battery and frames whose last update failed are left alone.
+- Updating over Wi-Fi has not been tried on a real frame yet, because there is no firmware newer than 0.1.5.
+
 ## 0.1.48
 
 ### Added

@@ -1183,6 +1183,9 @@ body[data-page=playlists] .content-head [data-upload],body[data-page=playlists] 
 .photo-colours .seg .chip{margin-left:6px;padding:0 8px;font-size:11px}
 .photo-colours>.lbl{font-size:13px;font-weight:600;color:var(--fg)}
 .sdp-send{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+#frame-updates{margin-bottom:14px}
+#frame-updates[hidden]{display:none}
+#frame-updates p{white-space:pre-line}
 .sdp-send p{margin:0;flex:1 1 240px}
 /* Three buttons do not fit beside each other on a phone. */
 @media (max-width:480px){#playlist-dialog .sheet-foot{flex-wrap:wrap}#playlist-dialog .sheet-foot .muted:empty{display:none}#playlist-dialog .sheet-foot .btn:not(.text){flex:1 1 auto}#playlist-dialog #browse-library{order:-1;flex-basis:100%}}

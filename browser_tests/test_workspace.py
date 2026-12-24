@@ -1242,6 +1242,45 @@ def test_update_firmware_over_wifi(page, app_url):
     assert not errors
 
 
+def test_update_all_frames(page, app_url):
+    """One button for every frame that can update now, on Home and on Screens; the others say what they need."""
+    errors, asked = [], []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    base = {"version": "0.1.9", "how": "wifi", "state": None, "problem": None, "charge_first": False}
+    updates = [dict(base), dict(base), {**base, "charge_first": True}, {**base, "how": "again"}]
+
+    def devices(route):
+        rows = route.fetch().json()
+        for row, name, update in zip(rows, ("One", "Two", "Low", "Old"), updates):
+            row |= {"name": name, "update": dict(update), "removing": False, "available": True}
+        route.fulfill(json=rows)
+
+    def ask(route):
+        asked.append(route.request.method)
+        ready = [u for u in updates if u["how"] == "wifi" and not u["state"] and not u["charge_first"]]
+        for update in ready:
+            update["state"] = "waiting"
+        route.fulfill(json={"asked": ["x"] * len(ready)})
+
+    page.route("**/api/devices", devices)
+    page.route("**/api/firmware-updates", ask)
+    page.goto(app_url)
+    row = page.locator(".att-row", has_text="Firmware 0.1.9 for 2 frames")
+    expect(row.get_by_role("button", name="Update all")).to_be_visible()
+    expect(page.locator(".att-row", has_text="Firmware 0.1.9 for One")).to_have_count(0)
+    page.evaluate("location.hash = '#/screens'")
+    note = page.locator("#frame-updates")
+    expect(note).to_contain_text("Ready to update: One and Two.")
+    expect(note).to_contain_text("Charge to at least 40% first: Low.")
+    expect(note).to_contain_text("one more installation by hand: Old.")
+    note.get_by_role("button", name="Update 2 frames").click()
+    expect(note).to_contain_text("Starts at the next check-in: One and Two.")
+    expect(note.get_by_role("button")).to_have_count(0)
+    expect(page.locator("#toast")).to_contain_text("2 frames will update at the next check-in.")
+    assert asked == ["POST"]
+    assert not errors
+
+
 def test_an_item_shows_its_colours_without_and_with(page, app_url):
     """A new item starts true to the panel; the editor shows it without and with, for both screen shapes."""
     page.goto(app_url)
