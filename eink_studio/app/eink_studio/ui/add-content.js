@@ -3,6 +3,7 @@ import { api, toast, json, playlistById } from "./api.js";
 import { refresh, setPage } from "./navigation.js";
 import { openScreenDialog } from "./add-screen.js";
 import { openItemEditor } from "./editor.js";
+import { openAlbum } from "./album.js";
 
 /* ---------- Where and when ----------
    After a new item is saved (or a photo is uploaded) this step asks the two questions that matter: when
@@ -164,6 +165,7 @@ $$("[data-sheet=add]").forEach(b => b.addEventListener("click", () => {
   const list = $("#add-sheet-list"); list.replaceChildren(
     sheetRow("image", "From your photos", "Pick a photo", () => $("#quick-upload").click(), "green"),
     sheetRow("camera", "Take a photo", "Straight to a screen", () => $("#camera-upload").click(), "green"),
+    sheetRow("image", "iCloud shared album", "Shows its photos in turn", () => openAlbum(), "green"),
     sheetRow("grid", "Make something", "Text, drawing, agenda and more", () => setPage("add"), "yellow"),
     sheetRow("show", "Add a screen", "Nearby, new kit or simulated", () => openScreenDialog(), "blue"),
   );

@@ -100,6 +100,11 @@ def _render_item(
         image.save(clean, format="PNG", optimize=True)
         _atomic_bytes(folder / "source.png", clean.getvalue())
     _write_metadata(folder, metadata)
+    show_again(settings, metadata)
+
+
+def show_again(settings: Settings, metadata: dict) -> None:
+    """An item has a new picture: put it on the screens and in the combinations that show it."""
     for device in get_devices(settings):
         state = get_device_state(settings, device["id"])
         current_item = state.get("current_item") or state.get("current_design") or {}
