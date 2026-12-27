@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.53
+
+### Fixed
+- Presses on a frame's button reach Home Assistant again. Each frame's *Button* entity and the `eink_studio_button` event now work, so automations can react to a single, double or long press. Changing the image with the button already worked.
+
+### Good to know
+- Restart Home Assistant once after this update: the fix is in the integration.
+- An image has now arrived over Bluetooth on a real frame, in about 7 seconds. Earlier presses on that frame, with a weak signal, did not get through, so *Wi-Fi, with Bluetooth as backup* remains the best choice.
+- The fix was checked against the code of Home Assistant 2026.12.3, not yet with a press on a real frame.
+
 ## 0.1.52
 
 ### Added
