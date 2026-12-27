@@ -13,29 +13,48 @@ function populateRuleForm(rule = null) {
   screenToggles($("#rule-targets"), rule ? rule.target_device_ids || [] : selectedOrder().length ? selectedOrder() : state.devices.slice(0, 1).map(d => d.id), "rule-target");
   renderTriggerFields();
 }
-// Home Assistant entities the rule can listen to (sensors and binary sensors), loaded once.
-const entityList = () => haMode() ? loadEntities("sensor").catch(() => []) : Promise.resolve([]);
+// Home Assistant entities the rule can listen to (lights, sensors and binary sensors), loaded once.
+const entityList = () => haMode() ? Promise.all(["light", "sensor"].map(d => loadEntities(d).catch(() => []))).then(lists => lists.flat()) : Promise.resolve([]);
+const ON_OFF = /^(binary_sensor|light)\./;
+const triggerEntities = t => t.entity_ids || [t.entity_id];
+const pickedEntities = () => $$("#rule-entities input").map(i => i.value.trim()).filter(Boolean);
+let addEntityRow = () => {};
 const STATE_WORDS = { on: "turns on (open, detected)", off: "turns off (closed, clear)", home: "is home", not_home: "is away" };
 function renderTriggerFields() {
   const trigger = $("#rule-trigger-type").value, fields = $("#rule-trigger-fields"); fields.replaceChildren();
   const until = $("#rule-duration").querySelector('option[value="until_change"]'); until.disabled = trigger === "time"; if (trigger === "time" && $("#rule-duration").value === "until_change") setField($("#rule-duration"), "600");
   const field = (label, id, attrs) => { const l = document.createElement("label"); l.className = "fld"; l.innerHTML = `<span class="lbl">${label}</span>`; const i = document.createElement("input"); i.className = "in"; i.id = id; i.required = true; Object.assign(i, attrs); l.append(i); fields.append(l); return i; };
   if (trigger === "time") { field("Every day at", "rule-at", { type: "time" }); return; }
-  const entity = field("Entity", "rule-entity", { placeholder: "binary_sensor.front_door", autocomplete: "off" });
+  const box = document.createElement("div"); box.className = "fld rule-entities"; box.id = "rule-entities"; box.setAttribute("role", "group"); box.setAttribute("aria-label", "Lights or sensors");
+  box.innerHTML = '<span class="lbl">Lights or sensors</span><div class="re-rows"></div><button type="button" class="btn text re-add">Add another</button>';
+  fields.append(box);
   const to = field("Becomes", "rule-to-state", { placeholder: "on", autocomplete: "off" });
+  const which = document.createElement("label"); which.className = "fld form-span"; which.id = "rule-match-field";
+  which.innerHTML = '<span class="lbl">Goes off when</span><select class="in" id="rule-match"><option value="any">One of them does this</option><option value="all">All of them are like this</option></select>'; fields.append(which);
   const hint = document.createElement("p"); hint.className = "hint form-span trigger-hint"; fields.append(hint);
-  const elist = document.createElement("datalist"); elist.id = "rule-entity-list"; entity.setAttribute("list", elist.id);
+  const elist = document.createElement("datalist"); elist.id = "rule-entity-list";
   const slist = document.createElement("datalist"); slist.id = "rule-state-list"; to.setAttribute("list", slist.id);
   fields.append(elist, slist);
-  entityList().then(list => {
-    elist.innerHTML = list.slice(0, 400).map(e => `<option value="${esc(e.entity_id)}">${esc(e.name)}</option>`).join("");
-    const sync = () => {
-      const e = list.find(x => x.entity_id === entity.value.trim());
-      const states = [...new Set([...(e?.entity_id.startsWith("binary_sensor.") ? ["on", "off"] : []), e?.state].filter(v => v && !["unknown", "unavailable"].includes(v)))];
-      slist.innerHTML = states.map(v => `<option value="${esc(v)}">${esc(STATE_WORDS[v] || v)}</option>`).join("");
-      hint.textContent = e ? `${e.name} is now “${e.state}”. Binary sensors (doors, motion) use on and off.` : "Pick an entity, then the state that should make the rule go off.";
-    };
-    entity.addEventListener("input", sync); sync();
+  let list = [];
+  const sync = () => {
+    const rows = $$(".re-row", box), found = pickedEntities().map(id => list.find(x => x.entity_id === id)).filter(Boolean);
+    which.hidden = rows.length < 2; rows.forEach(row => { $(".re-out", row).hidden = rows.length < 2; });
+    const states = [...new Set([...(found.some(e => ON_OFF.test(e.entity_id)) ? ["on", "off"] : []), ...found.map(e => e.state)].filter(v => v && !["unknown", "unavailable"].includes(v)))];
+    slist.innerHTML = states.map(v => `<option value="${esc(v)}">${esc(STATE_WORDS[v] || v)}</option>`).join("");
+    hint.textContent = found.length === 1 ? `${found[0].name} is now “${found[0].state}”. Lights and binary sensors (doors, motion) use on and off.`
+      : found.length ? `Now: ${found.map(e => `${e.name} “${e.state}”`).join(", ")}.` : "Pick a light or sensor, then the state that should make the rule go off.";
+  };
+  addEntityRow = (value = "") => {
+    const row = document.createElement("div"); row.className = "re-row";
+    row.innerHTML = `<input class="in" required autocomplete="off" placeholder="light.kitchen" list="rule-entity-list" aria-label="Entity"><button type="button" class="btn icon re-out" aria-label="Remove this entity">${icon("x")}</button>`;
+    const input = $("input", row); setField(input, value); input.addEventListener("input", sync);
+    $(".re-out", row).onclick = () => { row.remove(); sync(); $("input", box).focus(); };
+    $(".re-rows", box).append(row); sync(); return input;
+  };
+  $(".re-add", box).onclick = () => addEntityRow().focus();
+  addEntityRow();
+  entityList().then(l => {
+    list = l; elist.innerHTML = list.slice(0, 600).map(e => `<option value="${esc(e.entity_id)}">${esc(e.name)}</option>`).join(""); sync();
   });
 }
 $("#rule-trigger-type").addEventListener("change", renderTriggerFields);
@@ -45,7 +64,10 @@ function openRule(rule = null) {
   setField($("#rule-id"), rule?.id || ""); setField($("#rule-name"), rule?.name || ""); setField($("#rule-trigger-type"), rule?.trigger?.type || (haMode() ? "state" : "time"));
   setField($("#rule-duration"), String(rule?.duration || 600)); setField($("#rule-quiet-start"), rule?.quiet_start || ""); setField($("#rule-quiet-end"), rule?.quiet_end || "");
   $("#rule-editor-title").textContent = rule ? "Edit rule" : "New rule"; populateRuleForm(rule);
-  if (rule?.trigger?.type === "time") setField($("#rule-at"), rule.trigger.at); else if (rule) { setField($("#rule-entity"), rule.trigger.entity_id); setField($("#rule-to-state"), rule.trigger.to_state); }
+  if (rule?.trigger?.type === "time") setField($("#rule-at"), rule.trigger.at); else if (rule) {
+    $("#rule-entities .re-rows").replaceChildren(); triggerEntities(rule.trigger).forEach(id => addEntityRow(id));
+    setField($("#rule-match"), rule.trigger.match || "any"); setField($("#rule-to-state"), rule.trigger.to_state);
+  }
   if (rule) setField($("#rule-item"), rule.design_id);
   $("#rule-save-status").textContent = ""; $("#rule-editor").hidden = false; $("#new-rule").hidden = true; $("#rule-editor").scrollIntoView({ block: "start", behavior: "smooth" }); $("#rule-name").focus();
 }
@@ -53,7 +75,7 @@ const closeRule = () => { $("#rule-editor").hidden = true; $("#new-rule").hidden
 $("#new-rule").addEventListener("click", () => openRule()); $$(".close-rule").forEach(el => el.addEventListener("click", closeRule));
 $("#rule-form").addEventListener("submit", async e => {
   e.preventDefault(); const type = $("#rule-trigger-type").value;
-  const trigger = type === "time" ? { type, at: $("#rule-at").value } : { type, entity_id: $("#rule-entity").value.trim(), to_state: $("#rule-to-state").value.trim() };
+  const trigger = type === "time" ? { type, at: $("#rule-at").value } : { type, entity_ids: pickedEntities(), match: $("#rule-match").value, to_state: $("#rule-to-state").value.trim() };
   const id = $("#rule-id").value, existing = id ? state.rules.find(r => r.id === id) : null;
   const body = { name: $("#rule-name").value.trim(), design_id: $("#rule-item").value, trigger, target_device_ids: $$("#rule-targets input:checked").map(i => i.value), duration: $("#rule-duration").value === "until_change" ? "until_change" : Number($("#rule-duration").value), quiet_start: $("#rule-quiet-start").value || null, quiet_end: $("#rule-quiet-end").value || null, example: false, enabled: existing ? existing.enabled !== false : true };
   try { await api(`rules${id ? `/${id}` : ""}`, json(id ? "PUT" : "POST", body)); await refresh("rules"); closeRule(); toast("Rule saved."); }
@@ -67,9 +89,15 @@ const VERBS = {
 };
 function whenText(t) {
   if (t.type === "time") return `Every day at <b>${esc(t.at)}</b>`;
-  const name = names[t.entity_id] || t.entity_id, verbs = VERBS[classes[t.entity_id]] || ["turns on", "turns off"];
-  const word = { on: verbs[0], off: verbs[1] }[t.to_state];
-  return `<b>${esc(name)}</b> ${word ? esc(word) : `becomes <b>“${esc(t.to_state)}”</b>`}`;
+  const ids = triggerEntities(t), called = ids.map(id => names[id] || id);
+  const become = `<b>“${esc(t.to_state)}”</b>`, onOff = ["on", "off"].includes(t.to_state) && ids.every(id => ON_OFF.test(id));
+  if (ids.length > 1) {
+    const some = called.length > 4 ? [...called.slice(0, 3), `${called.length - 3} more`] : called, all = t.match === "all";
+    const text = `<b>${esc(some.slice(0, -1).join(", "))}</b> ${all ? "and" : "or"} <b>${esc(some.at(-1))}</b>`;
+    return all ? `${text} are all ${onOff ? t.to_state : become}` : `${text} ${onOff ? `turns ${t.to_state}` : `becomes ${become}`}`;
+  }
+  const verbs = VERBS[classes[ids[0]]] || ["turns on", "turns off"], word = { on: verbs[0], off: verbs[1] }[t.to_state];
+  return `<b>${esc(called[0])}</b> ${word ? esc(word) : `becomes ${become}`}`;
 }
 async function addExampleRule() {
   try { await api("rules/example", { method: "POST" }); await refresh("rules"); toast("Example rule added. It is off until you turn it on."); }
