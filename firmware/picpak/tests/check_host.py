@@ -207,6 +207,26 @@ def check_presses(host):
     ):
         answer = host.ask(f"moves {looks}").split()
         assert answer == [str(pause) for pause in pauses], (name, answer)
+    # What two real frames measured on 27 December 2026, and what should be told: S started, D done, G gone.
+    wall = "30:3886,30:3886,5:3883,5:3883,5:3884,5:3880,5:3883"
+    climb = "5:4064,3:4119,5:4133,5:4141,5:4144,5:4148,5:4158,5:4158,5:4173,5:4176,5:4178"
+    full = "5:4144,5:4131,1:4128"
+    for name, seen, told in (
+        ("from 62% to full", f"{wall},{climb},{full}", ".......S..........D53.."),
+        ("unplugged when full", f"{wall},{climb},{full},9:4129m,30:4128", ".......S..........D53..G."),
+        ("unplugged half-way", f"{wall},5:4064,3:4119,5:4133,2:4040m,30:3990,30:3985", ".......S..G.."),
+        ("half-way, but not felt", f"{wall},5:4064,3:4119,5:4133,5:4010,30:3990", ".......S..G."),
+        ("moved while charging", f"{wall},5:4064,3:4119m,5:4133m,5:4141", ".......S..."),
+        ("a full one", "5:4128,5:4129,3:4160m,5:4131,30:4129,9:4129m", "..SD5.G"),
+        ("lying on a shelf", "30:4129,5:4129,5:4126,1:4119r,30:4129,5:4133,30:4090", "......."),
+        ("a visit right after a refresh", "30:3700,1:3685r,1:3684r,30:3700", "...."),
+        ("a computer", "30:3883,1:4060mc,30:4100c,1:4060m,30:4040", "....."),
+        ("from the charger to a computer", "30:3883,1:4060m,5:4070mc,30:4100c", ".SG."),
+        ("in again after full", "30:3883,1:4064m,50:4170,5:4140,30:4129,600:4125m,1:4158", ".S.D55.GS"),
+    ):
+        answer = host.ask(f"charge {seen}")
+        assert answer == told, (name, answer, told)
+    assert [host.ask(f"minutes {n}") for n in (0, 55, 60, 125)] == ["", "55 min", "1 h 0 min", "2 h 5 min"]
     # Full without the cable, almost full, half-way the straight part, the old points, empty.
     levels = [int(host.ask(f"battery {mv}")) for mv in (4200, 4130, 4128, 4040, 3950, 3900, 3600, 3400, 3000)]
     assert levels == [100, 100, 100, 88, 75, 65, 8, 0, 0], levels

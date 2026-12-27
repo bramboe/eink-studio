@@ -6,6 +6,7 @@
 // The radios and the panel never run at the same time: together they pull the battery below what the board needs.
 #include "app_link.h"
 #include "button_event.h"
+#include "charge.h"
 #include "config_store.h"
 #include "defaults.h"
 #include "epd_driver.h"
@@ -46,7 +47,11 @@ RTC_DATA_ATTR static uint8_t s_wifi_misses, s_bluetooth_misses;
 RTC_DATA_ATTR static uint32_t s_wakes;
 RTC_DATA_ATTR static bool s_computer_seen;   // its screen was shown, and the cable has not been out since
 RTC_DATA_ATTR static move_budget_t s_moving;
-RTC_DATA_ATTR static uint32_t s_after_pause_s;   // what is left to sleep when the frame only woke up to feel again
+RTC_DATA_ATTR static uint32_t s_visit_due_s;     // when the app expects the frame, on the clock that goes on in sleep
+RTC_DATA_ATTR static bool s_short_sleep;         // it only sleeps until something else than the visit
+RTC_DATA_ATTR static charge_t s_charge;
+RTC_DATA_ATTR static bool s_charge_shown, s_charge_dismissed;   // its screen is on the panel; not again until the cable was out
+RTC_DATA_ATTR static char s_behind[CONFIG_ETAG_MAX];            // the image kept for after it
 // Survives the restart that ends the setup.
 #define JUST_SET_UP 0x53545544u
 RTC_NOINIT_ATTR static uint32_t s_just_set_up;
@@ -202,6 +207,7 @@ static bool show_computer(const char *etag, btn_gesture_t *gesture) {
 }
 
 static void obey_hold(btn_gesture_t gesture) {
+    if (gesture == BTN_GESTURE_SETUP) s_charge_shown = false;
     if (gesture == BTN_GESTURE_ORIGINAL) origin_restore();   // returns only when that failed
     if (gesture == BTN_GESTURE_SETUP) run_setup();
 }
@@ -210,11 +216,67 @@ static void sleep_and_watch(uint32_t seconds) {
     power_watch_button(app_link_wants_double());
     uint32_t pause = move_pause_left(&s_moving, power_clock_s());
     power_watch_motion(!pause);
-    if (pause && ++pause + SLEEP_INTERVAL_MIN_S < seconds) {
-        s_after_pause_s = seconds - pause;
-        seconds = pause;
-    }
-    power_deep_sleep(seconds);
+    uint32_t until = pause ? pause + 1 : seconds;
+    bool follow = s_charge.phase == CHARGE_BUSY || s_charge_shown;
+    if (follow && until > CHARGE_CHECK_S) until = CHARGE_CHECK_S;
+    s_visit_due_s = power_clock_s() + seconds;
+    s_short_sleep = until + SLEEP_INTERVAL_MIN_S < seconds;
+    power_deep_sleep(s_short_sleep ? until : seconds);
+}
+
+// Sleep for what is left until the visit. Returns when that is due.
+static void sleep_on(void) {
+    uint32_t now = power_clock_s();
+    if (s_visit_due_s > now + SLEEP_INTERVAL_MIN_S) sleep_and_watch(s_visit_due_s - now);
+}
+
+static charge_event_t measure_charge(bool moved) {
+    power_measure_battery();
+    power_prepare_button();
+    bool computer = usb_serial_jtag_is_connected();
+    charge_event_t event = charge_measure(&s_charge, power_battery_mv(), power_clock_s(), moved,
+                                          power_slept_s() >= CHARGE_REST_S, computer);
+    if (s_charge.phase == CHARGE_NO) s_charge_dismissed = false;
+    app_link_charging(s_charge.phase == CHARGE_BUSY ? power_battery_pct(s_charge.rest_mv) : -1);
+    return event;
+}
+
+static bool charge_screen_wanted(charge_event_t event) {
+    return !s_charge_dismissed && (event == CHARGE_STARTED || event == CHARGE_DONE);
+}
+
+// The panel keeps this for as long as it lasts; `behind` is the image that comes after it.
+static void show_charge(const char *behind) {
+    if (!s_charge_shown) strlcpy(s_behind, behind, sizeof s_behind);
+    s_charge_shown = true;
+    esp_err_t err = s_charge.phase == CHARGE_FULL
+        ? screen_show_charged((s_charge.took_s + 30) / 60)
+        : screen_show_charging(power_battery_pct(s_charge.rest_mv));
+    if (err != ESP_OK) s_charge_shown = false;   // the next visit brings the image back
+}
+
+static bool charge_screen_over(charge_event_t event) {
+    if (!s_charge_shown) return false;
+    if (event == CHARGE_GONE || s_charge.phase == CHARGE_NO) return true;
+    return s_charge.phase == CHARGE_FULL && power_clock_s() - s_charge.since_s >= CHARGED_SCREEN_S;
+}
+
+// False: the image is not kept here, so the app has to send it.
+static bool hide_charge(void) {
+    s_charge_shown = false;
+    s_charge_dismissed = s_charge.phase != CHARGE_NO;
+    return s_behind[0] && own_image_load(s_behind, framebuf()) && epd_present(framebuf()) == ESP_OK &&
+           config_image_painted(s_behind) == ESP_OK;
+}
+
+// What a measurement between two visits brings to the panel. False: a visit has to follow.
+static bool follow_charge(charge_event_t event) {
+    if (charge_screen_over(event)) return hide_charge();
+    if (!charge_screen_wanted(event)) return true;
+    char etag[CONFIG_ETAG_MAX];
+    config_get_etag(etag);
+    show_charge(etag);
+    return true;
 }
 
 // Woken by moving. Returns when a visit to the app has to follow.
@@ -224,17 +286,17 @@ static btn_gesture_t after_moving(void) {
     if (gesture != BTN_GESTURE_NONE) return gesture;
     if (computer) s_moving = (move_budget_t){0};
     else move_in_vain(&s_moving, power_clock_s(), (uint32_t)(esp_timer_get_time() / 1000));
-    power_measure_battery();
-    power_prepare_button();
+    charge_event_t charge = measure_charge(true);
     if (computer) {
         char etag[CONFIG_ETAG_MAX];
-        config_get_etag(etag);
+        if (s_charge_shown) strlcpy(etag, s_behind, sizeof etag);
+        else config_get_etag(etag);
+        s_charge_shown = false;
         bool back = show_computer(etag, &gesture);
         obey_hold(gesture);
         if (!back) return BTN_GESTURE_NONE;
-    }
-    uint32_t rest = power_rest_s();
-    if (rest > SLEEP_INTERVAL_MIN_S) sleep_and_watch(rest);
+    } else if (!follow_charge(charge)) return BTN_GESTURE_NONE;
+    sleep_on();
     return BTN_GESTURE_NONE;   // the visit was due anyway
 }
 
@@ -261,24 +323,32 @@ void app_main(void) {
     ESP_ERROR_CHECK(settings);
     origin_count_start();
     led_init();
-    uint32_t after_pause_s = power_woken_by_timer() ? s_after_pause_s : 0;
-    s_after_pause_s = 0;
-    if (!power_woken_by_motion() && !after_pause_s) led_ack();
+    bool between = s_short_sleep && power_woken_by_timer();   // two visits
+    s_short_sleep = false;
+    if (!power_woken_by_motion() && !between) led_ack();
     bool just_set_up = reason == ESP_RST_SW && s_just_set_up == JUST_SET_UP;
     s_just_set_up = 0;
 
     btn_gesture_t gesture = power_boot_gesture(origin_present(), app_link_wants_double());
-    if (gesture == BTN_GESTURE_NONE && after_pause_s) sleep_and_watch(after_pause_s);
+    if (gesture == BTN_GESTURE_NONE && between && follow_charge(measure_charge(false))) sleep_on();
     if (gesture == BTN_GESTURE_MOVED) gesture = after_moving();
     if (gesture == BTN_GESTURE_ORIGINAL) origin_restore();
-    power_measure_battery();
-    power_prepare_button();
+    if (s_charge_shown && (gesture == BTN_GESTURE_SINGLE || gesture == BTN_GESTURE_DOUBLE || gesture == BTN_GESTURE_LONG)) {
+        // A press only takes the charging screen away, like the one of the computer.
+        s_moving = (move_budget_t){0};
+        gesture = BTN_GESTURE_NONE;
+        if (hide_charge()) sleep_on();
+    }
+    charge_event_t charge = measure_charge(false);
     if (reason == ESP_RST_BROWNOUT) {
         ESP_LOGW(TAG, "the supply dropped; resting first");
         power_deep_sleep(BROWNOUT_RECOVERY_SLEEP_S);
     }
     battery_gate(gesture);
-    if (gesture == BTN_GESTURE_SETUP || s_code_accepted || !config_is_set_up()) run_setup();
+    if (gesture == BTN_GESTURE_SETUP || s_code_accepted || !config_is_set_up()) {
+        s_charge_shown = false;
+        run_setup();
+    }
 
     bool trial = config_is_set_up() && updater_on_trial();
     if (s_update_next && gesture == BTN_GESTURE_NONE && !trial) update_wake();
@@ -308,18 +378,27 @@ void app_main(void) {
     if (result == LINK_NEW_IMAGE) strlcpy(etag, app_link_new_etag(), sizeof etag);
     else config_get_etag(etag);
     bool kept = result == LINK_NEW_IMAGE && own_image_save(etag, framebuf());
+    if (result == LINK_NEW_IMAGE && s_charge_shown) strlcpy(s_behind, kept ? etag : "", sizeof s_behind);
+    bool settled = !trial && !just_set_up && !app_link_update_offered() && result != LINK_UNKNOWN;
+    bool over = charge_screen_over(charge);
+    if (over && result == LINK_NEW_IMAGE) s_charge_shown = s_charge_dismissed = false;   // painted below
 
     if (computer && (kept || result == LINK_SAME)) {
         if (!show_computer(etag, &gesture)) {
             obey_hold(gesture);
             sleep_s = SLEEP_INTERVAL_MIN_S;   // the app sends the image again
         }
-    } else if (result == LINK_NEW_IMAGE) {
+    } else if (over && result != LINK_NEW_IMAGE) {
+        if (!hide_charge()) sleep_s = SLEEP_INTERVAL_MIN_S;
+    } else if (settled && charge_screen_wanted(charge)) {
+        show_charge(result == LINK_NEW_IMAGE && !kept ? "" : etag);
+    } else if (result == LINK_NEW_IMAGE && !s_charge_shown) {
         esp_err_t err = config_set_splash(SPLASH_UNKNOWN);
         if (err == ESP_OK) err = epd_present(framebuf());
         if (err == ESP_OK) app_link_painted();
         else ESP_LOGW(TAG, "image not shown: %s; trying again next time", esp_err_to_name(err));
     } else if (result == LINK_UNKNOWN && config_get_splash() != SPLASH_READY) {
+        s_charge_shown = false;
         screen_show_ready();
     }
     s_update_next = app_link_update_offered();

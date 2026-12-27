@@ -223,6 +223,8 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
         # Older firmware only knows the percentage.
         seen["battery_mv"] = _number(payload.get("battery_mv"), 1, 9999)
         seen["usb_host"] = payload.get("usb_host") is True
+        charging = payload.get("charging")  # from firmware 0.1.12
+        seen["charging"] = charging if isinstance(charging, bool) else None
         if battery is not None:
             seen["battery_percent"] = battery
             moves = _number(payload.get("moves"), 0, 999)

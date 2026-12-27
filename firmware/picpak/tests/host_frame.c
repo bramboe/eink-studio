@@ -7,6 +7,7 @@
 #include "battpct.h"
 #include "board.h"
 #include "button_gesture.h"
+#include "charge.h"
 #include "frame_name.h"
 #include "link_plan.h"
 #include "move_budget.h"
@@ -74,6 +75,24 @@ int main(void) {
                 printf("%u ", move_pause_left(&budget, now));
             }
             printf("\n"); fflush(stdout);
+        } else if (sscanf(line, "charge %1023s", c) == 1) {   // MINUTES:MV and signs: m moved, c computer, r not rested
+            charge_t charge = {0};
+            uint32_t now = 1000;
+            for (char *s = strtok(c, ","); s; s = strtok(NULL, ",")) {
+                unsigned minutes, mv;
+                char signs[8] = "";
+                if (sscanf(s, "%u:%u%7s", &minutes, &mv, signs) < 2) return 9;
+                now += minutes * 60;
+                charge_event_t event = charge_measure(&charge, (int)mv, now, strchr(signs, 'm') != NULL,
+                                                      !strchr(signs, 'r'), strchr(signs, 'c') != NULL);
+                putchar(".SDG"[event]);
+                if (event == CHARGE_DONE) printf("%u", (unsigned)(charge.took_s / 60));
+            }
+            printf("\n"); fflush(stdout);
+        } else if (sscanf(line, "minutes %u", &limit) == 1) {
+            char text[24];
+            screen_minutes(text, sizeof text, limit);
+            printf("%s\n", text); fflush(stdout);
         } else if (sscanf(line, "battery %u", &limit) == 1) {
             printf("%d\n", battpct((int)limit)); fflush(stdout);
         } else if (sscanf(line, "newer %63s %63s", a, b) == 2) {

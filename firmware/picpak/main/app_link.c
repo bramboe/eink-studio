@@ -196,15 +196,20 @@ static bool read_offer(const cJSON *update) {
     return true;
 }
 
+static int s_charging_from = -1;
+void app_link_charging(int from_pct) { s_charging_from = from_pct; }
+
 // How this frame is doing. free() the text.
 static char *make_report(press_t press, const char *problem, int rssi, const char *etag) {
     cJSON *body = cJSON_CreateObject();
     int mv = power_battery_mv();
     if (mv > 0) {
-        cJSON_AddNumberToObject(body, "battery_pct", power_battery_pct(mv));
+        // A charger lifts the voltage, so while it does, only the last percentage without it is true.
+        cJSON_AddNumberToObject(body, "battery_pct", s_charging_from >= 0 ? s_charging_from : power_battery_pct(mv));
+        cJSON_AddBoolToObject(body, "charging", s_charging_from >= 0);
         cJSON_AddNumberToObject(body, "battery_mv", mv);
     }
-    // A computer talks to the frame every millisecond. A plain charger does not, and nothing else tells of it.
+    // A computer talks to the frame every millisecond. A plain charger does not; charge.h finds it another way.
     cJSON_AddBoolToObject(body, "usb_host", usb_serial_jtag_is_connected());
     cJSON_AddNumberToObject(body, "moves", s_moves);
     const spare_pin_t *spare = power_spare_pins();

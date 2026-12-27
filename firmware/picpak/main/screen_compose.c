@@ -5,6 +5,7 @@
 #include "screen_glyphs.h"
 #include "board.h"
 #include <stddef.h>
+#include <stdio.h>
 #include <string.h>
 
 // Keep in step with tools/make_screens.py.
@@ -40,6 +41,13 @@ static int put(uint8_t *fb, const screen_glyph_t *g, int x, int y) {
 
 void screen_put(uint8_t *fb, int x, int y, const char *text) {
     for (; *text; text++) x += put(fb, find(name_font, COUNT(name_font), *text), x, y);
+}
+
+void screen_minutes(char *out, size_t size, uint32_t minutes) {
+    unsigned hours = (unsigned)(minutes / 60), rest = (unsigned)(minutes % 60);
+    if (!minutes) out[0] = '\0';
+    else if (hours) snprintf(out, size, "%u h %u min", hours, rest);
+    else snprintf(out, size, "%u min", rest);
 }
 
 void screen_compose(uint8_t *fb, const uint8_t *base, const char *code, const char *name) {
