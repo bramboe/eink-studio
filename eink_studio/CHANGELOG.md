@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.59
+
+### Added
+- *Obsidian*: a note in your vault says what a screen shows and how, such as the recipes of the week. Give a note the property `eink` with `week`, `today`, `list` or `note`. *Today* shows tonight's dish, the ingredients from the recipe it links to, and tomorrow. Examples to copy are under *Settings → Sources → Obsidian*, and every property is in [Data sources](https://github.com/bramboe/eink-studio/blob/main/docs/Data%20sources.md#obsidian).
+- Choose your own source folder by clicking through the folders of Home Assistant, network storage included. The app keeps a copy of the notes and looks for changes every five minutes, so screens go on when the source is away. It never changes your vault.
+
+### Good to know
+- The app now reads the `share` and `media` folders of Home Assistant, read-only.
+- Home Assistant cannot open iCloud or Obsidian Sync by itself. A vault on another computer or a NAS can be added in Home Assistant under *Settings → System → Storage*, with *Share* as its use.
+- The copy of your notes is part of backups of the app. *Disconnect* deletes it.
+- This has not been tried with a real vault in Home Assistant yet.
+
 ## 0.1.58
 
 ### Changed
