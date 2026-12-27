@@ -7,12 +7,15 @@
 #include "battpct.h"
 #include "button_watch.h"
 #include "led.h"
+#include "motion.h"
 
 #include <stdlib.h>   // qsort
 #include "driver/gpio.h"
 #include "esp_adc/adc_oneshot.h"
 #include "esp_adc/adc_cali.h"
 #include "esp_adc/adc_cali_scheme.h"
+#include "esp_attr.h"
+#include "esp_rtc_time.h"
 #include "esp_sleep.h"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -130,11 +133,10 @@ static btn_gesture_t double_press(void) {
     return BTN_GESTURE_DOUBLE;
 }
 
-static btn_gesture_t first_press(bool has_original) {
-    bool woken_by_button = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_GPIO;
+static btn_gesture_t first_press(bool has_original, bool pressed_before) {
     power_prepare_button();
     // A quick tap is over before the frame has started: the wake-up itself tells it was pressed.
-    if (!power_button_held()) return woken_by_button ? BTN_GESTURE_SINGLE : BTN_GESTURE_NONE;
+    if (!power_button_held()) return pressed_before ? BTN_GESTURE_SINGLE : BTN_GESTURE_NONE;
     // The light tells how long it has been held: off, on (long press at 5 s), blinking fast (setup at 10 s),
     // and on again where the original program can come back (20 s).
     const int longest = (has_original ? BTN_ORIGINAL_HOLD_MS : BTN_SETUP_HOLD_MS) + 3000;
@@ -154,19 +156,45 @@ static btn_gesture_t first_press(bool has_original) {
     return gesture;
 }
 
+static btn_gesture_t whole_press(bool has_original, bool may_double, bool pressed_before) {
+    btn_gesture_t gesture = first_press(has_original, pressed_before);
+    return gesture == BTN_GESTURE_SINGLE && may_double && pressed_again() ? double_press() : gesture;
+}
+
+btn_gesture_t power_press_now(bool has_original, bool may_double) {
+    return whole_press(has_original, may_double, true);
+}
+
+bool power_woken_by_motion(void) {
+    uint64_t pins = esp_sleep_get_gpio_wakeup_status();
+    return (pins & (1ULL << PIN_MOTION_INT)) && !(pins & (1ULL << PIN_BTN));
+}
+
 btn_gesture_t power_boot_gesture(bool has_original, bool may_double) {
     bool again_since;
     btn_early_t early = button_watch_result(&again_since);   // before the pin is set up again, which forgets it
+    if (early == BTN_EARLY_MOVED) {
+        power_prepare_button();
+        if (!again_since && !power_button_held()) return BTN_GESTURE_MOVED;
+        return whole_press(has_original, may_double, true);   // pressed while the frame was starting
+    }
     if (may_double && early != BTN_EARLY_NOTHING) {
         power_prepare_button();
         if (early == BTN_EARLY_TWICE || again_since || power_button_held()) return double_press();
     }
-    btn_gesture_t gesture = first_press(has_original);
-    return gesture == BTN_GESTURE_SINGLE && may_double && pressed_again() ? double_press() : gesture;
+    return whole_press(has_original, may_double, esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_GPIO);
 }
 
-static bool s_watch;
+static bool s_watch, s_motion;
+RTC_DATA_ATTR static bool s_motion_on;
+RTC_DATA_ATTR static uint64_t s_due_us;   // on the clock that goes on while the frame sleeps
 void power_watch_button(bool watch) { s_watch = watch; }
+void power_watch_motion(bool watch) { s_motion = watch; }
+
+uint32_t power_rest_s(void) {
+    uint64_t now = esp_rtc_get_time_us();
+    return s_due_us > now ? (uint32_t)((s_due_us - now) / 1000000ULL) : 0;
+}
 
 static void enter_deep_sleep(uint32_t seconds) {
     // Zero: only the button wakes the frame.
@@ -186,9 +214,15 @@ static void enter_deep_sleep(uint32_t seconds) {
     uint64_t timer_us = (uint64_t)seconds * 1000000ULL;
     ESP_LOGI(TAG, "deep sleep %.3f s (button wake armed)", (double)timer_us / 1000000.0);
     esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
+    // The watch at the wake-up tells a press from moving, so without it the sensor stays off.
+    bool motion = s_motion && motion_arm();
+    if (!motion && s_motion_on) motion_off();
+    s_motion_on = motion;
     if (timer_us) esp_sleep_enable_timer_wakeup(timer_us);
     esp_deep_sleep_enable_gpio_wakeup(1ULL << PIN_BTN, ESP_GPIO_WAKEUP_GPIO_LOW);
-    if (s_watch) button_watch_arm();
+    if ((s_watch || motion) && button_watch_arm(s_watch) && motion)
+        esp_deep_sleep_enable_gpio_wakeup(1ULL << PIN_MOTION_INT, ESP_GPIO_WAKEUP_GPIO_HIGH);
+    s_due_us = esp_rtc_get_time_us() + timer_us;
     esp_deep_sleep_start();
 }
 

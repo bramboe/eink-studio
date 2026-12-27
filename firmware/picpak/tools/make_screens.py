@@ -23,6 +23,7 @@ BLACK, WHITE, YELLOW, RED = (0, 0, 0), (255, 255, 255), (255, 255, 0), (255, 0, 
 CODE_BOX = (24, 106, 376, 178)  # keep in step with CODE_* in screens.c
 NAME_AT = (24, 262)  # keep in step with NAME_* in screens.c
 CODE_SIZE, NAME_SIZE = 64, 18
+VALUES_AT = (130, 116, 142)  # left, battery, firmware; keep in step with screens.c
 
 
 def font(size: int, bold: bool = False):
@@ -110,6 +111,23 @@ def battery() -> Image.Image:
     return img
 
 
+def computer() -> Image.Image:
+    img, draw = canvas()
+    lines(draw, 92, ["Connected to a computer"], 26, bold=True)
+    ascent = font(NAME_SIZE * 4, True).getmetrics()[0] // 4
+    for label, top in zip(("Battery", "Firmware"), VALUES_AT[1:]):
+        assert write(draw, 24, top + ascent, label, NAME_SIZE) <= VALUES_AT[0] - 30
+    lines(
+        draw,
+        188,
+        ["Your image comes back when you unplug,", "press the button, or after 5 minutes."],
+        16,
+        22,
+    )
+    lines(draw, 238, ["Other Wi-Fi? Hold the button for 10 seconds."], 16)
+    return img
+
+
 def glyphs(chars: str, size: int, bold: bool) -> list[tuple[str, int, int, bytes]]:
     rows = []
     for ch in chars:
@@ -136,7 +154,13 @@ def main() -> None:
     args = parser.parse_args()
     assets = HERE / "main" / "assets"
     assets.mkdir(exist_ok=True)
-    for name, draw in {"setup": setup, "accepted": accepted, "ready": ready, "battery": battery}.items():
+    for name, draw in {
+        "setup": setup,
+        "accepted": accepted,
+        "ready": ready,
+        "battery": battery,
+        "computer": computer,
+    }.items():
         img = draw()
         (assets / f"screen_{name}.bin").write_bytes(render_flat(img.tobytes()).frame)
         if args.preview:
@@ -148,7 +172,7 @@ def main() -> None:
         "typedef struct { char ch; uint8_t width, height; const uint8_t *bits; } screen_glyph_t;\n"
         + c_font("code_font", glyphs("0123456789", CODE_SIZE, True))
         + "\n"
-        + c_font("name_font", glyphs("PicPak 0123456789ABCDEF:", NAME_SIZE, True))
+        + c_font("name_font", glyphs("PicPak 0123456789ABCDEF:.%", NAME_SIZE, True))
         + "\n"
     )
     (HERE / "main" / "screen_glyphs.h").write_text(header, encoding="ascii")

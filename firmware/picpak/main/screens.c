@@ -4,6 +4,7 @@
 #include "screens.h"
 #include "board.h"
 #include "config_store.h"
+#include "defaults.h"
 #include "epd_driver.h"
 #include "framebuf.h"
 #include "esp_log.h"
@@ -16,6 +17,12 @@ extern const uint8_t _binary_screen_setup_bin_start[];
 extern const uint8_t _binary_screen_accepted_bin_start[];
 extern const uint8_t _binary_screen_ready_bin_start[];
 extern const uint8_t _binary_screen_battery_bin_start[];
+extern const uint8_t _binary_screen_computer_bin_start[];
+
+// Keep in step with VALUES_AT in tools/make_screens.py.
+#define VALUE_X    130
+#define BATTERY_Y  116
+#define FIRMWARE_Y 142
 
 void screen_frame_name(char out[16]) {
     uint8_t mac[6] = {0};
@@ -23,10 +30,13 @@ void screen_frame_name(char out[16]) {
     snprintf(out, 16, "PicPak %02X:%02X", mac[4], mac[5]);
 }
 
-static esp_err_t show(splash_t which, const uint8_t *base, const char *code) {
+static void compose(const uint8_t *base, const char *code) {
     char name[16];
     screen_frame_name(name);
     screen_compose(framebuf(), base, code, name);
+}
+
+static esp_err_t paint(splash_t which) {
     // First forget the image: if the power goes during the refresh, the next check brings it back.
     esp_err_t err = config_set_splash(SPLASH_UNKNOWN);
     if (err == ESP_OK) err = epd_present(framebuf());
@@ -35,9 +45,23 @@ static esp_err_t show(splash_t which, const uint8_t *base, const char *code) {
     return err;
 }
 
+static esp_err_t show(splash_t which, const uint8_t *base, const char *code) {
+    compose(base, code);
+    return paint(which);
+}
+
 esp_err_t screen_show_setup(const char code[7]) { return show(SPLASH_SETUP, _binary_screen_setup_bin_start, code); }
 esp_err_t screen_show_accepted(const char code[7]) {
     return show(SPLASH_ACCEPTED, _binary_screen_accepted_bin_start, code);
 }
 esp_err_t screen_show_ready(void) { return show(SPLASH_READY, _binary_screen_ready_bin_start, NULL); }
 esp_err_t screen_show_battery(void) { return show(SPLASH_LOW_BATTERY, _binary_screen_battery_bin_start, NULL); }
+
+esp_err_t screen_show_computer(int battery_pct) {
+    char value[12];
+    compose(_binary_screen_computer_bin_start, NULL);
+    snprintf(value, sizeof value, "%d%%", battery_pct);
+    screen_put(framebuf(), VALUE_X, BATTERY_Y, value);
+    screen_put(framebuf(), VALUE_X, FIRMWARE_Y, FW_VERSION);
+    return paint(SPLASH_COMPUTER);
+}

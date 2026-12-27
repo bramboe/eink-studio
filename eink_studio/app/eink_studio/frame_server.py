@@ -225,7 +225,8 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
         seen["usb_host"] = payload.get("usb_host") is True
         if battery is not None:
             seen["battery_percent"] = battery
-            battery_log.record(settings, device["id"], battery, seen["battery_mv"], seen["usb_host"])
+            moves = _number(payload.get("moves"), 0, 999)
+            battery_log.record(settings, device["id"], battery, seen["battery_mv"], seen["usb_host"], moves)
         version = payload.get("fw_version")
         if isinstance(version, str) and version:
             seen["firmware"] = {"mode": wifi_frames.MODE, "version": version[:20]}

@@ -5,7 +5,7 @@
 #pragma once
 
 #ifndef FW_VERSION
-#define FW_VERSION                 "0.1.9"
+#define FW_VERSION                 "0.1.10"
 #endif
 #define DEVICE_KIND                "picpak_studio"   // how the app recognises this firmware
 
@@ -34,6 +34,10 @@
 #define BLE_CALL_MS                12000             // nobody connected: no proxy near, or Home Assistant is away
 #define BLE_RETURN_MS              30000             // the connection was lost: wait this long for another
 #define BLE_VISIT_MS               45000             // whatever happens
+
+#define COMPUTER_SCREEN_S          300               // then the own image returns, also with the cable still in
+#define COMPUTER_STEADY_MS         500               // a computer speaks every millisecond
+#define COMPUTER_GONE_MS           2000
 
 #define SETUP_TIMEOUT_S            600
 #define FIRST_LINK_WAIT_S          240               // right after setup: stay awake while the user adds the frame

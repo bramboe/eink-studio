@@ -5,8 +5,9 @@
 #include <stdbool.h>
 #include "button_gesture.h"
 
-void button_watch_arm(void);   // right before the deep sleep; holds for one sleep
+// Right before the deep sleep; holds for one sleep. `second`: also wait for a second press. False: not possible.
+bool button_watch_arm(bool second);
 
-// What was seen since the button woke the frame, once. `again_since`: pressed again while the frame started. Ask
+// What was seen since the button or the motion sensor woke the frame, once. `again_since`: pressed again while the frame started. Ask
 // before the pin is set up again.
 btn_early_t button_watch_result(bool *again_since);

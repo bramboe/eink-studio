@@ -6,8 +6,14 @@
 // Installed over USB there is no original program on the frame, and nothing here does anything.
 #pragma once
 #include <stdbool.h>
+#include <stdint.h>
+#include "esp_partition.h"
 
 bool origin_present(void);
+
+// The photo storage of the original program, and where in it the place for the copy (vault.h) starts. NULL on a frame
+// with our own memory layout.
+const esp_partition_t *origin_photos(uint32_t *vault_start);
 
 // An update needs the place the original program is in. This copies it to unused memory first (vault.h), so it can
 // still come back. Returns NULL, or the reason it cannot.

@@ -12,6 +12,11 @@
 #define PIN_EPD_RST  10
 #define PIN_EPD_BUSY 20
 
+// ── Motion sensor (ST LSM6DS3TR-C), on the same SPI lines as the panel ──
+// Its pins were worked out by varanu5 and, on a real frame, by Alexander Kohlhofer (picpak-semiotic).
+#define PIN_MOTION_CS  7
+#define PIN_MOTION_INT 5   // active-high; can wake the chip
+
 // ── User button (active-low) + battery ADC muxed on same pin ──
 #define PIN_BTN      2
 // Battery sense shares the button pin (GPIO2 = ADC1 channel 2). Reading it

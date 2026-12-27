@@ -28,6 +28,7 @@ static const char *TAG = "app";
 static char s_new_etag[CONFIG_ETAG_MAX];
 static update_offer_t s_offer;
 static bool s_offered;
+RTC_DATA_ATTR static uint16_t s_moves;   // since the app last heard
 RTC_DATA_ATTR static bool s_no_double;   // kept while the frame sleeps; after any other start it waits
 
 typedef struct {
@@ -205,6 +206,7 @@ static char *make_report(press_t press, const char *problem, int rssi, const cha
     }
     // A computer talks to the frame every millisecond. A plain charger does not, and nothing else tells of it.
     cJSON_AddBoolToObject(body, "usb_host", usb_serial_jtag_is_connected());
+    cJSON_AddNumberToObject(body, "moves", s_moves);
     if (rssi < 0) cJSON_AddNumberToObject(body, "rssi", rssi);
     if (etag && etag[0]) cJSON_AddStringToObject(body, "etag", etag);
     cJSON_AddStringToObject(body, "fw_version", FW_VERSION);
@@ -220,7 +222,9 @@ static char *make_report(press_t press, const char *problem, int rssi, const cha
     return text;
 }
 
-// What the app wants from this frame.
+void app_link_moved(void) { if (s_moves < 999) s_moves++; }
+
+// What the app wants from this frame. It has read the report by now.
 static void take_wishes(const cJSON *json, const char *problem, uint32_t *next_s) {
     const cJSON *config = cJSON_GetObjectItemCaseSensitive(json, "config");
     const cJSON *sleep = cJSON_GetObjectItemCaseSensitive(config, "sleep_interval_s");
@@ -231,6 +235,7 @@ static void take_wishes(const cJSON *json, const char *problem, uint32_t *next_s
     if (cJSON_IsString(connection)) config_set_only_bluetooth(!strcmp(connection->valuestring, "ble"));
     if (cJSON_IsBool(twice)) s_no_double = cJSON_IsFalse(twice);
     if (cJSON_IsNumber(next) && next->valueint > 0) *next_s = (uint32_t)next->valueint;
+    if (json) s_moves = 0;
     s_offered = !problem && read_offer(cJSON_GetObjectItemCaseSensitive(json, "update"));
 }
 
@@ -330,5 +335,7 @@ link_result_t app_link_update(uint32_t *next_s) {
     report(server, id, token, none, problem, next_s);
     return LINK_SAME;
 }
+
+const char *app_link_new_etag(void) { return s_new_etag; }
 
 void app_link_painted(void) { config_image_painted(s_new_etag); }

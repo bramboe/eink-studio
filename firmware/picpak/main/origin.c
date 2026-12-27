@@ -4,6 +4,7 @@
 #include "origin.h"
 #include "config_store.h"
 #include "led.h"
+#include "own_image.h"
 #include "vault.h"
 
 #include <string.h>
@@ -46,13 +47,21 @@ static int flash_erase(void *at, uint32_t from, size_t size) {
 }
 
 // Only on a frame that still has the memory layout it was sold with.
-static bool find_vault(vault_flash_t *vault, place_t *place) {
+const esp_partition_t *origin_photos(uint32_t *vault_start) {
     const esp_partition_t *slot = esp_ota_get_next_update_partition(NULL);
     const esp_partition_t *photos = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, "storage");
-    if (!slot || !photos) return false;
+    if (!slot || !photos) return NULL;
     uint32_t start = VAULT_END - VAULT_HEAD - slot->size;
-    if (start < photos->address || photos->address + photos->size < VAULT_END) return false;
-    *place = (place_t){photos, start - photos->address};
+    if (start < photos->address || photos->address + photos->size < VAULT_END) return NULL;
+    *vault_start = start - photos->address;
+    return photos;
+}
+
+static bool find_vault(vault_flash_t *vault, place_t *place) {
+    uint32_t start;
+    const esp_partition_t *photos = origin_photos(&start);
+    if (!photos) return false;
+    *place = (place_t){photos, start};
     *vault = (vault_flash_t){flash_read, flash_write, flash_erase, place};
     return true;
 }
@@ -130,6 +139,7 @@ void origin_restore(void) {
     }
     ESP_LOGW(TAG, "back to the original program");
     trust_next_start();
+    own_image_forget();
     config_forget();
     esp_restart();
 }

@@ -13,7 +13,10 @@
 #include "led.h"
 #include "link_plan.h"
 #include "lowbatt.h"
+#include "motion.h"
+#include "move_budget.h"
 #include "origin.h"
+#include "own_image.h"
 #include "power.h"
 #include "screens.h"
 #include "setup.h"
@@ -21,6 +24,8 @@
 #include "wifi_manager.h"
 
 #include <stdio.h>
+#include <string.h>
+#include "driver/usb_serial_jtag.h"
 #include "esp_attr.h"
 #include "esp_log.h"
 #include "esp_random.h"
@@ -39,6 +44,8 @@ RTC_DATA_ATTR static unsigned s_wrong_codes;
 RTC_DATA_ATTR static bool s_update_next, s_code_accepted, s_update_without_wifi;
 RTC_DATA_ATTR static uint8_t s_wifi_misses, s_bluetooth_misses;
 RTC_DATA_ATTR static uint32_t s_wakes;
+RTC_DATA_ATTR static bool s_computer_seen;   // its screen was shown, and the cable has not been out since
+RTC_DATA_ATTR static uint8_t s_looks_in_vain;
 // Survives the restart that ends the setup.
 #define JUST_SET_UP 0x53545544u
 RTC_NOINIT_ATTR static uint32_t s_just_set_up;
@@ -145,6 +152,85 @@ static void __attribute__((noreturn)) update_wake(void) {
     for (;;) vTaskDelay(portMAX_DELAY);
 }
 
+#define LOOK_MS 50
+
+// Someone moved the frame: maybe to put in a cable. Watch for a computer as long as it moves, with the radio off.
+static btn_gesture_t look_for_computer(bool *computer) {
+    int64_t started = esp_timer_get_time(), moved = started;
+    int steady = 0, ticks = 0;
+    app_link_moved();
+    *computer = false;
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(LOOK_MS));
+        if (power_button_held()) return power_press_now(origin_present(), app_link_wants_double());
+        steady = usb_serial_jtag_is_connected() ? steady + LOOK_MS : 0;
+        if (steady >= COMPUTER_STEADY_MS) {
+            *computer = !s_computer_seen;
+            return BTN_GESTURE_NONE;
+        }
+        int64_t now = esp_timer_get_time();
+        if (++ticks % 5 == 0 && motion_felt()) moved = now;
+        if (move_is_over((uint32_t)((now - started) / 1000), (uint32_t)((now - moved) / 1000))) break;
+    }
+    s_computer_seen = false;
+    return BTN_GESTURE_NONE;
+}
+
+// Tell that a computer is there, then put the own image back. A press ends it early, but does nothing else unless it
+// is held for the setup or the original program. False: the image is not kept here, so the app has to send it.
+static bool show_computer(const char *etag, btn_gesture_t *gesture) {
+    *gesture = BTN_GESTURE_NONE;
+    s_computer_seen = true;
+    led_ack();
+    if (screen_show_computer(power_battery_pct(power_battery_mv())) != ESP_OK) return false;
+    power_prepare_button();
+    for (int shown = 0, gone = 0; shown < COMPUTER_SCREEN_S * 1000; shown += LOOK_MS) {
+        vTaskDelay(pdMS_TO_TICKS(LOOK_MS));
+        if (power_button_held()) {
+            *gesture = power_press_now(origin_present(), false);
+            break;
+        }
+        gone = usb_serial_jtag_is_connected() ? 0 : gone + LOOK_MS;
+        if (gone >= COMPUTER_GONE_MS) {
+            s_computer_seen = false;
+            break;
+        }
+    }
+    if (*gesture == BTN_GESTURE_SETUP || *gesture == BTN_GESTURE_ORIGINAL) return false;
+    return own_image_load(etag, framebuf()) && epd_present(framebuf()) == ESP_OK && config_image_painted(etag) == ESP_OK;
+}
+
+static void obey_hold(btn_gesture_t gesture) {
+    if (gesture == BTN_GESTURE_ORIGINAL) origin_restore();   // returns only when that failed
+    if (gesture == BTN_GESTURE_SETUP) run_setup();
+}
+
+static void sleep_and_watch(uint32_t seconds) {
+    power_watch_button(app_link_wants_double());
+    power_watch_motion(move_may_look(s_looks_in_vain));
+    power_deep_sleep(seconds);
+}
+
+// Woken by moving. Returns when a visit to the app has to follow.
+static btn_gesture_t after_moving(void) {
+    bool computer;
+    btn_gesture_t gesture = look_for_computer(&computer);
+    if (gesture != BTN_GESTURE_NONE) return gesture;
+    if (!computer) s_looks_in_vain = move_in_vain(s_looks_in_vain);
+    power_measure_battery();
+    power_prepare_button();
+    if (computer) {
+        char etag[CONFIG_ETAG_MAX];
+        config_get_etag(etag);
+        bool back = show_computer(etag, &gesture);
+        obey_hold(gesture);
+        if (!back) return BTN_GESTURE_NONE;
+    }
+    uint32_t rest = power_rest_s();
+    if (rest > SLEEP_INTERVAL_MIN_S) sleep_and_watch(rest);
+    return BTN_GESTURE_NONE;   // the visit was due anyway
+}
+
 static uint32_t sleep_after(link_result_t result, uint32_t asked_s) {
     uint32_t usual = config_get_sleep_s();
     if (result == LINK_FAILED) {
@@ -168,11 +254,12 @@ void app_main(void) {
     ESP_ERROR_CHECK(settings);
     origin_count_start();
     led_init();
-    led_ack();
+    if (!power_woken_by_motion()) led_ack();
     bool just_set_up = reason == ESP_RST_SW && s_just_set_up == JUST_SET_UP;
     s_just_set_up = 0;
 
     btn_gesture_t gesture = power_boot_gesture(origin_present(), app_link_wants_double());
+    if (gesture == BTN_GESTURE_MOVED) gesture = after_moving();
     if (gesture == BTN_GESTURE_ORIGINAL) origin_restore();
     power_measure_battery();
     power_prepare_button();
@@ -201,7 +288,23 @@ void app_main(void) {
         if (result == LINK_FAILED) updater_go_back();
         else updater_approve();
     }
-    if (result == LINK_NEW_IMAGE) {
+    uint32_t sleep_s = sleep_after(result, asked_s);
+    if (!usb_serial_jtag_is_connected()) s_computer_seen = false;
+    s_looks_in_vain = move_after_visit(s_looks_in_vain, press.name != NULL);
+
+    // Whoever put in a cable without the frame noticing can press the button.
+    bool computer = press.name && !s_computer_seen && usb_serial_jtag_is_connected() && !app_link_update_offered();
+    char etag[CONFIG_ETAG_MAX];
+    if (result == LINK_NEW_IMAGE) strlcpy(etag, app_link_new_etag(), sizeof etag);
+    else config_get_etag(etag);
+    bool kept = result == LINK_NEW_IMAGE && own_image_save(etag, framebuf());
+
+    if (computer && (kept || result == LINK_SAME)) {
+        if (!show_computer(etag, &gesture)) {
+            obey_hold(gesture);
+            sleep_s = SLEEP_INTERVAL_MIN_S;   // the app sends the image again
+        }
+    } else if (result == LINK_NEW_IMAGE) {
         esp_err_t err = config_set_splash(SPLASH_UNKNOWN);
         if (err == ESP_OK) err = epd_present(framebuf());
         if (err == ESP_OK) app_link_painted();
@@ -211,6 +314,5 @@ void app_main(void) {
     }
     s_update_next = app_link_update_offered();
     if (s_update_next) power_nap();
-    power_watch_button(app_link_wants_double());
-    power_deep_sleep(sleep_after(result, asked_s));
+    sleep_and_watch(sleep_s);
 }

@@ -8,6 +8,7 @@
 #include "button_gesture.h"
 #include "frame_name.h"
 #include "link_plan.h"
+#include "move_budget.h"
 #include "protocomm_security2.h"
 #include "screens.h"
 #include "setup_code.h"
@@ -15,6 +16,7 @@
 #include "update_check.h"
 
 int try_vault(void);   // host_vault.c
+int try_images(void);  // host_image.c
 
 static void answer(const uint8_t *data, ssize_t len) {
     for (ssize_t i = 0; i < len; i++) printf("%02x", data[i]);
@@ -57,6 +59,15 @@ int main(void) {
             printf("%s\n", name); fflush(stdout);
         } else if (!strncmp(line, "vault", 5)) {
             printf("%d\n", try_vault()); fflush(stdout);
+        } else if (!strncmp(line, "images", 6)) {
+            printf("%d\n", try_images()); fflush(stdout);
+        } else if (sscanf(line, "moves %1023s", c) == 1) {   // m: moved in vain, v: a visit, p: a press
+            uint8_t in_vain = 0;
+            for (const char *s = c; *s; s++) {
+                putchar(move_may_look(in_vain) ? '1' : '0');
+                in_vain = *s == 'm' ? move_in_vain(in_vain) : move_after_visit(in_vain, *s == 'p');
+            }
+            printf("\n"); fflush(stdout);
         } else if (sscanf(line, "newer %63s %63s", a, b) == 2) {
             printf("%d\n", update_newer(a, b)); fflush(stdout);
         } else if (!strncmp(line, "signed ", 7)) {   // KEY VERSION SIZE SUM SIGNATURE
@@ -79,8 +90,9 @@ int main(void) {
             for (int i = 0; c[i] && at < 0; i++)
                 if (button_again(&button, c[i] == '#', 10)) at = i;
             printf("%d\n", at); fflush(stdout);
-        } else if (sscanf(line, "early %1023s", c) == 1) {   // the same from the wake-up on, 10 ms a sign
-            btn_watch_t watch = {0};
+        } else if (sscanf(line, "early %1023s", c) == 1 || sscanf(line, "moved %1023s", c) == 1) {
+            // the same from the wake-up on, 10 ms a sign; "moved": the motion sensor woke the frame
+            btn_watch_t watch = {.moved = line[0] == 'm'};
             btn_early_t seen = BTN_EARLY_BUSY;
             for (int i = 0; c[i] && seen == BTN_EARLY_BUSY; i++)
                 for (int ms = 0; ms < 10 && seen == BTN_EARLY_BUSY; ms++) seen = button_early(&watch, c[i] == '#');
