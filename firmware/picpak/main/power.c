@@ -15,6 +15,7 @@
 #include "esp_adc/adc_cali.h"
 #include "esp_adc/adc_cali_scheme.h"
 #include "esp_attr.h"
+#include "esp_rom_sys.h"
 #include "esp_rtc_time.h"
 #include "esp_sleep.h"
 #include "esp_log.h"
@@ -28,15 +29,13 @@ static int cmp_int(const void *a, const void *b) {
     return (*(const int *)a) - (*(const int *)b);
 }
 
-// Read the battery via ADC1_CH2 (GPIO2), curve-fitting calibrated, median of
-// samples for robustness. voltageMv =
-// calibrated pin mV * BATT_DIVIDER (the board's resistor divider).
-static int power_read_mv(void) {
+// Read a pin of ADC1, curve-fitting calibrated, median of samples for robustness.
+static int read_pin_mv(adc_channel_t channel) {
     adc_oneshot_unit_handle_t adc = NULL;
     adc_oneshot_unit_init_cfg_t ucfg = { .unit_id = ADC_UNIT_1 };
     if (adc_oneshot_new_unit(&ucfg, &adc) != ESP_OK) return -1;   // failure sentinel (0 would read as a flat cell)
     adc_oneshot_chan_cfg_t ccfg = { .atten = ADC_ATTEN_DB_12, .bitwidth = ADC_BITWIDTH_DEFAULT };
-    if (adc_oneshot_config_channel(adc, BATT_ADC_CHANNEL, &ccfg) != ESP_OK) {
+    if (adc_oneshot_config_channel(adc, channel, &ccfg) != ESP_OK) {
         adc_oneshot_del_unit(adc);
         return -1;
     }
@@ -45,7 +44,7 @@ static int power_read_mv(void) {
     int s[N], got = 0;
     for (int i = 0; i < N; i++) {
         int r;
-        if (adc_oneshot_read(adc, BATT_ADC_CHANNEL, &r) == ESP_OK) s[got++] = r;
+        if (adc_oneshot_read(adc, channel, &r) == ESP_OK) s[got++] = r;
     }
     if (!got) { adc_oneshot_del_unit(adc); return -1; }
     qsort(s, got, sizeof(int), cmp_int);
@@ -56,7 +55,7 @@ static int power_read_mv(void) {
     adc_cali_handle_t cali = NULL;
     adc_cali_curve_fitting_config_t calcfg = {
         .unit_id  = ADC_UNIT_1,
-        .chan     = BATT_ADC_CHANNEL,
+        .chan     = channel,
         .atten    = ADC_ATTEN_DB_12,
         .bitwidth = ADC_BITWIDTH_DEFAULT,
     };
@@ -72,16 +71,49 @@ static int power_read_mv(void) {
     }
     adc_oneshot_del_unit(adc);
 
+    return pin_mv;
+}
+
+// The battery is on GPIO2, behind the board's resistor divider.
+static int power_read_mv(void) {
+    int pin_mv = read_pin_mv(BATT_ADC_CHANNEL);
+    if (pin_mv < 0) return -1;
     int mv = (int)(pin_mv * BATT_DIVIDER);
-    ESP_LOGI(TAG, "battery: raw_med=%d pin_mv=%d -> mv=%d (BATT_DIVIDER=%.3f)",
-             raw_med, pin_mv, mv, (double)BATT_DIVIDER);
+    ESP_LOGI(TAG, "battery: pin_mv=%d -> mv=%d (BATT_DIVIDER=%.3f)", pin_mv, mv, (double)BATT_DIVIDER);
     return mv;
 }
+
+static spare_pin_t s_spare[SPARE_PINS];
+static bool s_spare_known;
+
+static void listen_to(int pin, gpio_mode_t mode, bool up, bool down) {
+    const gpio_config_t as = {.pin_bit_mask = 1ULL << pin, .mode = mode, .pull_up_en = up, .pull_down_en = down};
+    gpio_config(&as);
+    esp_rom_delay_us(2000);
+}
+
+// The chip's own weak pulls tell a pin that something holds from one that hangs loose. Nothing is ever driven.
+static void read_spare_pins(void) {
+    for (int pin = 0; pin < SPARE_PINS; pin++) {
+        listen_to(pin, GPIO_MODE_INPUT, false, true);
+        int level = gpio_get_level(pin);
+        listen_to(pin, GPIO_MODE_INPUT, true, false);
+        level |= gpio_get_level(pin) << 1;
+        listen_to(pin, GPIO_MODE_DISABLE, false, false);
+        s_spare[pin] = (spare_pin_t){read_pin_mv((adc_channel_t)pin), level};
+        listen_to(pin, GPIO_MODE_DISABLE, false, false);
+    }
+    s_spare_known = true;
+}
+const spare_pin_t *power_spare_pins(void) { return s_spare_known ? s_spare : NULL; }
 
 static int s_batt_mv = -1;   // cached reading; <0 = not yet measured this boot (or read failed -> retry)
 
 // Measure once and cache — call early (before WiFi/EPD load the rail) for an accurate value.
-void power_measure_battery(void) { s_batt_mv = power_read_mv(); }
+void power_measure_battery(void) {
+    s_batt_mv = power_read_mv();
+    read_spare_pins();
+}
 
 int power_battery_mv(void) {
     if (s_batt_mv < 0) {
@@ -91,7 +123,7 @@ int power_battery_mv(void) {
     return s_batt_mv;
 }
 
-// mV -> % via the PhotoPainter Li-Po discharge curve (see battpct.h — granular high-end).
+// mV -> % via the PhotoPainter Li-Po discharge curve (see battpct.h).
 int power_battery_pct(int mv) { return battpct(mv); }
 
 void power_prepare_button(void) {
@@ -170,6 +202,8 @@ bool power_woken_by_motion(void) {
     return (pins & (1ULL << PIN_MOTION_INT)) && !(pins & (1ULL << PIN_BTN));
 }
 
+bool power_woken_by_timer(void) { return esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER; }
+
 btn_gesture_t power_boot_gesture(bool has_original, bool may_double) {
     bool again_since;
     btn_early_t early = button_watch_result(&again_since);   // before the pin is set up again, which forgets it
@@ -191,6 +225,7 @@ RTC_DATA_ATTR static uint64_t s_due_us;   // on the clock that goes on while the
 void power_watch_button(bool watch) { s_watch = watch; }
 void power_watch_motion(bool watch) { s_motion = watch; }
 
+uint32_t power_clock_s(void) { return (uint32_t)(esp_rtc_get_time_us() / 1000000ULL); }
 uint32_t power_rest_s(void) {
     uint64_t now = esp_rtc_get_time_us();
     return s_due_us > now ? (uint32_t)((s_due_us - now) / 1000000ULL) : 0;

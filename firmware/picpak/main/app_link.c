@@ -207,6 +207,12 @@ static char *make_report(press_t press, const char *problem, int rssi, const cha
     // A computer talks to the frame every millisecond. A plain charger does not, and nothing else tells of it.
     cJSON_AddBoolToObject(body, "usb_host", usb_serial_jtag_is_connected());
     cJSON_AddNumberToObject(body, "moves", s_moves);
+    const spare_pin_t *spare = power_spare_pins();
+    cJSON *pins = spare ? cJSON_AddArrayToObject(body, "pins") : NULL;
+    for (int i = 0; pins && i < SPARE_PINS; i++) {
+        cJSON_AddItemToArray(pins, cJSON_CreateNumber(spare[i].mv));
+        cJSON_AddItemToArray(pins, cJSON_CreateNumber(spare[i].level));
+    }
     if (rssi < 0) cJSON_AddNumberToObject(body, "rssi", rssi);
     if (etag && etag[0]) cJSON_AddStringToObject(body, "etag", etag);
     cJSON_AddStringToObject(body, "fw_version", FW_VERSION);

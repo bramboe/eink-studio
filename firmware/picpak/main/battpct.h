@@ -1,14 +1,14 @@
 // battpct.h — pure battery mV->% curve (host-testable, no ESP deps).
 // PhotoPainter Li-Po discharge curve: piecewise-linear, non-linear vs charge (flat near the top,
 // steep near empty), for granular high-end readings
-// (100% only at 4200mV, so a nearly-full cell reads 9x% instead of pegging at 100%).
+// Changed for E-Ink Studio: full is 4130 mV. A real frame whose charger had stopped stayed at 4129 mV without the cable.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 varanu5 <https://github.com/varanu5>
 #pragma once
 
 static inline int battpct(int mv) {
     static const struct { int mv; int pct; } CURVE[] = {
-        {4200, 100}, {4150, 95}, {4100, 90}, {4050, 85}, {4000, 80}, {3950, 75},
+        {4130, 100}, {3950, 75},
         {3900, 65}, {3850, 55}, {3800, 45}, {3750, 35}, {3700, 25}, {3650, 15},
         {3600, 8}, {3550, 5}, {3500, 2}, {3400, 0},
     };

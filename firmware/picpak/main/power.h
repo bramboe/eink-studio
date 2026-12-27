@@ -10,6 +10,10 @@ void power_measure_battery(void);  // read + cache once (call early, before WiFi
 int  power_battery_mv(void);   // cached Li-Po mV (measures on first call if not yet cached)
 int  power_battery_pct(int mv); // 0..100 via a Li-Po discharge curve (pass mv from power_battery_mv)
 
+// Pins 0 and 1, measured with the battery: the voltage, and what the pin does when it is pulled down and up a little.
+typedef struct { int mv; int level; } spare_pin_t;   // level 0: held low, 3: held high, 2: loose
+const spare_pin_t *power_spare_pins(void);           // NULL: not measured
+
 void power_prepare_button(void);  // Restore GPIO2 to digital input after battery measurement.
 bool power_button_held(void);     // GPIO2 currently pressed (active-low)
 
@@ -26,8 +30,10 @@ void power_watch_button(bool watch);
 // Also wake up when someone moves the frame. Otherwise the sensor is off.
 void power_watch_motion(bool watch);
 bool power_woken_by_motion(void);
+bool power_woken_by_timer(void);
 
 void power_sleep_until_button(void);       // no return
 void power_nap(void);                       // a few seconds: a clean start with an idle radio, no return
 void power_deep_sleep(uint32_t seconds);   // timer + button wake, no return
+uint32_t power_clock_s(void);              // goes on while the frame sleeps
 uint32_t power_rest_s(void);               // what was left of the last sleep when something else ended it

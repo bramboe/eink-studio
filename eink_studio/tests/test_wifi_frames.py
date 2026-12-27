@@ -239,10 +239,10 @@ class WifiFrameTests(Paired, unittest.TestCase):
         path, url = f"/api/v1/device/{self.frame.id}/status", f"/api/devices/{device}/battery"
         before = len(self.client.get(url).json())
         for body in (
-            {"battery_pct": 61, "battery_mv": 3880, "usb_host": True, "moves": 2},
+            {"battery_pct": 61, "battery_mv": 3880, "usb_host": True, "moves": 2, "pins": [12, 0, 3300, 3]},
             {"battery_pct": 60},  # firmware before 0.1.9
             {"battery_mv": 3880},  # not without a percentage
-            {"battery_pct": 59, "battery_mv": "3880", "usb_host": 1, "moves": -1},
+            {"battery_pct": 59, "battery_mv": "3880", "usb_host": 1, "moves": -1, "pins": [12, "0", 1, 3]},
         ):
             self.assertEqual(
                 self.frame.http.post(path, json=body, headers=self.frame.auth()).status_code, 200
@@ -254,8 +254,12 @@ class WifiFrameTests(Paired, unittest.TestCase):
         self.assertEqual((self.device(device)["battery_mv"], self.device(device)["usb_host"]), (None, False))
         kept = self.client.get(url).json()[before:]
         self.assertEqual(
-            [(r["percent"], r["mv"], r["usb"], r["moves"]) for r in kept],
-            [(61, 3880, True, 2), (60, None, False, None), (59, None, False, None)],
+            [(r["percent"], r["mv"], r["usb"], r["moves"], r["pins"]) for r in kept],
+            [
+                (61, 3880, True, 2, [12, 0, 3300, 3]),
+                (60, None, False, None, None),
+                (59, None, False, None, None),
+            ],
         )
         self.assertEqual(self.client.get("/api/devices/nothing/battery").status_code, 404)
         with patch("eink_studio.battery_log.MAX_READINGS", 2):
