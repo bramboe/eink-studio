@@ -13,8 +13,9 @@ int  power_battery_pct(int mv); // 0..100 via a Li-Po discharge curve (pass mv f
 void power_prepare_button(void);  // Restore GPIO2 to digital input after battery measurement.
 bool power_button_held(void);     // GPIO2 currently pressed (active-low)
 
-// What the button said at boot; waits until it is released (see button_gesture.h).
-btn_gesture_t power_boot_gesture(bool has_original);
+// What the button said at boot; waits until it is released (see button_gesture.h). `may_double`: also wait for a
+// second press.
+btn_gesture_t power_boot_gesture(bool has_original, bool may_double);
 
 void power_sleep_until_button(void);       // no return
 void power_nap(void);                       // a few seconds: a clean start with an idle radio, no return

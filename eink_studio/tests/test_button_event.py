@@ -38,9 +38,11 @@ def load():
     registry = fakes["homeassistant.helpers.device_registry"]
     fakes["homeassistant.helpers"].device_registry = registry
     device = types.SimpleNamespace(id="device-1")
-    registry.async_get = lambda hass: types.SimpleNamespace(async_get_device=lambda identifiers: device)
+    registry.async_get = lambda hass: types.SimpleNamespace(
+        async_get_device_by_identifier=lambda identifier, entry_id: device
+    )
     package = types.ModuleType("button_under_test")
-    package.__path__, package.DOMAIN = [], "eink_studio"
+    package.__path__, package.DOMAIN = [str(SOURCE.parent)], "eink_studio"
     with patch.dict(sys.modules, {**fakes, "button_under_test": package}):
         spec = importlib.util.spec_from_file_location("button_under_test.event", SOURCE)
         module = importlib.util.module_from_spec(spec)

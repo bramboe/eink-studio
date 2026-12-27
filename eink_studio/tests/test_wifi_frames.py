@@ -209,6 +209,30 @@ class WifiFrameTests(Paired, unittest.TestCase):
         entries = self.client.get(f"/api/devices/{device}/activity").json()
         self.assertEqual(sum(e["kind"] == "press" for e in entries), 1, entries)
 
+    def test_a_double_press_does_its_own_action(self):
+        device = self.add()
+        self.frame.wake()
+        settings = self.device(device)["settings"]
+        settings["button"]["double"] = {"action": "show_item", "item_id": self.item("black")}
+        self.client.put(f"/api/devices/{device}/settings", json=settings)
+        self.frame.tap("double")
+        self.assertEqual(self.frame.wake(), 200)
+        self.assertEqual(self.frame.panel, bytes(30000))
+        self.assertEqual(self.device(device)["last_press"]["press"], "double")
+
+    def test_a_frame_hears_whether_to_wait_for_a_second_press(self):
+        device = self.add()
+        self.frame.wake()
+        self.assertFalse(self.device(device)["double_press"])  # firmware before 0.1.7 does not say it can
+        path = f"/api/v1/device/{self.frame.id}/status"
+        for action, waits in (("show_status", True), ("none", False)):
+            settings = self.device(device)["settings"]
+            settings["button"]["double"] = {"action": action}
+            self.client.put(f"/api/devices/{device}/settings", json=settings)
+            answer = self.frame.http.post(path, json={"double_press": True}, headers=self.frame.auth())
+            self.assertIs(answer.json()["config"]["double_press"], waits)
+        self.assertTrue(self.device(device)["double_press"])
+
     def test_a_press_whose_action_fails_still_brings_the_image(self):
         device = self.add()
         self.show(device, self.item("red"))

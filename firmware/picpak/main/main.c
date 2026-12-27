@@ -172,7 +172,7 @@ void app_main(void) {
     bool just_set_up = reason == ESP_RST_SW && s_just_set_up == JUST_SET_UP;
     s_just_set_up = 0;
 
-    btn_gesture_t gesture = power_boot_gesture(origin_present());
+    btn_gesture_t gesture = power_boot_gesture(origin_present(), app_link_wants_double());
     if (gesture == BTN_GESTURE_ORIGINAL) origin_restore();
     power_measure_battery();
     power_prepare_button();
@@ -188,6 +188,7 @@ void app_main(void) {
 
     press_t press = {0};
     if (gesture == BTN_GESTURE_SINGLE) press.name = "right";
+    if (gesture == BTN_GESTURE_DOUBLE) press.name = "double";
     if (gesture == BTN_GESTURE_LONG) press.name = "refresh";
     if (press.name) {
         press.event = button_event_next(&s_press_number, esp_random());

@@ -158,6 +158,20 @@ def check_visits(host):
     print("a frame can always find its way back")
 
 
+def check_presses(host):
+    up, down = "." * 10, "#" * 10
+    for name, button, twice in (
+        ("one press", up * 9, False),
+        ("two presses", up + down + up, True),
+        ("first press still down", down + up + down + up, True),
+        ("one press, let go late", down * 3 + up * 6, False),
+        ("a bouncing contact", "#.#..#.##." + up * 8, False),
+        ("a second press that bounces", up + "#.#.##." + down, True),
+    ):
+        assert (int(host.ask(f"again {button}")) >= 0) == twice, name
+    print("a second press is told from a bouncing contact")
+
+
 def main():
     host, rounds = Host(sys.argv[1]), int(sys.argv[2]) if len(sys.argv) > 2 else 300
     started = time.monotonic()
@@ -202,6 +216,7 @@ def main():
 
     assert host.ask("vault") == "0", "the original program can get lost"
     print("the original program survives a power cut at every step")
+    check_presses(host)
     check_visits(host)
     check_updates(host)
 

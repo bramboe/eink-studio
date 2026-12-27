@@ -17,6 +17,7 @@
 #include <string.h>
 #include <strings.h>
 #include "cJSON.h"
+#include "esp_attr.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
 #include "esp_mac.h"
@@ -26,6 +27,7 @@ static const char *TAG = "app";
 static char s_new_etag[CONFIG_ETAG_MAX];
 static update_offer_t s_offer;
 static bool s_offered;
+RTC_DATA_ATTR static bool s_no_double;   // kept while the frame sleeps; after any other start it waits
 
 typedef struct {
     uint8_t *data;
@@ -201,6 +203,7 @@ static char *make_report(press_t press, const char *problem, int rssi, const cha
     if (etag && etag[0]) cJSON_AddStringToObject(body, "etag", etag);
     cJSON_AddStringToObject(body, "fw_version", FW_VERSION);
     cJSON_AddTrueToObject(body, "bluetooth");   // this version can also visit that way
+    cJSON_AddTrueToObject(body, "double_press");   // and knows this press
     if (problem) cJSON_AddStringToObject(body, "update_error", problem);
     if (press.name) {
         cJSON_AddStringToObject(body, "button", press.name);
@@ -216,9 +219,11 @@ static void take_wishes(const cJSON *json, const char *problem, uint32_t *next_s
     const cJSON *config = cJSON_GetObjectItemCaseSensitive(json, "config");
     const cJSON *sleep = cJSON_GetObjectItemCaseSensitive(config, "sleep_interval_s");
     const cJSON *connection = cJSON_GetObjectItemCaseSensitive(config, "connection");
+    const cJSON *twice = cJSON_GetObjectItemCaseSensitive(config, "double_press");
     const cJSON *next = cJSON_GetObjectItemCaseSensitive(json, "next_poll_s");
     if (cJSON_IsNumber(sleep) && sleep->valueint > 0) config_set_sleep_s((uint32_t)sleep->valueint);
     if (cJSON_IsString(connection)) config_set_only_bluetooth(!strcmp(connection->valuestring, "ble"));
+    if (cJSON_IsBool(twice)) s_no_double = cJSON_IsFalse(twice);
     if (cJSON_IsNumber(next) && next->valueint > 0) *next_s = (uint32_t)next->valueint;
     s_offered = !problem && read_offer(cJSON_GetObjectItemCaseSensitive(json, "update"));
 }
@@ -301,6 +306,8 @@ static int get_part(void *with, unsigned part, uint8_t *out, size_t cap) {
     answer_t answer = {.data = out, .cap = cap};
     return call(from->server, path, from->token, NULL, NULL, &answer) == 200 ? (int)answer.len : -1;
 }
+
+bool app_link_wants_double(void) { return !s_no_double; }
 
 bool app_link_update_offered(void) { return s_offered; }
 
