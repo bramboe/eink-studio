@@ -6,6 +6,9 @@ from homeassistant.helpers import device_registry as dr
 
 from . import DOMAIN
 
+# Not read back from the class below: Home Assistant turns its _attr_ names into properties.
+PRESSES = ("single", "double", "long")
+
 
 async def async_setup_entry(hass, entry, async_add_entities):
     coordinator = hass.data[DOMAIN][entry.entry_id]
@@ -24,7 +27,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
     def pressed(event):
         data = event.data
         entity = entities.get(data.get("screen_id"))
-        if entity is None or data.get("press") not in ScreenButton._attr_event_types:
+        if entity is None or data.get("press") not in PRESSES:
             return
         registry = dr.async_get(hass)
         device = registry.async_get_device(identifiers={(DOMAIN, data["screen_id"])})
@@ -41,7 +44,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
 class ScreenButton(EventEntity):
     _attr_has_entity_name = True
     _attr_name = "Button"
-    _attr_event_types = ["single", "double", "long"]
+    _attr_event_types = list(PRESSES)
 
     def __init__(self, screen_id, name):
         self._attr_unique_id = f"{screen_id}_button"
