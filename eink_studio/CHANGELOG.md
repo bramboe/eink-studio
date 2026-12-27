@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.61
+
+### Added
+- A rule can watch several lights or sensors: it goes off when one of them changes, or when all of them are in a state. That makes *the first light in the morning* and *all lights off* possible without helpers in Home Assistant. The form now also suggests lights.
+
+### Fixed
+- A rule on something in Home Assistant started again every 15 seconds while that lasted. An item for 30 minutes stayed until 30 minutes after the lamp went off, and the activity list filled up. A rule now goes off once, and again only after what it waits for has ended.
+- A rule that lasts until something changes comes back after another rule was on its screen for a while.
+- An item shown until it changes back leaves when its rule is deleted or switched off.
+- Lamps that Home Assistant cannot reach just after a restart no longer set off or end a rule. After five minutes they no longer count.
+
+### Changed
+- Quiet hours now count for the whole rule. An item shown until it changes back leaves when they begin. If what a rule waits for still lasts when they end, the rule goes off then.
+
 ## 0.1.60
 
 ### Added
