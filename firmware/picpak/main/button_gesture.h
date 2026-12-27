@@ -26,15 +26,16 @@ static inline btn_gesture_t button_release_gesture(uint32_t held_ms, bool has_or
     return BTN_GESTURE_SINGLE;
 }
 
-// The first press wakes the frame, and a second one that comes before the frame has started is not seen. So the
-// wait is long enough to press again on seeing the light flash.
-#define BTN_AGAIN_MS  1000
+// A second press can come at three moments: right after the wake-up, which button_early watches; while the frame
+// starts, which the chip remembers; or after the light has flashed, for which the frame waits this long.
+#define BTN_AGAIN_MS  800
 #define BTN_STEADY_MS 30   // shorter changes are the contact bouncing
 
 typedef struct { bool released; uint16_t steady_ms; } btn_again_t;   // starts as zeros
 
 // Give it the button every few milliseconds; true once a second press is sure.
-static inline bool button_again(btn_again_t *b, bool pressed, uint16_t since_ms) {
+// Also runs before the frame has started, from the little memory that is there then: hence always inline.
+__attribute__((always_inline)) static inline bool button_again(btn_again_t *b, bool pressed, uint16_t since_ms) {
     if (pressed != b->released) {   // still what it was
         b->steady_ms = 0;
         return false;
@@ -45,4 +46,27 @@ static inline bool button_again(btn_again_t *b, bool pressed, uint16_t since_ms)
     if (b->released) return true;
     b->released = true;
     return false;
+}
+
+#define BTN_EARLY_HELD_MS 400   // still down after this: no quick press, so start the frame
+#define BTN_EARLY_WAIT_MS 250   // after letting go
+
+typedef enum {
+    BTN_EARLY_NOTHING = 0,   // not watched, or still down
+    BTN_EARLY_ONCE,          // pressed and let go
+    BTN_EARLY_TWICE,
+    BTN_EARLY_BUSY,
+} btn_early_t;
+
+typedef struct { btn_again_t button; uint16_t waited_ms; } btn_watch_t;   // starts as zeros
+
+// Give it the button every millisecond from the wake-up, until it is no longer busy.
+__attribute__((always_inline)) static inline btn_early_t button_early(btn_watch_t *w, bool pressed) {
+    bool was_released = w->button.released;
+    if (button_again(&w->button, pressed, 1)) return BTN_EARLY_TWICE;
+    if (w->button.released != was_released) w->waited_ms = 0;
+    w->waited_ms++;
+    if (!w->button.released) return w->waited_ms >= BTN_EARLY_HELD_MS ? BTN_EARLY_NOTHING : BTN_EARLY_BUSY;
+    // Not in the middle of a press that is about to count.
+    return w->waited_ms >= BTN_EARLY_WAIT_MS && !pressed ? BTN_EARLY_ONCE : BTN_EARLY_BUSY;
 }

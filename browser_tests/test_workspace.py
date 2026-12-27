@@ -1438,7 +1438,7 @@ def test_double_press_needs_firmware_that_knows_it(page, app_url):
     extra.update(double_press=True, firmware={"mode": "wifi", "version": "0.1.7"})
     page.reload()
     expect(detail.locator(".sdp-gesture:visible")).to_have_count(3)
-    expect(detail).to_contain_text("press again within a second")
+    expect(detail).to_contain_text("For a double press, press twice")
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     assert not errors
 

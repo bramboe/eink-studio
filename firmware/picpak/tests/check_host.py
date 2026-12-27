@@ -169,7 +169,18 @@ def check_presses(host):
         ("a second press that bounces", up + "#.#.##." + down, True),
     ):
         assert (int(host.ask(f"again {button}")) >= 0) == twice, name
-    print("a second press is told from a bouncing contact")
+    nothing, once, twice = "0", "1", "2"
+    for name, button, seen in (
+        ("one tap", down + up * 5, once),
+        ("over before the watch began", up * 5, once),
+        ("two quick taps", down + up + down + up * 5, twice),
+        ("two very quick taps", "#" * 5 + "." * 5 + "#" * 5 + up * 5, twice),
+        ("the second just before the end", down + "." * 24 + "#" * 8 + up * 5, twice),
+        ("held", down * 10, nothing),
+        ("a tap that bounces", down + ".#..#." + up * 5, once),
+    ):
+        assert host.ask(f"early {button}") == seen, name
+    print("a second press is told from a bouncing contact, also before the frame has started")
 
 
 def main():
