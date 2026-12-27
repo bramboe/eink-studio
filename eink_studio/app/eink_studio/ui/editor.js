@@ -32,7 +32,7 @@ async function loadEntities(domain) {
   if (!state.ha[domain]) {
     state.ha[domain] = domain === "sensor"
       ? api("home-assistant/sensors")
-      : api(`home-assistant/entities?domain=${domain}`).then(list => list.map(e => ({ entity_id: e.entity_id, name: e.name, value: domain === "todo" && /^\d+$/.test(e.state) ? plural(Number(e.state), "open item", "open items") : "", unit: "", area: "", score: 0 })));
+      : api(`home-assistant/entities?domain=${domain}`).then(list => list.map(e => ({ entity_id: e.entity_id, name: e.name, state: e.state, value: domain === "todo" && /^\d+$/.test(e.state) ? plural(Number(e.state), "open item", "open items") : "", unit: "", area: "", score: 0 })));
     state.ha[domain].catch(() => { delete state.ha[domain]; });
   }
   return state.ha[domain];

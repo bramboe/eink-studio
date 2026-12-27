@@ -626,6 +626,11 @@ figure.pc-side{margin:0;cursor:default}
 #rule-form .set-sub{margin:8px 0 -4px}
 #rule-form .set-sub:first-of-type{margin-top:4px}
 .trigger-hint{margin:0}
+.rule-entities{align-content:start}
+.re-rows{display:grid;gap:8px}
+.re-row{display:flex;gap:6px;align-items:center}
+.re-row .in{flex:1;min-width:0}
+.re-add{justify-self:start}
 #rule-form details .hint{margin:8px 0 0}
 #rule-trigger-type option[hidden]{display:none}
 @media(max-width:600px){.rule-steps{grid-template-columns:1fr}}

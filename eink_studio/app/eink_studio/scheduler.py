@@ -11,6 +11,7 @@ from .schedule import (
     _write as _write_schedule,
     list_playlists,
     list_rules,
+    trigger_entities,
 )
 from .devices import (
     display_item,
@@ -42,6 +43,31 @@ def _in_quiet_window(now: datetime, start: str | None, end: str | None) -> bool:
     )
 
 
+# Home Assistant says this of an entity it cannot reach. Shortly after a restart that is no news about a lamp;
+# a lamp that stays away, such as one behind a wall switch, no longer counts.
+_NO_STATE = (None, "unavailable", "unknown")
+_GONE_AFTER = timedelta(minutes=5)
+
+
+def _holds(trigger: dict, states: dict, missing: dict, now: datetime) -> bool | None:
+    """Is what a rule waits for so now? None: that cannot be told, so it stays as it was."""
+    wanted, unsure, known = trigger["to_state"], False, []
+    for entity in trigger_entities(trigger):
+        observed = states.get(entity)
+        if observed != wanted and observed in _NO_STATE:
+            since = missing.get(entity)
+            unsure = unsure or not since or now - datetime.fromisoformat(since) < _GONE_AFTER
+        else:
+            known.append(observed == wanted)
+    if trigger.get("match") == "all":
+        if False in known:
+            return False
+        return True if known and not unsure else None
+    if True in known:
+        return True
+    return False if known and not unsure else None
+
+
 async def _schedule_tick(settings: Settings) -> None:
     """Advance each assigned playlist and apply/restore targeted rule overrides."""
     now = datetime.now().astimezone()
@@ -53,10 +79,9 @@ async def _schedule_tick(settings: Settings) -> None:
     # Fetch remote states before reading runtime files. All mutations below run in one event-loop turn.
     states = {}
     for rule in rules:
-        trigger = rule.get("trigger", {})
-        entity = trigger.get("entity_id")
-        if trigger.get("type") == "state" and entity and entity not in states:
-            states[entity] = await ha_client._ha_entity_state(settings, entity)
+        for entity in trigger_entities(rule["trigger"]):
+            if entity not in states:
+                states[entity] = await ha_client._ha_entity_state(settings, entity)
     playlists = {item.get("id"): item for item in list_playlists(settings)}
     playback_file = settings.data_dir / "playback.json"
     playback = _read_json(playback_file, {})
@@ -67,6 +92,37 @@ async def _schedule_tick(settings: Settings) -> None:
     if not isinstance(runtime, dict):
         runtime = {}
     changed = False
+
+    missing = {
+        entity: runtime.get("missing", {}).get(entity) or now.isoformat()
+        for entity, observed in states.items()
+        if observed in _NO_STATE
+    }
+    if missing != runtime.get("missing", {}):
+        runtime["missing"] = missing
+        changed = True
+
+    # Which rules on a Home Assistant state apply now: switched on, within their hours and with that state.
+    begun, applies = set(), {}
+    for rule in rules:
+        if rule["trigger"]["type"] != "state":
+            continue
+        kept = runtime.setdefault("rules", {}).setdefault(rule["id"], {})
+        holds = _holds(rule["trigger"], states, missing, now)
+        if holds is None:
+            holds = bool(kept.get("held"))
+        active = (
+            holds
+            and rule.get("enabled")
+            and not _in_quiet_window(now, rule.get("quiet_start"), rule.get("quiet_end"))
+        )
+        applies[rule["id"]] = active = bool(active)
+        if active and not kept.get("active"):
+            begun.add(rule["id"])
+        if (kept.get("held"), kept.get("active")) != (holds, active):
+            kept.update(held=holds, active=active)
+            changed = True
+    freed = set()
 
     # Expire temporary overrides and restore each screen's previous assignment.
     for device in get_devices(settings):
@@ -79,14 +135,10 @@ async def _schedule_tick(settings: Settings) -> None:
         except (TypeError, ValueError):
             expired = True
         if expires is None and state.get("until_change"):
-            source_rule = next(
-                (item for item in list_rules(settings) if item.get("id") == state.get("rule_id")), None
-            )
-            trigger = source_rule.get("trigger", {}) if source_rule else {}
-            if trigger.get("type") == "state":
-                observed = states.get(trigger["entity_id"])
-                expired = observed is not None and observed != trigger["to_state"]
+            # An item put on by hand stays until someone takes it off.
+            expired = state.get("rule_id") != "manual" and not applies.get(state.get("rule_id"))
         if expired:
+            freed.add(device["id"])
             prior = state.get("assignment")
             if prior and prior.get("type") == "item":
                 design = _read_json(
@@ -165,7 +217,7 @@ async def _schedule_tick(settings: Settings) -> None:
             playback.setdefault("screens", {})[key] = following
             changed = True
 
-    def apply_override(rule: dict) -> None:
+    def apply_override(rule: dict, targets: list[str]) -> None:
         design = _read_json(settings.data_dir / "designs" / rule["design_id"] / "design.json", None)
         if not design:
             return
@@ -175,7 +227,7 @@ async def _schedule_tick(settings: Settings) -> None:
             else (now + timedelta(seconds=int(rule.get("duration", 600)))).isoformat()
         )
         overrides = runtime.setdefault("overrides", {})
-        for device_id in rule.get("target_device_ids", ["simulator"]):
+        for device_id in targets:
             try:
                 device = get_device(settings, device_id)
             except HTTPException:
@@ -193,30 +245,30 @@ async def _schedule_tick(settings: Settings) -> None:
                 "rule_id": rule["id"],
                 "until_change": expires_at is None,
             }
-        runtime.setdefault("rules", {})[rule["id"]] = {"fired": now.isoformat()}
+        runtime.setdefault("rules", {}).setdefault(rule["id"], {})["fired"] = now.isoformat()
 
     for rule in rules:
         if not rule.get("enabled"):
             continue
         trigger = rule["trigger"]
         fire_key = None
+        targets = rule.get("target_device_ids", ["simulator"])
         if trigger["type"] == "time":
             fire_key = f"{now.date().isoformat()} {trigger['at']}"
             previous = runtime.get("rules", {}).get(rule["id"], {}).get("fired")
-            should_fire = now.strftime("%H:%M") == trigger["at"] and previous != fire_key
+            should_fire = (
+                now.strftime("%H:%M") == trigger["at"]
+                and previous != fire_key
+                and not _in_quiet_window(now, rule.get("quiet_start"), rule.get("quiet_end"))
+            )
+        elif rule["id"] in begun:
+            should_fire = True
         else:
-            observed = states.get(trigger["entity_id"])
-            previous = runtime.setdefault("rules", {}).get(rule["id"], {}).get("state")
-            should_fire = observed == trigger["to_state"] and previous != observed
-            runtime["rules"].setdefault(rule["id"], {})["state"] = observed
-            changed = True
-        targets = rule.get("target_device_ids", ["simulator"])
-        if (
-            should_fire
-            and not _in_quiet_window(now, rule.get("quiet_start"), rule.get("quiet_end"))
-            and targets
-        ):
-            apply_override(rule)
+            # Another rule was on this screen for a while; this one still applies, so it comes back.
+            targets = [device_id for device_id in targets if device_id in freed]
+            should_fire = rule.get("duration") == "until_change" and applies[rule["id"]]
+        if should_fire and targets:
+            apply_override(rule, targets)
             if fire_key:
                 runtime["rules"][rule["id"]]["fired"] = fire_key
             changed = True

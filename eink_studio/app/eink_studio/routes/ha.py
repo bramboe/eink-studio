@@ -31,8 +31,10 @@ def build_router(settings: Settings):
     @router.get("/api/home-assistant/entities")
     async def home_assistant_entities(domain: str = "weather") -> list[dict]:
         """List supported Home Assistant entities for live item data."""
-        if domain not in {"weather", "sensor", "calendar", "todo", "script"}:
-            raise HTTPException(422, "Supported Home Assistant domains: weather, sensor, calendar, todo")
+        if domain not in {"weather", "sensor", "calendar", "todo", "script", "light"}:
+            raise HTTPException(
+                422, "Supported Home Assistant domains: weather, sensor, calendar, todo, light"
+            )
         states = await ha_client._ha_api_get(settings, "states")
         return [
             {

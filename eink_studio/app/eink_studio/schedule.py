@@ -191,6 +191,13 @@ def delete_playlist(settings: Settings, playlist_id: str) -> None:
         _write(inventory_path, inventory)
 
 
+def trigger_entities(trigger: dict) -> list[str]:
+    """The Home Assistant entities a rule listens to; none for a time of day."""
+    if trigger.get("type") != "state":
+        return []
+    return trigger.get("entity_ids") or [trigger["entity_id"]]
+
+
 def list_rules(settings: Settings) -> list[dict]:
     return _read(settings.data_dir / "rules.json", [])
 
@@ -210,15 +217,23 @@ def save_rule(settings: Settings, payload: dict, rule_id: str | None = None) -> 
         at = _valid_time(trigger.get("at"), "Time")
         trigger = {"type": "time", "at": at}
     else:
-        entity_id, to_state = trigger.get("entity_id"), trigger.get("to_state")
+        entities, to_state = trigger.get("entity_ids") or [trigger.get("entity_id")], trigger.get("to_state")
         if (
-            not isinstance(entity_id, str)
-            or not _ENTITY_ID.fullmatch(entity_id)
+            not isinstance(entities, list)
+            or len(entities) > 50
+            or any(not isinstance(value, str) or not _ENTITY_ID.fullmatch(value) for value in entities)
             or not isinstance(to_state, str)
             or not to_state
         ):
             raise HTTPException(422, "Enter a Home Assistant entity and target state")
-        trigger = {"type": "state", "entity_id": entity_id, "to_state": to_state}
+        match = trigger.get("match", "any")
+        if match not in ("any", "all"):
+            raise HTTPException(422, "Choose any or all of the entities")
+        entities = list(dict.fromkeys(entities))
+        if len(entities) == 1:
+            trigger = {"type": "state", "entity_id": entities[0], "to_state": to_state}
+        else:
+            trigger = {"type": "state", "entity_ids": entities, "match": match, "to_state": to_state}
 
     current = list_rules(settings)
     existing = next((entry for entry in current if entry.get("id") == rule_id), None) if rule_id else None

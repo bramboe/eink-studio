@@ -57,6 +57,7 @@ Content is made from items. Every item is rendered into the panel's four colours
 ### Rules
 - **When → Show → Then.** When something happens (a time, or a Home Assistant entity changing state), show an item on chosen screens for a while or until it changes back, then return to the playlist.
 - Each rule reads as a sentence, for example "Front door opens · shows *Front door open* until it closes · on Hallway".
+- A rule can watch several lights or sensors: one of them turns on, or all of them are off.
 - Rules start with an example rule: in Home Assistant it uses your front door, otherwise a morning agenda. It stays off until you switch it on. *Test now* shows a rule right away.
 
 ### Home Assistant

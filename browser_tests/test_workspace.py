@@ -1564,3 +1564,46 @@ def test_obsidian_item(page, app_url):
     assert item["source_refresh"]["obsidian"] == "House.md"
     assert item["config"]["layout"] == "note"
     assert not errors
+
+
+def test_a_rule_can_watch_several_lights(page, app_url):
+    """All lights off: pick several, choose all of them, and find the same rule back in the editor."""
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+
+    def info(route):
+        route.fulfill(json={**route.fetch().json(), "mode": "ha_app"})
+
+    lights = [
+        {"entity_id": f"light.{key}", "name": name, "state": "on", "attributes": {}}
+        for key, name in (("kitchen", "Kitchen"), ("sofa", "Sofa"))
+    ]
+    page.route("**/api/info", info)
+    page.route("**/api/home-assistant/entities?domain=light", lambda route: route.fulfill(json=lights))
+    page.route("**/api/home-assistant/sensors", lambda route: route.fulfill(json=[]))
+    page.route("**/api/home-assistant/areas", lambda route: route.fulfill(json=[]))
+    page.set_viewport_size({"width": 375, "height": 812})
+    page.goto(app_url + "/#/rules")
+    page.locator("#new-rule").click()
+    page.locator("#rule-name").fill("Night")
+    rows = page.locator("#rule-entities input")
+    expect(page.locator("#rule-match-field")).to_be_hidden()
+    rows.first.fill("light.kitchen")
+    expect(page.locator(".trigger-hint")).to_contain_text("Kitchen is now “on”")
+    page.get_by_role("button", name="Add another").click()
+    rows.nth(1).fill("light.sofa")
+    page.locator("#rule-match").select_option("all")
+    page.locator("#rule-to-state").fill("off")
+    page.locator("#rule-duration").select_option("until_change")
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    page.get_by_role("button", name="Save rule").click()
+    card = page.locator("#rule-list .rule", has_text="Night")
+    expect(card).to_contain_text("Kitchen and Sofa are all off")
+    card.get_by_role("button", name="Edit").click()
+    expect(rows).to_have_count(2)
+    expect(page.locator("#rule-match")).to_have_value("all")
+    page.locator("#rule-entities .re-out").nth(1).click()
+    expect(page.locator("#rule-match-field")).to_be_hidden()
+    page.get_by_role("button", name="Save rule").click()
+    expect(card).to_contain_text("Kitchen turns off")
+    assert not errors, errors
