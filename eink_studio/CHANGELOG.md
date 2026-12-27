@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.60
+
+### Added
+- Firmware 0.1.12 for the frames: put a frame on a charger and it shows *Charging*, and *Fully charged* when the battery is full, with how long it took. This works without the app. Install it from Home or Screens.
+- Your own image comes back when you take the cable out or press the button; *Fully charged* leaves after an hour. Images that arrive while charging are kept and shown afterwards.
+- The page of a screen says when a frame is charging, with the percentage from before it was on the charger.
+
+### Good to know
+- There is no live percentage while charging. A charger lifts the battery's voltage, so any number would be too high.
+- The frame feels that you put in the cable and then measures its battery. If it misses that, it finds out at its next check-in or when you press the button.
+- On a computer a frame keeps showing *Connected to a computer*.
+- The charging screens follow measurements of two real frames, but firmware 0.1.12 has not been tried on a real frame yet. Update one frame first.
+
 ## 0.1.59
 
 ### Added
