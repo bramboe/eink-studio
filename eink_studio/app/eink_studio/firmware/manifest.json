@@ -1,5 +1,5 @@
 {
-  "version": "0.1.8",
+  "version": "0.1.9",
   "parts": [
     {
       "file": "bootloader.bin",
@@ -19,8 +19,8 @@
     {
       "file": "app.bin",
       "offset": 131072,
-      "sha256": "b48485dde1d0fca8a587b74debb4344084b7711a226cf9faf7324c61d515d85d"
+      "sha256": "d2fbcd0fe3efb23bb69a825bbe39be9efcf250690babd57a8aa9eefb8aefba7a"
     }
   ],
-  "signature": "304402202550a9db8300e6667ca6815b7378b6a68f0e0e140b629b0b77055538a1051674022070228b24029a08150c5a548ee03ab64b51f0cd911831b4df15363bc82ea22725"
+  "signature": "304502200986d765284d26b7678d30796c5a961ae04e108e69ebc09e6ea1947cac308ad3022100da0c266b3ddbcefb76b3139ba4050fe54b242f4df20e54d27ded1d6cb3fab193"
 }

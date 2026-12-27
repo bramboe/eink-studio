@@ -16,7 +16,7 @@ import time
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 
-from . import __version__, wifi_frames
+from . import __version__, battery_log, wifi_frames
 from .bluetooth_visits import Visits
 from .config import Settings
 from .devices import checkin, get_device, get_device_state, image_path, update_device
@@ -220,8 +220,12 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
         seen["bluetooth"] = payload.get("bluetooth") is True or over == "bluetooth"
         seen["double_press"] = payload.get("double_press") is True
         battery = _number(payload.get("battery_pct"), 0, 100)
+        # Older firmware only knows the percentage.
+        seen["battery_mv"] = _number(payload.get("battery_mv"), 1, 9999)
+        seen["usb_host"] = payload.get("usb_host") is True
         if battery is not None:
             seen["battery_percent"] = battery
+            battery_log.record(settings, device["id"], battery, seen["battery_mv"], seen["usb_host"])
         version = payload.get("fw_version")
         if isinstance(version, str) and version:
             seen["firmware"] = {"mode": wifi_frames.MODE, "version": version[:20]}
