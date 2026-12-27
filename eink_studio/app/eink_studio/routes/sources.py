@@ -7,6 +7,7 @@ from urllib.parse import urlencode
 from fastapi import Body, HTTPException
 from fastapi.responses import Response
 
+from eink_studio import vault
 from eink_studio.config import Settings
 from eink_studio.battery import (
     BatteryProfileError,
@@ -82,6 +83,54 @@ def build_router(settings: Settings):
     async def disconnect_ics() -> Response:
         (settings.data_dir / "ics-source.json").unlink(missing_ok=True)
         return Response(status_code=204)
+
+    @router.get("/api/sources/obsidian/status")
+    def obsidian_status() -> dict:
+        return vault.status(settings.data_dir)
+
+    @router.get("/api/sources/obsidian/browse")
+    def browse_obsidian(folder: str = "") -> dict:
+        """Folders of Home Assistant to choose the vault from."""
+        try:
+            return vault.browse(folder)
+        except vault.VaultError as err:
+            raise HTTPException(422, str(err)) from err
+
+    @router.post("/api/sources/obsidian/connect")
+    def connect_obsidian(payload: dict = Body(...)) -> dict:
+        """Copy the notes from this folder, now and whenever they change. Nothing in it is ever changed."""
+        try:
+            found = vault.connect(settings.data_dir, payload.get("folder"))
+        except vault.VaultError as err:
+            raise HTTPException(422, str(err)) from err
+        retry_feed_items(settings, "obsidian")
+        return found
+
+    @router.post("/api/sources/obsidian/sync")
+    def sync_obsidian() -> dict:
+        """Look for changes now."""
+        vault.sync(settings.data_dir)
+        return vault.status(settings.data_dir)
+
+    @router.delete("/api/sources/obsidian", status_code=204)
+    def disconnect_obsidian() -> Response:
+        vault.disconnect(settings.data_dir)
+        return Response(status_code=204)
+
+    @router.get("/api/sources/obsidian/screens")
+    def obsidian_screens() -> list[dict]:
+        """The notes in the vault that describe a screen."""
+        if not vault.status(settings.data_dir)["connected"]:
+            raise HTTPException(409, "Connect your Obsidian vault first")
+        try:
+            return vault.open_vault(settings.data_dir).screens()
+        except vault.VaultError as err:
+            raise HTTPException(502, str(err)) from err
+
+    @router.get("/api/sources/obsidian/examples")
+    def obsidian_examples() -> list[dict]:
+        """Screen notes to copy into Obsidian."""
+        return vault.EXAMPLES
 
     @router.get("/api/power-profile")
     async def get_power_profile() -> dict:

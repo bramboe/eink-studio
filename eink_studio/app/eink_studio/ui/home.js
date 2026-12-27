@@ -118,7 +118,7 @@ function attentionItems() {
   state.designs.forEach(it => {
     const trouble = itemTrouble(it); if (!trouble) return;
     rows.push({ tone: "warn", text: `${it.name} is not being updated`, sub: trouble.reason,
-      label: trouble.missing ? "Connect feed" : trouble.feed ? "Check feed" : "Open item", run: () => trouble.feed ? openSources() : openItemEditor(it) });
+      label: trouble.missing ? (trouble.vault ? "Connect vault" : "Connect feed") : trouble.feed ? "Check feed" : "Open item", run: () => trouble.feed || trouble.missing ? openSources() : openItemEditor(it) });
   });
   // The first-run steps already ask for this.
   if (!welcomeShown()) state.devices.filter(d => !d.current_item && !d.pending?.length && !d.removing && d.available !== false).forEach(d =>

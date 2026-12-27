@@ -23,6 +23,11 @@ uart: true
 map:
   - type: homeassistant_config
     read_only: false
+  # An Obsidian vault can be in one of these.
+  - type: share
+    read_only: true
+  - type: media
+    read_only: true
 options:
   log_level: info
   install_integration: true

@@ -225,6 +225,16 @@ TEMPLATE_SPECS = (
         ],
     },
     {
+        "id": "obsidian",
+        "name": "Obsidian",
+        "description": "A note from your Obsidian vault that says what to show and how.",
+        "needs_image": False,
+        "type": "obsidian",
+        "live": True,
+        # Only which note: its properties say the rest, so the look is changed in Obsidian.
+        "fields": [_f("obsidian_note", "Screen note", "")],
+    },
+    {
         "id": "reminders",
         "name": "Reminders",
         "description": "Open items from a Home Assistant todo list.",
@@ -978,6 +988,12 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
         if draw_weather(draw, design, values, rows, ink, background, header, header_ink, accent):
             return canvas
         _weather(draw, values, ink, background, header, header_ink)
+        return canvas
+
+    if template_id == "obsidian":
+        from .obsidian import draw_note  # it draws with the helpers in this file
+
+        draw_note(draw, values, ink, header, header_ink)
         return canvas
 
     if template_id in {"agenda", "weather_calendar"}:

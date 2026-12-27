@@ -47,6 +47,49 @@ Videos and copies that are only HEIC are skipped. Of each photo the smallest JPE
 
 How the newer albums answer was learned from [ha-haus-visualisierung](https://github.com/T-abr/ha-haus-visualisierung) and [icloud-shared-album-go](https://github.com/Shogoki/icloud-shared-album-go); the code here is our own.
 
+## Obsidian
+
+An *Obsidian* item shows what a note in your vault tells it to show. Both the content and the look are set in Obsidian; in the app you only choose the note and how often it is read.
+
+**The source.** Under *Settings → Sources → Obsidian* you click through the folders of Home Assistant and choose the one with your notes: anything in `share` or `media`. A vault on another computer or a NAS joins them once you add it in Home Assistant as network storage, with *Share* as its use (*Settings → System → Storage*). The app can only read these folders: they are mounted read-only. Home Assistant cannot open iCloud or Obsidian Sync by itself.
+
+**The copy.** The app copies the notes (`.md` files up to 1 MB) to its own data folder and looks for changes every five minutes, or right away with *Check now*. Only new and changed notes are copied, and notes you delete leave the copy too. Screens always read the copy, so they go on when the source is away; nothing is dropped from the copy until the source can be read again. Hidden folders such as `.obsidian` and `.trash` and links that lead out of the vault are skipped. *Disconnect* deletes the copy. The copy is part of backups of the app.
+
+Standalone, `EINK_STUDIO_VAULTS` names the folder to choose from.
+
+**A screen note** is any note with the property `eink`. Settings has examples to copy. This one shows the recipes of the week:
+
+```yaml
+---
+eink: week
+title: Week menu
+from: Recipes/Week menu/{{year}}-W{{week}}*
+section: Meals
+columns: [Day, Recipe, Note]
+header: black
+highlight: yellow
+---
+```
+
+| Property | What it does |
+| --- | --- |
+| `eink` | The layout: `week` (seven days, today marked), `today` (today's line large, and tomorrow's), `list` (a list, tasks or table rows) or `note` (the text as a page) |
+| `title` | The title on the screen. Left out: the name of the note |
+| `from` | The note to read, by path or name. `*` stands for anything; when several notes match, the last by name is used. Left out: the text of the screen note itself |
+| `section` | Only what is under this heading |
+| `columns` | Which columns of the table: the day, what is large, and what is small |
+| `show` | With `today`: the heading in each linked note whose list is shown too, such as *Ingredients* |
+| `done` | With `list`: `show` keeps finished tasks |
+| `header`, `header-text`, `background`, `text`, `highlight` | Colours: `black`, `white`, `yellow` or `red` |
+| `font`, `weight`, `size` | `sans`, `serif` or `mono`; `regular` or `bold`; `s`, `m` or `l` |
+| `language` | The words the screen adds, such as the days: `en`, `nl` or `de` |
+
+In `from`, `title` and `section`, `{{year}}`, `{{week}}`, `{{month}}`, `{{day}}` and `{{date}}` stand for today. Weeks are ISO weeks, and beside `{{week}}` the year is the year of that week. Days are recognised in English, Dutch and German, or as a date (`2026-12-30`), in a table, as `- Monday: …`, or as headings.
+
+When there is no note yet for this week, the screen says so instead of keeping last week's menu. When the screen note has a mistake, the last image stays and Home says what is wrong.
+
+Pictures, plug-in queries (such as Dataview) and emoji are left out.
+
 ## Battery-life estimate
 
 The battery-estimate API accepts battery capacity, sleep current, measured charge per full refresh, and a reserve percentage. The estimate uses:
