@@ -5,6 +5,7 @@ from homeassistant.core import callback
 from homeassistant.helpers import device_registry as dr
 
 from . import DOMAIN
+from .devices import find_device
 
 # Not read back from the class below: Home Assistant turns its _attr_ names into properties.
 PRESSES = ("single", "double", "long")
@@ -29,8 +30,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
         entity = entities.get(data.get("screen_id"))
         if entity is None or data.get("press") not in PRESSES:
             return
-        registry = dr.async_get(hass)
-        device = registry.async_get_device(identifiers={(DOMAIN, data["screen_id"])})
+        device = find_device(dr.async_get(hass), entry, data["screen_id"])
         if device is None:
             return
         entity.pressed(data)

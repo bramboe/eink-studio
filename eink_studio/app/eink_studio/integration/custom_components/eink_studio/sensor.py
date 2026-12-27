@@ -12,6 +12,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import DOMAIN
 from .coordinator import PicPakCoordinator
+from .devices import find_device, remove_device
 from .nearby import kind_of
 from .protocol import stock_name
 
@@ -34,9 +35,7 @@ async def async_setup_entry(
     def sync_screens():
         registry = dr.async_get(hass)
         for device_id in known.keys() - coordinator.data.keys():
-            device = registry.async_get_device(identifiers={(DOMAIN, device_id)})
-            if device:
-                registry.async_update_device(device.id, remove_config_entry_id=entry.entry_id)
+            remove_device(registry, entry, device_id)
             del known[device_id]
         for device_id, screen in coordinator.data.items():
             name = screen["name"]
@@ -46,7 +45,7 @@ async def async_setup_entry(
                     [PicPakSensor(coordinator, device_id, description) for description in DESCRIPTIONS]
                 )
             if known.get(device_id) != (name, area):
-                device = registry.async_get_device(identifiers={(DOMAIN, device_id)})
+                device = find_device(registry, entry, device_id)
                 if device:
                     registry.async_update_device(
                         device.id,
