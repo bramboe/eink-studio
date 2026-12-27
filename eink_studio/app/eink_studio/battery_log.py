@@ -2,7 +2,8 @@
 
 Every reading has `at` (UTC, ISO), `percent`, `mv` (None before firmware 0.1.9) and `usb`: whether a computer was
 on the USB port. A plain charger cannot be told apart from nothing. `moves` counts how often moving the frame woke it
-since the visit before (None before firmware 0.1.10). Only the last MAX_READINGS are kept: a week at a
+since the visit before (None before firmware 0.1.10). `pins` (None before 0.1.11) is [mV, level, mV, level] of the
+chip's pins 0 and 1, to find out whether one tells of a cable: level 0 is held low, 3 held high, 2 loose. Only the last MAX_READINGS are kept: a week at a
 visit every five minutes.
 """
 
@@ -27,10 +28,16 @@ def read(settings: Settings, device_id: str) -> list[dict]:
 
 
 def record(
-    settings: Settings, device_id: str, percent: int, mv: int | None, usb: bool, moves: int | None
+    settings: Settings,
+    device_id: str,
+    percent: int,
+    mv: int | None,
+    usb: bool,
+    moves: int | None,
+    pins: list[int] | None,
 ) -> None:
     path = _path(settings, device_id)
     with file_lock(path):
         at = datetime.now(timezone.utc).isoformat()
-        reading = {"at": at, "percent": percent, "mv": mv, "usb": usb, "moves": moves}
+        reading = {"at": at, "percent": percent, "mv": mv, "usb": usb, "moves": moves, "pins": pins}
         write_json(path, [*read(settings, device_id), reading][-MAX_READINGS:])

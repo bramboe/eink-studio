@@ -190,8 +190,29 @@ def check_presses(host):
     ):
         assert host.ask(f"moved {button}") == seen, name
     assert host.ask("moved " + ".." + "#" * 100) == nothing, "a held button must reach the frame itself"
-    # Five looks in vain, then one more after every visit, and all of them again after a press.
-    assert host.ask("moves mmmmmmvmmpmmmmmm") == "1111100100111110"
+    # Moving the frame without a computer: the seconds asleep and awake, and how long it then stops feeling.
+    for name, looks, pauses in (
+        ("carrying it around for three minutes", ",".join(["2:5"] * 23), [0] * 23),
+        (
+            "a bag",
+            "1:45,1:45,1:45,1:45,60:45,120:45,240:45,480:45,960:45,1800:45,1800:45",
+            [0, 0, 60, "-", 120, 240, 480, 960, 1800, 1800, 1800],
+        ),
+        (
+            "lying still gives everything back",
+            "1:45,1:45,1:45,360:5,300:45,1:45,1:45",
+            [0, 0, 60, 0, 0, 0, 60],
+        ),
+        ("a pause is not lying still", "1:45,1:45,1:45,60:45,299:45", [0, 0, 60, 120, 240]),
+    ):
+        answer = host.ask(f"moves {looks}").split()
+        assert answer == [str(pause) for pause in pauses], (name, answer)
+    # Full without the cable, almost full, half-way the straight part, the old points, empty.
+    levels = [int(host.ask(f"battery {mv}")) for mv in (4200, 4130, 4128, 4040, 3950, 3900, 3600, 3400, 3000)]
+    assert levels == [100, 100, 100, 88, 75, 65, 8, 0, 0], levels
+    assert [int(host.ask(f"battery {mv}")) for mv in range(3400, 4131)] == sorted(
+        int(host.ask(f"battery {mv}")) for mv in range(3400, 4131)
+    )
     print("a second press is told from a bouncing contact, also before the frame has started")
 
 

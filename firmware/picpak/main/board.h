@@ -27,6 +27,10 @@
                                     * a full cell (pin_mv ~2897 @ 4.2V) reads 4.2V on our 12dB ADC.
                                     * For exactness: BATT_DIVIDER = V_battery(mV) / pin_mv. */
 
+// ── Two pins nobody has described ──
+// Measured and reported, never driven: one of them may tell of a cable or a charging battery.
+#define SPARE_PINS   2             /* GPIO0 and GPIO1, which are ADC1 channels 0 and 1 */
+
 // ── Panel geometry (400×300, 4-colour BWRY, 2 bits/pixel) ──
 #define EPD_W        400
 #define EPD_H        300

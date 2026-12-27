@@ -45,7 +45,8 @@ RTC_DATA_ATTR static bool s_update_next, s_code_accepted, s_update_without_wifi;
 RTC_DATA_ATTR static uint8_t s_wifi_misses, s_bluetooth_misses;
 RTC_DATA_ATTR static uint32_t s_wakes;
 RTC_DATA_ATTR static bool s_computer_seen;   // its screen was shown, and the cable has not been out since
-RTC_DATA_ATTR static uint8_t s_looks_in_vain;
+RTC_DATA_ATTR static move_budget_t s_moving;
+RTC_DATA_ATTR static uint32_t s_after_pause_s;   // what is left to sleep when the frame only woke up to feel again
 // Survives the restart that ends the setup.
 #define JUST_SET_UP 0x53545544u
 RTC_NOINIT_ATTR static uint32_t s_just_set_up;
@@ -207,7 +208,12 @@ static void obey_hold(btn_gesture_t gesture) {
 
 static void sleep_and_watch(uint32_t seconds) {
     power_watch_button(app_link_wants_double());
-    power_watch_motion(move_may_look(s_looks_in_vain));
+    uint32_t pause = move_pause_left(&s_moving, power_clock_s());
+    power_watch_motion(!pause);
+    if (pause && ++pause + SLEEP_INTERVAL_MIN_S < seconds) {
+        s_after_pause_s = seconds - pause;
+        seconds = pause;
+    }
     power_deep_sleep(seconds);
 }
 
@@ -216,7 +222,8 @@ static btn_gesture_t after_moving(void) {
     bool computer;
     btn_gesture_t gesture = look_for_computer(&computer);
     if (gesture != BTN_GESTURE_NONE) return gesture;
-    if (!computer) s_looks_in_vain = move_in_vain(s_looks_in_vain);
+    if (computer) s_moving = (move_budget_t){0};
+    else move_in_vain(&s_moving, power_clock_s(), (uint32_t)(esp_timer_get_time() / 1000));
     power_measure_battery();
     power_prepare_button();
     if (computer) {
@@ -254,11 +261,14 @@ void app_main(void) {
     ESP_ERROR_CHECK(settings);
     origin_count_start();
     led_init();
-    if (!power_woken_by_motion()) led_ack();
+    uint32_t after_pause_s = power_woken_by_timer() ? s_after_pause_s : 0;
+    s_after_pause_s = 0;
+    if (!power_woken_by_motion() && !after_pause_s) led_ack();
     bool just_set_up = reason == ESP_RST_SW && s_just_set_up == JUST_SET_UP;
     s_just_set_up = 0;
 
     btn_gesture_t gesture = power_boot_gesture(origin_present(), app_link_wants_double());
+    if (gesture == BTN_GESTURE_NONE && after_pause_s) sleep_and_watch(after_pause_s);
     if (gesture == BTN_GESTURE_MOVED) gesture = after_moving();
     if (gesture == BTN_GESTURE_ORIGINAL) origin_restore();
     power_measure_battery();
@@ -290,7 +300,7 @@ void app_main(void) {
     }
     uint32_t sleep_s = sleep_after(result, asked_s);
     if (!usb_serial_jtag_is_connected()) s_computer_seen = false;
-    s_looks_in_vain = move_after_visit(s_looks_in_vain, press.name != NULL);
+    if (press.name) s_moving = (move_budget_t){0};
 
     // Whoever put in a cable without the frame noticing can press the button.
     bool computer = press.name && !s_computer_seen && usb_serial_jtag_is_connected() && !app_link_update_offered();

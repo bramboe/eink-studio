@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "ble_seal.h"
+#include "battpct.h"
 #include "board.h"
 #include "button_gesture.h"
 #include "frame_name.h"
@@ -61,13 +62,20 @@ int main(void) {
             printf("%d\n", try_vault()); fflush(stdout);
         } else if (!strncmp(line, "images", 6)) {
             printf("%d\n", try_images()); fflush(stdout);
-        } else if (sscanf(line, "moves %1023s", c) == 1) {   // m: moved in vain, v: a visit, p: a press
-            uint8_t in_vain = 0;
-            for (const char *s = c; *s; s++) {
-                putchar(move_may_look(in_vain) ? '1' : '0');
-                in_vain = *s == 'm' ? move_in_vain(in_vain) : move_after_visit(in_vain, *s == 'p');
+        } else if (sscanf(line, "moves %1023s", c) == 1) {   // SLEPT:AWAKE, both in seconds, for every look in vain
+            move_budget_t budget = {0};   // answers the pause after each look; a look during a pause is skipped as "-"
+            uint32_t now = 1000, slept, awake;
+            for (char *s = strtok(c, ","); s; s = strtok(NULL, ",")) {
+                if (sscanf(s, "%u:%u", &slept, &awake) != 2) return 8;
+                now += slept;
+                if (move_pause_left(&budget, now)) { printf("- "); continue; }
+                now += awake;
+                move_in_vain(&budget, now, awake * 1000);
+                printf("%u ", move_pause_left(&budget, now));
             }
             printf("\n"); fflush(stdout);
+        } else if (sscanf(line, "battery %u", &limit) == 1) {
+            printf("%d\n", battpct((int)limit)); fflush(stdout);
         } else if (sscanf(line, "newer %63s %63s", a, b) == 2) {
             printf("%d\n", update_newer(a, b)); fflush(stdout);
         } else if (!strncmp(line, "signed ", 7)) {   // KEY VERSION SIZE SUM SIGNATURE
