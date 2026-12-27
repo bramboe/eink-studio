@@ -305,7 +305,7 @@ def list_devices(settings: Settings) -> list[dict]:
                 "waiting_for_checkin": wifi
                 and state.get("updated_at") is not None
                 and state["updated_at"] != device.get("sent_state"),
-                "charging": None,
+                "charging": device.get("charging"),
                 "last_seen": device.get("last_seen") or state.get("updated_at"),
                 "expected_checkin_seconds": device["settings"]["checkin_minutes"] * 60,
                 "pending": device.get("pending", []),

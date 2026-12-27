@@ -36,4 +36,4 @@ void power_sleep_until_button(void);       // no return
 void power_nap(void);                       // a few seconds: a clean start with an idle radio, no return
 void power_deep_sleep(uint32_t seconds);   // timer + button wake, no return
 uint32_t power_clock_s(void);              // goes on while the frame sleeps
-uint32_t power_rest_s(void);               // what was left of the last sleep when something else ended it
+uint32_t power_slept_s(void);              // before this start; 0 when it did not sleep

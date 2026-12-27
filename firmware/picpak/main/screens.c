@@ -18,6 +18,8 @@ extern const uint8_t _binary_screen_accepted_bin_start[];
 extern const uint8_t _binary_screen_ready_bin_start[];
 extern const uint8_t _binary_screen_battery_bin_start[];
 extern const uint8_t _binary_screen_computer_bin_start[];
+extern const uint8_t _binary_screen_charging_bin_start[];
+extern const uint8_t _binary_screen_charged_bin_start[];
 
 // Keep in step with VALUES_AT in tools/make_screens.py.
 #define VALUE_X    130
@@ -57,11 +59,27 @@ esp_err_t screen_show_accepted(const char code[7]) {
 esp_err_t screen_show_ready(void) { return show(SPLASH_READY, _binary_screen_ready_bin_start, NULL); }
 esp_err_t screen_show_battery(void) { return show(SPLASH_LOW_BATTERY, _binary_screen_battery_bin_start, NULL); }
 
-esp_err_t screen_show_computer(int battery_pct) {
-    char value[12];
-    compose(_binary_screen_computer_bin_start, NULL);
-    snprintf(value, sizeof value, "%d%%", battery_pct);
+static esp_err_t show_values(splash_t which, const uint8_t *base, const char *value) {
+    compose(base, NULL);
     screen_put(framebuf(), VALUE_X, BATTERY_Y, value);
     screen_put(framebuf(), VALUE_X, FIRMWARE_Y, FW_VERSION);
-    return paint(SPLASH_COMPUTER);
+    return paint(which);
+}
+
+static esp_err_t show_percent(splash_t which, const uint8_t *base, int percent) {
+    char value[12];
+    snprintf(value, sizeof value, "%d%%", percent);
+    return show_values(which, base, value);
+}
+
+esp_err_t screen_show_computer(int battery_pct) {
+    return show_percent(SPLASH_COMPUTER, _binary_screen_computer_bin_start, battery_pct);
+}
+esp_err_t screen_show_charging(int from_pct) {
+    return show_percent(SPLASH_CHARGING, _binary_screen_charging_bin_start, from_pct);
+}
+esp_err_t screen_show_charged(uint32_t minutes) {
+    char value[24];
+    screen_minutes(value, sizeof value, minutes);
+    return show_values(SPLASH_CHARGED, _binary_screen_charged_bin_start, value);
 }

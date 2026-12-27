@@ -19,6 +19,7 @@ bool app_link_reachable(const char *server);     // is it E-Ink Studio that answ
 // One visit. Sets *next_s to when the app wants to see the frame again, 0 when it did not say.
 link_result_t app_link_visit(press_t press, uint32_t *next_s);
 bool app_link_wants_double(void);   // false: a single press need not wait for a second one
+void app_link_charging(int from_pct);   // on a charger, and what the battery was before it; -1: not charging
 void app_link_moved(void);          // someone moved the frame; counted for the next report
 // The same over Bluetooth, for a frame that has its key. `problem`: why the last update did not happen, or NULL.
 link_result_t app_link_bluetooth(press_t press, const char *problem, uint32_t *next_s);

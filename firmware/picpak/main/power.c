@@ -221,14 +221,14 @@ btn_gesture_t power_boot_gesture(bool has_original, bool may_double) {
 
 static bool s_watch, s_motion;
 RTC_DATA_ATTR static bool s_motion_on;
-RTC_DATA_ATTR static uint64_t s_due_us;   // on the clock that goes on while the frame sleeps
+RTC_DATA_ATTR static uint32_t s_asleep_s;   // on the clock that goes on while the frame sleeps
 void power_watch_button(bool watch) { s_watch = watch; }
 void power_watch_motion(bool watch) { s_motion = watch; }
 
 uint32_t power_clock_s(void) { return (uint32_t)(esp_rtc_get_time_us() / 1000000ULL); }
-uint32_t power_rest_s(void) {
-    uint64_t now = esp_rtc_get_time_us();
-    return s_due_us > now ? (uint32_t)((s_due_us - now) / 1000000ULL) : 0;
+uint32_t power_slept_s(void) {
+    uint32_t awake = (uint32_t)(esp_timer_get_time() / 1000000), now = power_clock_s();
+    return s_asleep_s && now > s_asleep_s + awake ? now - s_asleep_s - awake : 0;
 }
 
 static void enter_deep_sleep(uint32_t seconds) {
@@ -257,7 +257,7 @@ static void enter_deep_sleep(uint32_t seconds) {
     esp_deep_sleep_enable_gpio_wakeup(1ULL << PIN_BTN, ESP_GPIO_WAKEUP_GPIO_LOW);
     if ((s_watch || motion) && button_watch_arm(s_watch) && motion)
         esp_deep_sleep_enable_gpio_wakeup(1ULL << PIN_MOTION_INT, ESP_GPIO_WAKEUP_GPIO_HIGH);
-    s_due_us = esp_rtc_get_time_us() + timer_us;
+    s_asleep_s = power_clock_s();
     esp_deep_sleep_start();
 }
 

@@ -20,7 +20,7 @@ To put a backup back by hand, write the first part without flash options: `--fla
 
 ## On a computer
 
-Put a data cable in and the frame shows *Connected to a computer* within half a minute, with its battery, firmware and how to open the setup. The motion sensor wakes it; if it did not notice, press the button once. The own image returns when you unplug, press the button, or after five minutes, also without the app. A frame that is moved for a long time without a computer stops feeling for a while, to spare the battery; a press ends that. A plain charger shows nothing yet.
+Put a data cable in and the frame shows *Connected to a computer* within half a minute, with its battery, firmware and how to open the setup. The motion sensor wakes it; if it did not notice, press the button once. The own image returns when you unplug, press the button, or after five minutes, also without the app. A frame that is moved for a long time without a computer stops feeling for a while, to spare the battery; a press ends that. On a plain charger it shows *Charging* and then *Fully charged*, also without the app; the button brings the own image back.
 
 ## Build and test
 

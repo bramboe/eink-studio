@@ -111,6 +111,55 @@ def battery() -> Image.Image:
     return img
 
 
+def charge(title: str, fill: int, colour, labels: tuple[str, str], rows: list[str]) -> Image.Image:
+    img, draw = canvas()
+    # The battery of the empty screen, now at the right, so the two values stay where they are on the computer screen.
+    draw.rounded_rectangle((268, 74, 364, 122), 6, outline=BLACK, width=4)
+    draw.rectangle((365, 88, 372, 108), fill=BLACK)
+    draw.rectangle((276, 82, 276 + fill, 114), fill=colour)
+    lines(draw, 92, [title], 26, bold=True)
+    ascent = font(NAME_SIZE * 4, True).getmetrics()[0] // 4
+    for label, top in zip(labels, VALUES_AT[1:]):
+        assert write(draw, 24, top + ascent, label, NAME_SIZE) <= VALUES_AT[0] - 30, label
+    lines(draw, 188, rows, 16, 22)
+    return img
+
+
+def charging() -> Image.Image:
+    img = charge(
+        "Charging",
+        40,
+        YELLOW,
+        ("Started at", "Firmware"),
+        [
+            "This screen tells you when it is full.",
+            "Your image comes back when you unplug,",
+            "or press the button.",
+        ],
+    )
+    # A bolt over the battery: charging, also from a distance.
+    ImageDraw.Draw(img).polygon(
+        ((322, 78), (302, 101), (315, 101), (310, 118), (331, 94), (318, 94)), fill=BLACK, outline=WHITE
+    )
+    return img
+
+
+def charged() -> Image.Image:
+    img = charge(
+        "Fully charged",
+        80,
+        BLACK,
+        ("Took about", "Firmware"),
+        [
+            "You can unplug this frame.",
+            "Your image comes back when you do,",
+            "press the button, or after an hour.",
+        ],
+    )
+    ImageDraw.Draw(img).line(((300, 98), (312, 110), (334, 86)), fill=WHITE, width=5)
+    return img
+
+
 def computer() -> Image.Image:
     img, draw = canvas()
     lines(draw, 92, ["Connected to a computer"], 26, bold=True)
@@ -160,6 +209,8 @@ def main() -> None:
         "ready": ready,
         "battery": battery,
         "computer": computer,
+        "charging": charging,
+        "charged": charged,
     }.items():
         img = draw()
         (assets / f"screen_{name}.bin").write_bytes(render_flat(img.tobytes()).frame)
@@ -172,7 +223,7 @@ def main() -> None:
         "typedef struct { char ch; uint8_t width, height; const uint8_t *bits; } screen_glyph_t;\n"
         + c_font("code_font", glyphs("0123456789", CODE_SIZE, True))
         + "\n"
-        + c_font("name_font", glyphs("PicPak 0123456789ABCDEF:.%", NAME_SIZE, True))
+        + c_font("name_font", glyphs("PicPak 0123456789ABCDEF:.%hmn", NAME_SIZE, True))
         + "\n"
     )
     (HERE / "main" / "screen_glyphs.h").write_text(header, encoding="ascii")
