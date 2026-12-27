@@ -17,6 +17,7 @@
 #include <string.h>
 #include <strings.h>
 #include "cJSON.h"
+#include "driver/usb_serial_jtag.h"
 #include "esp_attr.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
@@ -198,7 +199,12 @@ static bool read_offer(const cJSON *update) {
 static char *make_report(press_t press, const char *problem, int rssi, const char *etag) {
     cJSON *body = cJSON_CreateObject();
     int mv = power_battery_mv();
-    if (mv > 0) cJSON_AddNumberToObject(body, "battery_pct", power_battery_pct(mv));
+    if (mv > 0) {
+        cJSON_AddNumberToObject(body, "battery_pct", power_battery_pct(mv));
+        cJSON_AddNumberToObject(body, "battery_mv", mv);
+    }
+    // A computer talks to the frame every millisecond. A plain charger does not, and nothing else tells of it.
+    cJSON_AddBoolToObject(body, "usb_host", usb_serial_jtag_is_connected());
     if (rssi < 0) cJSON_AddNumberToObject(body, "rssi", rssi);
     if (etag && etag[0]) cJSON_AddStringToObject(body, "etag", etag);
     cJSON_AddStringToObject(body, "fw_version", FW_VERSION);

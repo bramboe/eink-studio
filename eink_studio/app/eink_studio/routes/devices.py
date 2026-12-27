@@ -13,7 +13,7 @@ import io
 
 from fastapi.responses import FileResponse, Response
 
-from eink_studio import activity, playlist_turns, wifi_frames
+from eink_studio import activity, battery_log, playlist_turns, wifi_frames
 from eink_studio.config import Settings
 from eink_studio.schedule import (
     _write as _write_schedule,
@@ -676,6 +676,12 @@ def build_router(
         """What happened on this screen, newest first."""
         get_device(settings, device_id)
         return list(reversed(activity.read(settings, device_id)))
+
+    @router.get("/api/devices/{device_id}/battery")
+    async def screen_battery(device_id: str) -> list:
+        """What the frame measured at its visits, oldest first."""
+        get_device(settings, device_id)
+        return battery_log.read(settings, device_id)
 
     @router.put("/api/devices/order")
     async def order_screens(payload: list = Body(...)) -> list:

@@ -5,7 +5,7 @@
 #pragma once
 
 #ifndef FW_VERSION
-#define FW_VERSION                 "0.1.8"
+#define FW_VERSION                 "0.1.9"
 #endif
 #define DEVICE_KIND                "picpak_studio"   // how the app recognises this firmware
 

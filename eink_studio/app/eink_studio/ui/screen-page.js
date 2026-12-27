@@ -201,7 +201,7 @@ function overview(d, body) {
   if (panel.case_colours) row("Case", hs.name);
   row("Connection", connectionOf(d));
   row("Firmware", isWifi(d) ? "E-Ink Studio " + (d.firmware.version || "") : d.firmware?.version || (d.ble_address ? "" : "Simulator"));
-  row("Battery", d.battery_percent != null ? d.battery_percent + "%" + (d.charging ? " · charging" : "") : "Not reported");
+  row("Battery", d.battery_percent != null ? d.battery_percent + "%" + (d.battery_mv ? ` · ${(d.battery_mv / 1000).toFixed(2)} V` : "") + (d.charging ? " · charging" : "") : "Not reported");
   if (d.rssi != null) row("Signal", (d.rssi >= -60 ? "Excellent" : d.rssi >= -70 ? "Good" : d.rssi >= -80 ? "Fair" : "Weak") + ` · ${d.rssi} dBm` + (d.last_link === "bluetooth" ? " · Bluetooth" : ""));
   row("Area", d.area_id || "No area");
   if (isWifi(d) && d.wifi?.mac) {
