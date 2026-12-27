@@ -1,10 +1,10 @@
 {
-  "version": "0.1.7",
+  "version": "0.1.8",
   "parts": [
     {
       "file": "bootloader.bin",
       "offset": 0,
-      "sha256": "d316851185ee7bb476843d973bec5bcc5ef524c93065cf51df4c90ebb1f7c8ce"
+      "sha256": "b384f5f0129af0c574bf4fcf4f9189a9ecab8ddb95743e0fc859302df1cf319a"
     },
     {
       "file": "partitions.bin",
@@ -19,8 +19,8 @@
     {
       "file": "app.bin",
       "offset": 131072,
-      "sha256": "3064fd12e3b9b907e389d1b7450f17f7ad77e887ad0cb171d6a3b92b6590904b"
+      "sha256": "b48485dde1d0fca8a587b74debb4344084b7711a226cf9faf7324c61d515d85d"
     }
   ],
-  "signature": "3045022100a8b9f6ad8842fde5d10dabe64ab64d108c0770cc20f0c02b438fd8f94e2ce2d002207e5fa99488880e44e7e74e8ec1b2cc6691362baacfbe91901416d9c857e5dabb"
+  "signature": "304402202550a9db8300e6667ca6815b7378b6a68f0e0e140b629b0b77055538a1051674022070228b24029a08150c5a548ee03ab64b51f0cd911831b4df15363bc82ea22725"
 }

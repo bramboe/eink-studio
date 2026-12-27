@@ -211,5 +211,6 @@ void app_main(void) {
     }
     s_update_next = app_link_update_offered();
     if (s_update_next) power_nap();
+    power_watch_button(app_link_wants_double());
     power_deep_sleep(sleep_after(result, asked_s));
 }

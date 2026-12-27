@@ -79,6 +79,12 @@ int main(void) {
             for (int i = 0; c[i] && at < 0; i++)
                 if (button_again(&button, c[i] == '#', 10)) at = i;
             printf("%d\n", at); fflush(stdout);
+        } else if (sscanf(line, "early %1023s", c) == 1) {   // the same from the wake-up on, 10 ms a sign
+            btn_watch_t watch = {0};
+            btn_early_t seen = BTN_EARLY_BUSY;
+            for (int i = 0; c[i] && seen == BTN_EARLY_BUSY; i++)
+                for (int ms = 0; ms < 10 && seen == BTN_EARLY_BUSY; ms++) seen = button_early(&watch, c[i] == '#');
+            printf("%d\n", seen); fflush(stdout);
         } else if (!strncmp(line, "visit ", 6)) {   // TOKEN MAC NONCES REPORT ANSWER_FILE: seals one, opens the other
             static uint8_t sealed[EPD_FB_BYTES + 2048];
             uint8_t mac[32], nonces[64], report[600];

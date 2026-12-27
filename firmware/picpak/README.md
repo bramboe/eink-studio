@@ -12,8 +12,8 @@ To put a backup back by hand, write the first part without flash options: `--fla
 
 | Press | What happens |
 |---|---|
-| Short | The single press set for this screen in the app. The frame waits a second for another press, unless the double press is off |
-| Twice | The double press set for this screen in the app. Press, wait for the light to flash, and press again within a second: the first press wakes the frame, and it does not see a second one before it has started |
+| Short | The single press set for this screen in the app. The frame waits about a second for another press, unless the double press is off |
+| Twice | The double press set for this screen in the app. Press twice, or press again when the light has flashed |
 | About 5 seconds | The long press set for this screen in the app; also tries again when the battery was empty |
 | 10 seconds | Set up again, for example for another network |
 | 20 seconds | Back to the original program, if this firmware was installed over Bluetooth. The light stops blinking and stays on |

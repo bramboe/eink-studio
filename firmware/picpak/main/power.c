@@ -5,6 +5,7 @@
 #include "board.h"
 #include "defaults.h"
 #include "battpct.h"
+#include "button_watch.h"
 #include "led.h"
 
 #include <stdlib.h>   // qsort
@@ -111,13 +112,22 @@ static bool pressed_again(void) {
     for (int waited = 0; waited < BTN_AGAIN_MS; waited += step) {
         vTaskDelay(pdMS_TO_TICKS(step));
         if (!button_again(&button, power_button_held(), (uint16_t)step)) continue;
-        // The battery is measured on the same pin next, so the button has to be up again.
-        led_set(true);
-        for (int held = 0; power_button_held() && held < 3000; held += step) vTaskDelay(pdMS_TO_TICKS(step));
-        led_set(false);
         return true;
     }
     return false;
+}
+
+// Show that the second press was seen. The battery is measured on the same pin next, so the button has to be up again.
+static btn_gesture_t double_press(void) {
+    ESP_LOGI(TAG, "pressed again: a double press");
+    led_set(true);
+    int held = 0;
+    do {
+        vTaskDelay(pdMS_TO_TICKS(100));
+        held += 100;
+    } while (power_button_held() && held < 3000);
+    led_set(false);
+    return BTN_GESTURE_DOUBLE;
 }
 
 static btn_gesture_t first_press(bool has_original) {
@@ -145,11 +155,18 @@ static btn_gesture_t first_press(bool has_original) {
 }
 
 btn_gesture_t power_boot_gesture(bool has_original, bool may_double) {
+    bool again_since;
+    btn_early_t early = button_watch_result(&again_since);   // before the pin is set up again, which forgets it
+    if (may_double && early != BTN_EARLY_NOTHING) {
+        power_prepare_button();
+        if (early == BTN_EARLY_TWICE || again_since || power_button_held()) return double_press();
+    }
     btn_gesture_t gesture = first_press(has_original);
-    if (gesture != BTN_GESTURE_SINGLE || !may_double || !pressed_again()) return gesture;
-    ESP_LOGI(TAG, "pressed again: a double press");
-    return BTN_GESTURE_DOUBLE;
+    return gesture == BTN_GESTURE_SINGLE && may_double && pressed_again() ? double_press() : gesture;
 }
+
+static bool s_watch;
+void power_watch_button(bool watch) { s_watch = watch; }
 
 static void enter_deep_sleep(uint32_t seconds) {
     // Zero: only the button wakes the frame.
@@ -171,6 +188,7 @@ static void enter_deep_sleep(uint32_t seconds) {
     esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
     if (timer_us) esp_sleep_enable_timer_wakeup(timer_us);
     esp_deep_sleep_enable_gpio_wakeup(1ULL << PIN_BTN, ESP_GPIO_WAKEUP_GPIO_LOW);
+    if (s_watch) button_watch_arm();
     esp_deep_sleep_start();
 }
 

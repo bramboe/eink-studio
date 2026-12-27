@@ -307,7 +307,7 @@ function display(d, body) {
 function buttonTab(d, body) {
   const s = d.settings;
   const pairs = Object.entries(actionLabels).filter(([a]) => haMode() || !["send_to_ha", "run_script"].includes(a));
-  settingsForm(d, body, "Button", isWifi(d) ? "What a press on the round button does. For a long press, hold it until the light stays on, after about 5 seconds, and let go." + (d.double_press ? " For a double press, press, wait for the light to flash, and press again within a second." : " A double press needs newer firmware on this frame.") : isFrame(d) ? "What a press on the round button does." : "What a press does. This screen is simulated, so Try presses it here.", (box, form) => {
+  settingsForm(d, body, "Button", isWifi(d) ? "What a press on the round button does. For a long press, hold it until the light stays on, after about 5 seconds, and let go." + (d.double_press ? " For a double press, press twice. If that counts as a single press, wait for the light to flash before you press again." : " A double press needs newer firmware on this frame.") : isFrame(d) ? "What a press on the round button does." : "What a press does. This screen is simulated, so Try presses it here.", (box, form) => {
     box.innerHTML = Object.entries(gestureLabels).map(([g, label]) => `<div class="sdp-gesture"${isWifi(d) && !d.double_press && g === "double" ? " hidden" : ""}><div class="grow">${fld(label, sel(g, actionPairs(g, pairs), s.button[g].action))}<div data-target="${g}"></div></div><button type="button" class="btn outline" data-try="${g}">Try</button></div>`).join("") +
       `<small class="hint">Hold 10 seconds: setup mode (always).` + (haMode() ? " Every press is also sent to Home Assistant." : "") + "</small>";
     const target = async g => {
