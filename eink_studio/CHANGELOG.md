@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.57
+
+### Added
+- Firmware 0.1.10 for the frames: put a frame on a computer and it shows *Connected to a computer*, with its battery, its firmware and how to open the setup. Its motion sensor notices that you put in the cable. If it did not notice, press the button once. Install it from Home or Screens.
+- Your own image comes back when you unplug the frame, press its button, or after five minutes. The frame keeps that image itself, so this also works without the app.
+- The app keeps how often moving a frame woke it, to find out how sensitive the sensor should be.
+
+### Changed
+- *Wake on motion* is no longer shown for frames on Wi-Fi. It never did anything there.
+
+### Good to know
+- A plain charger does not show anything on the frame yet. Charging is still being measured.
+- A frame that is carried around looks for a computer at most five times until its next visit or a press, to spare the battery.
+- Firmware 0.1.10 has not been tried on a real frame yet, and neither has waking by the motion sensor. Update one frame first.
+- Battery voltages from firmware 0.1.9 now arrive from a real frame.
+
 ## 0.1.56
 
 ### Added
