@@ -51,7 +51,11 @@ How the newer albums answer was learned from [ha-haus-visualisierung](https://gi
 
 An *Obsidian* item shows what a note in your vault tells it to show. Both the content and the look are set in Obsidian; in the app you only choose the note and how often it is read.
 
-**The vault.** Under *Settings → Sources → Obsidian*, choose the folder of your vault. It has to be in the `share` or `media` folder of Home Assistant. That can be the vault itself, a copy that a sync tool keeps there, or a network storage you added to Home Assistant for *Share* or *Media*. Home Assistant cannot open iCloud or Obsidian Sync, so a vault that is only there needs such a copy. The app can only read these folders: they are mounted read-only. It opens notes (`.md`) only, skips hidden folders such as `.obsidian` and `.trash`, and does not follow links that lead out of the vault. Standalone, `EINK_STUDIO_VAULTS` names the folder to look in.
+**The source.** Under *Settings → Sources → Obsidian* you click through the folders of Home Assistant and choose the one with your notes: anything in `share` or `media`. A vault on another computer or a NAS joins them once you add it in Home Assistant as network storage, with *Share* as its use (*Settings → System → Storage*). The app can only read these folders: they are mounted read-only. Home Assistant cannot open iCloud or Obsidian Sync by itself.
+
+**The copy.** The app copies the notes (`.md` files up to 1 MB) to its own data folder and looks for changes every five minutes, or right away with *Check now*. Only new and changed notes are copied, and notes you delete leave the copy too. Screens always read the copy, so they go on when the source is away; nothing is dropped from the copy until the source can be read again. Hidden folders such as `.obsidian` and `.trash` and links that lead out of the vault are skipped. *Disconnect* deletes the copy. The copy is part of backups of the app.
+
+Standalone, `EINK_STUDIO_VAULTS` names the folder to choose from.
 
 **A screen note** is any note with the property `eink`. Settings has examples to copy. This one shows the recipes of the week:
 
@@ -82,7 +86,7 @@ highlight: yellow
 
 In `from`, `title` and `section`, `{{year}}`, `{{week}}`, `{{month}}`, `{{day}}` and `{{date}}` stand for today. Weeks are ISO weeks, and beside `{{week}}` the year is the year of that week. Days are recognised in English, Dutch and German, or as a date (`2026-12-30`), in a table, as `- Monday: …`, or as headings.
 
-When there is no note yet for this week, the screen says so instead of keeping last week's menu. When the vault cannot be read or the note has a mistake, the last image stays and Home says what is wrong.
+When there is no note yet for this week, the screen says so instead of keeping last week's menu. When the screen note has a mistake, the last image stays and Home says what is wrong.
 
 Pictures, plug-in queries (such as Dataview) and emoji are left out.
 

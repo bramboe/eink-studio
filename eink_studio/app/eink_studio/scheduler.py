@@ -21,7 +21,7 @@ from .devices import (
     set_assignment,
 )
 
-from eink_studio import ha_client, playlist_turns
+from eink_studio import ha_client, playlist_turns, vault
 from eink_studio.albums import refresh_albums
 from eink_studio.refresh import _refresh_dynamic_designs
 from eink_studio.storage import _read_json
@@ -45,6 +45,8 @@ def _in_quiet_window(now: datetime, start: str | None, end: str | None) -> bool:
 async def _schedule_tick(settings: Settings) -> None:
     """Advance each assigned playlist and apply/restore targeted rule overrides."""
     now = datetime.now().astimezone()
+    # A network folder can be slow or hang; the screens then go on with the copy.
+    vault.sync_in_background(settings.data_dir, now)
     await _refresh_dynamic_designs(settings, now)
     await refresh_albums(settings, now)
     rules = list_rules(settings)

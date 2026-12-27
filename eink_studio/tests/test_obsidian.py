@@ -3,10 +3,11 @@
 import asyncio
 import json
 import os
+import shutil
 import sys
 import tempfile
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -200,8 +201,61 @@ class App(Folder):
     def connect(self, folder=None):
         return self.client.post("/api/sources/obsidian/connect", json={"folder": folder or str(self.root)})
 
+    def browse(self, folder):
+        return self.client.get("/api/sources/obsidian/browse", params={"folder": folder}).json()
+
+    def test_the_copy_follows_the_source_and_survives_without_it(self):
+        self.note("Gone/Old.md", "old")
+        (self.root / "link.md").symlink_to(self.data / "obsidian.json")
+        self.note("Long.md", "x" * (vault.MAX_NOTE + 1))
+        self.connect()
+        copy = self.data / "obsidian"
+
+        def copied():
+            return {str(p.relative_to(copy)) for p in copy.rglob("*") if p.is_file()}
+
+        self.assertIn("Gone/Old.md", copied())
+        self.assertFalse({"link.md", "Long.md"} & copied())
+        kept = (copy / "Food/Rice.md").stat().st_ino
+        (self.root / "Gone/Old.md").unlink()
+        self.note("Food/Green curry.md", "changed")
+        self.note("New.md", "new")
+        self.client.post("/api/sources/obsidian/sync")
+        self.assertFalse((copy / "Gone").exists())
+        self.assertEqual((copy / "Food/Green curry.md").read_text(), "changed")
+        self.assertEqual((copy / "Food/Rice.md").stat().st_ino, kept)  # not copied again
+        self.assertIn("New.md", copied())
+        before = copied()
+        # A network folder that is away: missing, or there but empty. Neither may empty the copy.
+        self.root.rename(self.share / "away")
+        for step in (lambda: None, self.root.mkdir):
+            step()
+            found = self.client.post("/api/sources/obsidian/sync").json()
+            self.assertIn("cannot be read", found["error"])
+            self.assertEqual(copied(), before)
+            self.assertEqual(len(self.client.get("/api/sources/obsidian/screens").json()), 2)
+        self.root.rmdir()
+        (self.share / "away").rename(self.root)
+        self.assertIsNone(self.client.post("/api/sources/obsidian/sync").json()["error"])
+        self.client.delete("/api/sources/obsidian")
+        self.assertFalse(copy.exists())
+        self.assertTrue((self.root / "New.md").exists())
+
+    def test_looks_again_after_five_minutes(self):
+        self.connect()
+        now = datetime.now().astimezone()
+        with patch("eink_studio.vault.sync") as looked:
+            vault.sync_if_due(self.data, now + timedelta(minutes=4))
+            looked.assert_not_called()
+            vault.sync_if_due(self.data, now + timedelta(minutes=6))
+            looked.assert_called_once()
+
     def test_connect_and_disconnect(self):
-        self.assertEqual(self.client.get("/api/sources/obsidian/folders").json(), [str(self.root)])
+        self.assertEqual(self.browse("")["folders"], [str(self.share)])
+        start = self.browse(str(self.share))
+        self.assertEqual((start["folders"], start["vault"], start["parent"]), ([str(self.root)], False, None))
+        self.assertTrue(self.browse(str(self.root))["vault"])
+        self.assertEqual(self.client.get("/api/sources/obsidian/browse?folder=/etc").status_code, 422)
         self.assertEqual(self.client.get("/api/sources/obsidian/screens").status_code, 409)
         self.assertEqual(self.connect().json()["notes"], 5)
         self.assertEqual(len(self.client.get("/api/sources/obsidian/screens").json()), 2)
@@ -251,14 +305,18 @@ class App(Folder):
             return json.loads(path.read_text())
 
         self.note("Screens/Week.md", "---\neink: list\ntitle: Now a list\nheader: yellow\n---\n- one\n")
+        vault.sync(self.data)
         item = after(20)
         self.assertEqual(
             (item["config"]["title"], item["config"]["layout"], item["config"]["header_colour"]),
             ("Now a list", "list", "yellow"),
         )
-        # The network folder is gone: the last content stays, and the item says why.
+        # The source is away: the copy still works. Without a copy the last content stays, and the item says why.
         self.root.rename(self.share / "away")
-        item = after(40)
+        vault.sync(self.data)
+        self.assertIsNone(after(40)["source_refresh_error"])
+        shutil.rmtree(self.data / "obsidian")
+        item = after(60)
         self.assertEqual(item["config"]["title"], "Now a list")
         self.assertIn("cannot be read", item["source_refresh_error"])
 

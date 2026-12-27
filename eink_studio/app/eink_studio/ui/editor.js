@@ -39,7 +39,7 @@ async function loadEntities(domain) {
 }
 /* The notes in the vault that describe a screen, as the picker shows them. */
 const LAYOUT_NAMES = { week: "Week", today: "Today", list: "List", note: "Page" };
-const loadNotes = () => api("sources/obsidian/screens").then(list => list.map(n => ({ entity_id: n.path, name: n.title, value: LAYOUT_NAMES[n.layout] || "", unit: "", area: "", score: 0 })));
+const loadNotes = () => api("sources/obsidian/sync", { method: "POST" }).catch(() => {}).then(() => api("sources/obsidian/screens")).then(list => list.map(n => ({ entity_id: n.path, name: n.title, value: LAYOUT_NAMES[n.layout] || "", unit: "", area: "", score: 0 })));
 /* A new Obsidian item starts with the first screen note of the vault. */
 async function firstNote() {
   const status = $("#item-status"); status.textContent = "";
@@ -105,7 +105,7 @@ function syncEditorFields() {
   $("#live-options").hidden = !spec?.live || typed || (wantsFeed() ? !editor.feed : !haMode() && !isNote());
   $("#live-refresh").disabled = !entity; if (!entity && !(wantsFeed() && editor.feed === null)) $("#live-refresh").checked = false;
   const feed = entity?.domain === "ics", trouble = itemTrouble(state.edit), last = state.edit?.source_refreshed_at;
-  if (isNote()) $("#live-hint").textContent = `${trouble ? `${trouble.reason} ` : last && state.edit.source_refresh?.enabled ? `Last updated ${ago(last)}. ` : ""}What it shows and how it looks is set in the note in Obsidian. If the vault cannot be read, the last image stays on the screen.`;
+  if (isNote()) $("#live-hint").textContent = `${trouble ? `${trouble.reason} ` : last && state.edit.source_refresh?.enabled ? `Last updated ${ago(last)}. ` : ""}What it shows and how it looks is set in the note in Obsidian. If your vault cannot be reached, the screen goes on with the app's own copy.`;
   else $("#live-hint").textContent = entity ? `${trouble ? `${trouble.reason} ` : last && state.edit.source_refresh?.enabled ? `Last updated ${ago(last)}. ` : ""}Updates from ${feed ? "your calendar feed" : editor.entityNames[entity.id] || entity.id}. If ${feed ? "it" : "Home Assistant"} cannot be reached, the last image stays on the screen. After half an hour it says since when it was not updated.` : `Choose a ${ENTITY_LABELS[ENTITY_FIELDS[Object.keys(ENTITY_FIELDS).find(k => $(`#item-fields [name="${k}"]`) && entityFieldVisible(k))] || "sensor"]?.toLowerCase() || "source"} above to keep this item up to date.`;
 }
 

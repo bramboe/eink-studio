@@ -7,7 +7,7 @@ A screen note is an ordinary note with the property `eink`. Its properties say w
     section: Meals                                  # only the part under this heading
     header: red
 
-Nothing in the vault is ever written. Only notes inside the connected folder are read: hidden folders and
+The app keeps its own copy of the notes and reads that one. Nothing in the vault is ever written. Only notes inside the connected folder are read: hidden folders and
 links that lead out of it are skipped.
 """
 
@@ -17,11 +17,14 @@ import fnmatch
 import json
 import os
 import re
+import shutil
 import unicodedata
+from contextlib import suppress
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from threading import RLock, Thread
 
-from .storage import _read_json, write_json
+from .storage import _atomic_bytes, _read_json, write_json
 
 ROOTS = (Path("/share"), Path("/media"))
 MAX_NOTE = 1024 * 1024
@@ -74,66 +77,151 @@ def _notes_in(folder: Path) -> bool:
         return False
 
 
-def find_vaults() -> list[str]:
-    """Folders that look like a vault: with Obsidian's own settings folder, or with notes in them.
-
-    A copy can lack the settings folder; then the folder all of it is in is offered as well."""
-    found = []
-
-    def look(folder: Path, depth: int) -> None:
-        if (folder / ".obsidian").is_dir() or _notes_in(folder):
-            found.append(str(folder))
-            return
-        if depth == 0:
-            return
-        try:
-            below = sorted(e.path for e in os.scandir(folder) if e.is_dir(follow_symlinks=False))
-        except OSError:
-            return
-        for path in below:
-            if not Path(path).name.startswith("."):
-                look(Path(path), depth - 1)
-
-    for root in roots():
-        start = len(found)
-        look(root, 3)
-        for path in map(Path, found[start:]):
-            top = root / path.relative_to(root).parts[0] if path != root else root
-            if not (path / ".obsidian").is_dir() and str(top) not in found:
-                found.append(str(top))
-    return sorted(found, key=lambda path: (not (Path(path) / ".obsidian").is_dir(), path.count("/"), path))[
-        :50
-    ]
-
-
-def connect(data_dir: Path, folder) -> Vault:
-    """Remember this folder as the vault, when it is one of the places a vault can be."""
+def _allowed(folder) -> Path:
     if not isinstance(folder, str) or not folder.strip() or len(folder) > 1000:
         raise VaultError("Choose the folder of your vault")
     path = Path(folder.strip()).resolve()
     if not any(path == root.resolve() or root.resolve() in path.parents for root in roots()):
         raise VaultError("Choose a folder in the share or media folder of Home Assistant")
     if not path.is_dir():
-        raise VaultError("This folder does not exist")
-    vault = Vault(path)  # an empty folder is refused before it replaces the one that worked
-    write_json(data_dir / "obsidian.json", {"folder": str(path)})
-    return vault
+        raise VaultError("This folder is not there")
+    return path
 
 
-def connected(data_dir: Path) -> str | None:
-    config = _read_json(data_dir / "obsidian.json", None)
-    return config.get("folder") if isinstance(config, dict) else None
-
-
-def open_vault(data_dir: Path) -> Vault:
-    folder = connected(data_dir)
+def browse(folder: str | None) -> dict:
+    """The folders in this one, to choose a source by clicking. Without a folder: the places to start."""
     if not folder:
-        raise VaultError("No Obsidian vault is connected")
-    return Vault(Path(folder))
+        places = [str(root.resolve()) for root in roots()]
+        return {"folder": None, "parent": None, "folders": places, "vault": False}
+    path = _allowed(folder)
+    try:
+        below = sorted(
+            (
+                e.path
+                for e in os.scandir(path)
+                if e.is_dir(follow_symlinks=False) and not e.name.startswith(".")
+            ),
+            key=str.casefold,
+        )
+    except OSError as err:
+        raise VaultError("This folder cannot be read") from err
+    top = any(path == root.resolve() for root in roots())
+    return {
+        "folder": str(path),
+        "parent": None if top else str(path.parent),
+        "folders": below[:500],
+        "vault": (path / ".obsidian").is_dir() or _notes_in(path),
+    }
+
+
+# ---------- the local copy ----------
+# Screens read a copy of the notes that the app keeps itself, so they go on when the source is away.
+SYNC_EVERY = timedelta(minutes=5)
+_lock = RLock()
+
+
+def _config(data_dir: Path) -> dict:
+    config = _read_json(data_dir / "obsidian.json", None)
+    return config if isinstance(config, dict) and config.get("folder") else {}
+
+
+def connect(data_dir: Path, folder) -> dict:
+    """Choose this folder as the source and copy its notes."""
+    path = _allowed(folder)
+    Vault(path)  # a folder without notes is refused before it replaces the one that worked
+    with _lock:
+        write_json(data_dir / "obsidian.json", {"folder": str(path)})
+        sync(data_dir)
+        return status(data_dir)
 
 
 def disconnect(data_dir: Path) -> None:
-    (data_dir / "obsidian.json").unlink(missing_ok=True)
+    with _lock:
+        (data_dir / "obsidian.json").unlink(missing_ok=True)
+        shutil.rmtree(data_dir / "obsidian", ignore_errors=True)
+
+
+def status(data_dir: Path) -> dict:
+    """The source, when it was last read, and what is wrong with it now."""
+    config = _config(data_dir)
+    return {
+        "connected": bool(config),
+        "folder": config.get("folder"),
+        "notes": config.get("notes", 0),
+        "checked_at": config.get("checked_at"),
+        "error": config.get("error"),
+    }
+
+
+def open_vault(data_dir: Path) -> Vault:
+    """The local copy."""
+    if not _config(data_dir):
+        raise VaultError("No Obsidian vault is connected")
+    return Vault(data_dir / "obsidian")
+
+
+def sync(data_dir: Path) -> None:
+    """Bring the local copy up to date: copy new and changed notes, and drop those that are gone.
+
+    When the source cannot be read in full nothing is dropped: a network folder that is away looks empty."""
+    with _lock:
+        config = _config(data_dir)
+        if not config:
+            return
+        now, copy = datetime.now().astimezone().isoformat(), data_dir / "obsidian"
+        config["tried_at"] = now
+        try:
+            source = Vault(Path(config["folder"]))
+            skipped = _copy_notes(source, copy)
+        except (VaultError, OSError) as err:
+            config["error"] = str(err) if isinstance(err, VaultError) else "The folder could not be read"
+        else:
+            config.update(checked_at=now, notes=len(source.paths) - skipped, error=None)
+        write_json(data_dir / "obsidian.json", config)
+
+
+def _copy_notes(source: Vault, copy: Path) -> int:
+    """Copies what changed. Returns how many notes were left out: too long, or a link out of the vault."""
+    keep, skipped, root = set(), 0, source.root.resolve()
+    for path in source.paths.values():
+        origin, target = (source.root / path).resolve(), copy / path
+        info = origin.stat() if root in origin.parents else None
+        if info is None or info.st_size > MAX_NOTE:
+            skipped += 1
+            continue
+        keep.add(target)
+        have = target.stat() if target.is_file() else None
+        if have is None or (have.st_size, have.st_mtime_ns) != (info.st_size, info.st_mtime_ns):
+            _atomic_bytes(target, origin.read_bytes())
+            os.utime(target, ns=(info.st_mtime_ns, info.st_mtime_ns))
+    for old in list(copy.rglob("*.md")):
+        if old not in keep:
+            old.unlink()
+    for folder in sorted((p for p in copy.rglob("*") if p.is_dir()), reverse=True):
+        with suppress(OSError):  # not empty: it stays
+            folder.rmdir()
+    return skipped
+
+
+def sync_if_due(data_dir: Path, now: datetime) -> None:
+    tried = _config(data_dir).get("tried_at")
+    try:
+        due = tried is None or abs(now - datetime.fromisoformat(tried)) >= SYNC_EVERY
+    except ValueError:
+        due = True
+    if due:
+        sync(data_dir)
+
+
+_running: Thread | None = None
+
+
+def sync_in_background(data_dir: Path, now: datetime) -> None:
+    """One look at a time, beside everything else."""
+    global _running
+    if _config(data_dir) and not (_running and _running.is_alive()):
+        _running = Thread(target=sync_if_due, args=(data_dir, now), daemon=True, name="obsidian")
+        _running.start()
 
 
 # ---------- notes ----------
@@ -147,7 +235,11 @@ class Vault:
     def _index(self) -> dict[str, str]:
         """Every note: its path without .md, ready to compare, and the path itself."""
         paths: dict[str, str] = {}
-        for folder, below, files in os.walk(self.root):
+
+        def unreadable(err: OSError) -> None:
+            raise VaultError("The Obsidian vault cannot be read") from err
+
+        for folder, below, files in os.walk(self.root, onerror=unreadable):
             below[:] = sorted(name for name in below if not name.startswith("."))
             for name in files:
                 if name.endswith(".md") and not name.startswith("."):

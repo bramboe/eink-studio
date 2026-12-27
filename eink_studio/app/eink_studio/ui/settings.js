@@ -1,5 +1,5 @@
 import { startNearby } from "./nearby.js";
-import { $, $$, touchFirst, pointer, plural, state, esc, setField, hasPicPak } from "./state.js";
+import { $, $$, ago, touchFirst, pointer, plural, state, esc, setField, hasPicPak } from "./state.js";
 import { api, toast } from "./api.js";
 import { refresh, loadAll, setSideCollapsed } from "./navigation.js";
 import { renderScreens } from "./screens.js";
@@ -106,15 +106,15 @@ async function sources() {
   const list = [
     ["ics", "Calendar feed (ICS)", "A calendar link from Google, Outlook or iCloud, for agendas outside Home Assistant.", "Feed URL", "webcal://… or https://…"],
     ["immich", "Immich", "Your own photo server, to import photos into the library.", "Server URL", "http://immich:2283"],
-    ["obsidian", "Obsidian", "Notes that say what a screen shows, such as the recipes of the week. Your notes are only read, never changed.", "Folder of your vault", "/share/obsidian"],
+    ["obsidian", "Obsidian", "Notes that say what a screen shows, such as the recipes of the week. The app keeps a copy of your notes and looks for changes. It never changes your vault.", "Folder of your vault", "/share/obsidian"],
   ];
   for (const [id, title, about, urlLabel, placeholder] of list) {
     const row = document.createElement("div"); row.className = "source-row"; box.append(row);
     row.innerHTML = `<div class="source-main"><div class="grow"><strong>${esc(title)}</strong><p class="hint">${esc(about)}</p></div>
       <span class="chip source-state">Checking…</span><button type="button" class="btn connect">Connect…</button><button type="button" class="btn text disconnect" hidden>Disconnect</button></div>
       <form class="source-form" hidden>
-        <label class="fld"><span class="lbl">${esc(urlLabel)}</span><input type="${id === "obsidian" ? "text" : "url"}" required class="in" placeholder="${esc(placeholder)}"${id === "obsidian" ? ' list="vault-folders" autocomplete="off"' : ""}></label>
-        ${id === "obsidian" ? '<datalist id="vault-folders"></datalist><p class="hint vault-hint"></p>' : ""}
+        <label class="fld"><span class="lbl">${esc(urlLabel)}</span><input type="${id === "obsidian" ? "text" : "url"}" required class="in" placeholder="${esc(placeholder)}"${id === "obsidian" ? ' autocomplete="off"' : ""}></label>
+        ${id === "obsidian" ? '<div class="folder-list" role="group" aria-label="Folders"></div><p class="hint vault-hint" role="status"></p>' : ""}
         ${id === "immich" ? '<label class="fld"><span class="lbl">API key (read-only)</span><input type="password" required autocomplete="off" class="in"></label>' : ""}
         <div class="form-actions"><span class="hint grow source-msg" role="status"></span><button type="button" class="btn text cancel">Cancel</button><button class="btn pri">Connect</button></div>
       </form>`;
@@ -122,9 +122,10 @@ async function sources() {
     async function status() {
       const s = await api("sources/" + id + "/status");
       chip.textContent = s.connected ? "Connected" : "Not connected"; chip.className = "chip source-state" + (s.connected ? " ok" : "");
+      if (id === "obsidian") { row.dataset.folder = s.folder || ""; if (s.error) { chip.textContent = "Using the copy"; chip.className = "chip source-state"; } vaultLine(row, s); }
       connect.textContent = s.connected ? "Change…" : "Connect…"; disconnect.hidden = !s.connected;
     }
-    connect.onclick = () => { form.hidden = false; connect.hidden = true; $("input", form).focus(); if (id === "obsidian") suggestVaults(form); };
+    connect.onclick = () => { form.hidden = false; connect.hidden = true; $("input", form).focus(); if (id === "obsidian") { $(".vault-hint", form).textContent = ""; browseVault(form, row.dataset.folder); } };
     $(".cancel", row).onclick = () => { form.hidden = true; connect.hidden = false; form.reset(); msg.textContent = ""; };
     disconnect.onclick = async () => { try { await api("sources/" + id, { method: "DELETE" }); await status(); } catch (e) { toast(e.message); } };
     form.onsubmit = async e => {
@@ -138,13 +139,30 @@ async function sources() {
     status().catch(() => { chip.textContent = "Unknown"; });
   }
 }
-/* The folders that look like a vault, so nobody has to type a path. */
-async function suggestVaults(form) {
-  const [folders, now] = await Promise.all([api("sources/obsidian/folders").catch(() => []), api("sources/obsidian/status").catch(() => ({}))]);
-  $("#vault-folders").replaceChildren(...folders.map(folder => Object.assign(document.createElement("option"), { value: folder })));
-  const input = $("input", form); if (!input.value) setField(input, now.folder || folders[0] || "");
-  $(".vault-hint", form).textContent = folders.length ? `Found ${folders.length === 1 ? "one folder" : `${folders.length} folders`} with notes in Home Assistant. Empty the field to choose from the list.`
-    : "No folder with notes found yet. Put your vault, or a copy of it, in the share or media folder of Home Assistant. The Samba share app can do that.";
+/* Choose the source by clicking through the folders of Home Assistant; the field shows where you are. */
+async function browseVault(form, folder) {
+  const input = $("input", form), list = $(".folder-list", form), hint = $(".vault-hint", form);
+  let here;
+  try { here = await api("sources/obsidian/browse?folder=" + encodeURIComponent(folder || "")); }
+  catch (e) { hint.textContent = e.message; if (folder) await browseVault(form, ""); return; }
+  setField(input, here.folder || "");
+  const row = (label, target) => { const b = document.createElement("button"); b.type = "button"; b.textContent = label; b.onclick = () => { hint.textContent = ""; browseVault(form, target); }; return b; };
+  list.replaceChildren(...(here.folder ? [row("‹ Back", here.parent || "")] : []), ...here.folders.map(path => row(here.folder ? path.split("/").pop() : path, path)));
+  if (here.folder) hint.textContent = here.vault ? "This folder has notes. Press Connect to use it." : here.folders.length ? "Open the folder with your notes, or press Connect to use this one and all below it." : "This folder has no notes.";
+  else if (!hint.textContent) hint.textContent = "Is your vault on another computer or NAS? Add that folder in Home Assistant first: Settings, System, Storage, Add network storage, with Share as its use. It then appears under /share.";
+}
+/* When the notes were last looked at, with a way to look now. */
+function vaultLine(row, s) {
+  let line = $(".vault-line", row);
+  if (!line) { line = document.createElement("div"); line.className = "vault-line"; $(".source-main", row).after(line); }
+  line.hidden = !s.connected; if (!s.connected) return;
+  line.innerHTML = `<p class="hint grow"></p><button type="button" class="btn text">Check now</button>`;
+  const copy = `${plural(s.notes, "note", "notes")} copied from ${s.folder}`;
+  $("p", line).textContent = s.error ? `${s.error}. Your screens use the copy${s.checked_at ? ` from ${ago(s.checked_at)}` : ""}.` : `${copy}. Checked ${ago(s.checked_at)}, and again every 5 minutes.`;
+  $("button", line).onclick = async e => {
+    e.target.disabled = true;
+    try { vaultLine(row, await api("sources/obsidian/sync", { method: "POST" })); } catch (err) { toast(err.message); e.target.disabled = false; }
+  };
 }
 /* Screen notes to copy into Obsidian: the look and the content are both set there. */
 function noteExamples() {

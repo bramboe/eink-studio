@@ -86,23 +86,31 @@ def build_router(settings: Settings):
 
     @router.get("/api/sources/obsidian/status")
     def obsidian_status() -> dict:
-        folder = vault.connected(settings.data_dir)
-        return {"connected": folder is not None, "folder": folder}
+        return vault.status(settings.data_dir)
 
-    @router.get("/api/sources/obsidian/folders")
-    def obsidian_folders() -> list[str]:
-        """Folders of Home Assistant that look like a vault."""
-        return vault.find_vaults()
+    @router.get("/api/sources/obsidian/browse")
+    def browse_obsidian(folder: str = "") -> dict:
+        """Folders of Home Assistant to choose the vault from."""
+        try:
+            return vault.browse(folder)
+        except vault.VaultError as err:
+            raise HTTPException(422, str(err)) from err
 
     @router.post("/api/sources/obsidian/connect")
     def connect_obsidian(payload: dict = Body(...)) -> dict:
-        """Read notes from this folder from now on. Nothing in it is ever changed."""
+        """Copy the notes from this folder, now and whenever they change. Nothing in it is ever changed."""
         try:
             found = vault.connect(settings.data_dir, payload.get("folder"))
         except vault.VaultError as err:
             raise HTTPException(422, str(err)) from err
         retry_feed_items(settings, "obsidian")
-        return {"connected": True, "folder": str(found.root), "notes": len(found.paths)}
+        return found
+
+    @router.post("/api/sources/obsidian/sync")
+    def sync_obsidian() -> dict:
+        """Look for changes now."""
+        vault.sync(settings.data_dir)
+        return vault.status(settings.data_dir)
 
     @router.delete("/api/sources/obsidian", status_code=204)
     def disconnect_obsidian() -> Response:
@@ -112,7 +120,7 @@ def build_router(settings: Settings):
     @router.get("/api/sources/obsidian/screens")
     def obsidian_screens() -> list[dict]:
         """The notes in the vault that describe a screen."""
-        if not vault.connected(settings.data_dir):
+        if not vault.status(settings.data_dir)["connected"]:
             raise HTTPException(409, "Connect your Obsidian vault first")
         try:
             return vault.open_vault(settings.data_dir).screens()
