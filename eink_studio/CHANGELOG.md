@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.58
+
+### Changed
+- Firmware 0.1.11 for the frames: a frame you carry to the computer still notices the cable. Before, carrying it around could use up its tries, and *Connected to a computer* only came after a press. Install it from Home or Screens.
+- A full battery now reads 100%. It used to stop at about 93%, because the frame counted on a higher voltage than a full battery keeps without the cable. This needs firmware 0.1.11.
+
+### Good to know
+- *Connected to a computer* and the return of your own image have now worked on a real frame, with firmware 0.1.10.
+- A frame that keeps moving without a computer, such as in a bag, stops feeling for a while to spare the battery. Lying still for five minutes or a press ends that.
+- What counts as full was measured on one frame. Others may differ a little.
+- Frames also report two connections of their chip that nobody has described, to find out whether they tell when a plain charger is connected. The app keeps these with the battery readings and does not show them yet.
+- The new behaviour of firmware 0.1.11 has not been tried on a real frame yet. Update one frame first.
+
 ## 0.1.57
 
 ### Added
