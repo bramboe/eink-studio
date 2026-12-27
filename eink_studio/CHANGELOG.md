@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.56
+
+### Added
+- The app keeps what a frame measures of its battery at every visit, up to 2000 readings per screen. This is the first step towards showing when a frame is charging.
+- Firmware 0.1.9 for the frames: it also reports the battery voltage, and whether a computer is on the USB port. The voltage shows beside the percentage on the screen's page. Install it from Home or Screens.
+
+### Good to know
+- The app does not show yet whether a frame is charging. First one real charge is measured, to find out what the frame can tell.
+- Frames with older firmware keep working; for those only the percentage is kept.
+- Firmware 0.1.9 has not been tried on a real frame yet. Update one frame first.
+- The quick double press of firmware 0.1.8 now works on a real frame, and so does the long press.
+
 ## 0.1.55
 
 ### Changed
