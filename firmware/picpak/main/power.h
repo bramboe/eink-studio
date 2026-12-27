@@ -17,9 +17,17 @@ bool power_button_held(void);     // GPIO2 currently pressed (active-low)
 // second press.
 btn_gesture_t power_boot_gesture(bool has_original, bool may_double);
 
+// The same for a press while the frame is awake; waits until it is released.
+btn_gesture_t power_press_now(bool has_original, bool may_double);
+
 // Watch for a quick second press from the moment the button wakes the frame.
 void power_watch_button(bool watch);
+
+// Also wake up when someone moves the frame. Otherwise the sensor is off.
+void power_watch_motion(bool watch);
+bool power_woken_by_motion(void);
 
 void power_sleep_until_button(void);       // no return
 void power_nap(void);                       // a few seconds: a clean start with an idle radio, no return
 void power_deep_sleep(uint32_t seconds);   // timer + button wake, no return
+uint32_t power_rest_s(void);               // what was left of the last sleep when something else ended it

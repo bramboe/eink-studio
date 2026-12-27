@@ -85,7 +85,7 @@ function openManage(device) {
       '<small class="hint" id="wake-estimate"></small>' + windowFields("night","Night mode") +
       field("Status light",screenSelect("led",[["on_press","On press"],["off","Off"]],cfg.led)) +
       field("Orientation",screenSelect("orientation",ORIENTATIONS,cfg.orientation || "landscape")) +
-      ["wake_on_motion","rotate_180"].map((k,i)=>`<label class="check"><input type="checkbox" class="sw" name="${k}" ${cfg[k]?"checked":""}> ${["Wake on motion","Mounted upside down"][i]}</label>`).join("")) +
+      ["wake_on_motion","rotate_180"].map((k,i)=>k==="wake_on_motion"&&isWifi(device)?"":`<label class="check"><input type="checkbox" class="sw" name="${k}" ${cfg[k]?"checked":""}> ${["Wake on motion","Mounted upside down"][i]}</label>`).join("")) +
     group("Connection",field("Connect over",screenSelect("connection",connectionChoices(device).pairs,cfg.connection)) +
       '<small class="hint" id="connection-impact"></small>' + hint(connectionChoices(device).hint)) +
     (device.ble_address ? group("Device info", (() => {
@@ -189,7 +189,7 @@ function openManage(device) {
       }
       cfg.checkin_minutes = Number(controls.minutes.value); cfg.connection = controls.connection.value;
       cfg.led = controls.led.value; cfg.orientation = controls.orientation.value;
-      for (const k of ["wake_on_motion","rotate_180"]) cfg[k]=controls[k].checked;
+      for (const k of ["wake_on_motion","rotate_180"]) if (controls[k]) cfg[k]=controls[k].checked;
       for (const k of ["night"]) {
         const from=controls[k+"From"].value || null, to=controls[k+"To"].value || null;
         cfg[k]=k==="night" && !from && !to ? null : {from,to};

@@ -33,6 +33,7 @@ _Static_assert(PIN_BTN == 2, "GPIO_PIN2_REG is the button's");
 
 RTC_DATA_ATTR static uint32_t s_ticks_per_ms;
 RTC_DATA_ATTR static uint32_t s_seen;
+RTC_DATA_ATTR static bool s_second;   // a second press matters
 
 __attribute__((always_inline)) static inline void feed(uint32_t protect, uint32_t dog, uint32_t value) {
     uint32_t was = REG_READ(protect);
@@ -45,8 +46,12 @@ static void RTC_IRAM_ATTR watch(void) {
     REG_WRITE(RTC_ENTRY_ADDR_REG, 0);
     s_seen = BTN_EARLY_NOTHING;
     if (!(rtc_cntl_ll_get_wakeup_cause() & RTC_GPIO_TRIG_EN)) return;   // the timer: nobody is there
+    uint32_t pins = rtc_cntl_ll_gpio_get_wakeup_status();
+    bool moved = (pins & (1u << PIN_MOTION_INT)) && !(pins & BUTTON_BIT);
+    if (!moved && !s_second) return;
     REG_SET_BIT(IO_MUX_GPIO2_REG, FUN_IE);
     btn_watch_t state;
+    state.moved = moved;
     state.button.released = false;
     state.button.steady_ms = 0;
     state.waited_ms = 0;
@@ -61,23 +66,25 @@ static void RTC_IRAM_ATTR watch(void) {
     }
     if (seen == BTN_EARLY_BUSY) return;
     s_seen = seen;
-    if (seen != BTN_EARLY_ONCE) return;
+    if (seen != BTN_EARLY_ONCE && seen != BTN_EARLY_MOVED) return;
     // The contact is steady by now, so the next time the pin goes low is a new press.
     REG_SET_FIELD(GPIO_PIN2_REG, GPIO_PIN2_INT_TYPE, FALLING);
     REG_WRITE(GPIO_STATUS_W1TC_REG, BUTTON_BIT);
 }
 
-void button_watch_arm(void) {
+bool button_watch_arm(bool second) {
     uint32_t us_per_tick = esp_clk_slowclk_cal_get();   // with 19 bits behind the point
     s_ticks_per_ms = us_per_tick ? (uint32_t)((1000ULL << 19) / us_per_tick) : 0;
-    if (s_ticks_per_ms < 20 || s_ticks_per_ms > 1000) return;   // not a clock this can count on
+    if (s_ticks_per_ms < 20 || s_ticks_per_ms > 1000) return false;   // not a clock this can count on
+    s_second = second;
     esp_set_deep_sleep_wake_stub(watch);
+    return true;
 }
 
 btn_early_t button_watch_result(bool *again_since) {
     btn_early_t seen = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_GPIO ? (btn_early_t)s_seen : BTN_EARLY_NOTHING;
     s_seen = BTN_EARLY_NOTHING;
     esp_set_deep_sleep_wake_stub(NULL);
-    *again_since = seen == BTN_EARLY_ONCE && (REG_READ(GPIO_STATUS_REG) & BUTTON_BIT);
+    *again_since = (seen == BTN_EARLY_ONCE || seen == BTN_EARLY_MOVED) && (REG_READ(GPIO_STATUS_REG) & BUTTON_BIT);
     return seen;
 }

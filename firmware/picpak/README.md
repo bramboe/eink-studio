@@ -18,14 +18,18 @@ To put a backup back by hand, write the first part without flash options: `--fla
 | 10 seconds | Set up again, for example for another network |
 | 20 seconds | Back to the original program, if this firmware was installed over Bluetooth. The light stops blinking and stays on |
 
+## On a computer
+
+Put a data cable in and the frame shows *Connected to a computer* within half a minute, with its battery, firmware and how to open the setup. The motion sensor wakes it; if it did not notice, press the button once. The own image returns when you unplug, press the button, or after five minutes, also without the app. A plain charger shows nothing yet.
+
 ## Build and test
 
 ```bash
 pio run -e picpak
 ```
 
-`tools/make_screens.py` draws the frame's own screens. `tests/build_host.sh OUT` builds the encryption, the order of Wi-Fi and Bluetooth and the screens for a computer, and `tests/check_host.py OUT/host_frame` runs the app's side against it.
+`tools/make_screens.py` draws the frame's own screens. `tests/build_host.sh OUT` builds the encryption, the order of Wi-Fi and Bluetooth, the kept image and the screens for a computer, and `tests/check_host.py OUT/host_frame` runs the app's side against it.
 
 ## Origin and licence
 
-AGPL-3.0-or-later, like the rest of this repository. The hardware side (panel driver and waveforms, battery, power, Wi-Fi, partition table) comes from the PicPak firmware by [varanu5](https://github.com/varanu5/picpak-tesserae-client), version 0.9.17, AGPL-3.0, with changes. The setup, the screens, the conversation with the app and the wake cycle were written for E-Ink Studio.
+AGPL-3.0-or-later, like the rest of this repository. The hardware side (panel driver and waveforms, battery, power, Wi-Fi, partition table) comes from the PicPak firmware by [varanu5](https://github.com/varanu5/picpak-tesserae-client), version 0.9.17, AGPL-3.0, with changes. That the motion sensor can wake a PicPak, and on which pins, comes from [picpak-semiotic](https://github.com/kohlhofer/picpak-semiotic) by Alexander Kohlhofer, AGPL-3.0; the code here is our own. The setup, the screens, the conversation with the app and the wake cycle were written for E-Ink Studio.

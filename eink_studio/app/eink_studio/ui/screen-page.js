@@ -292,11 +292,11 @@ function display(d, body) {
       <h3>Quiet hours</h3><p class="hint">No changes reach the screen between these times. Leave empty to use the playlist's.</p><div class="form-grid">${fld("From", timeIn("quietFrom", s.quiet?.from))}${fld("To", timeIn("quietTo", s.quiet?.to))}</div>
       <h3>Night mode</h3><p class="hint">The screen sleeps and skips check-ins.</p><div class="form-grid">${fld("From", timeIn("nightFrom", s.night?.from))}${fld("To", timeIn("nightTo", s.night?.to))}</div>
       <h3>Status light</h3><div class="form-grid">${fld("Light", sel("led", [["on_press", "On press"], ["off", "Off"]], s.led))}</div>
-      <label class="check"><input type="checkbox" class="sw" name="wake_on_motion" ${s.wake_on_motion ? "checked" : ""}> Wake on motion</label>`;
+      ${isWifi(d) ? "" : `<label class="check"><input type="checkbox" class="sw" name="wake_on_motion" ${s.wake_on_motion ? "checked" : ""}> Wake on motion</label>`}`;
     const est = () => { const c = form.elements; $("[data-impact]", box).textContent = impactOf(d, c.minutes.value, c.connection.value).line; };
     est(); box.addEventListener("change", est);
   }, (cfg, c) => {
-    cfg.orientation = c.orientation.value; cfg.rotate_180 = c.rotate_180.checked; cfg.wake_on_motion = c.wake_on_motion.checked;
+    cfg.orientation = c.orientation.value; cfg.rotate_180 = c.rotate_180.checked; if (c.wake_on_motion) cfg.wake_on_motion = c.wake_on_motion.checked;
     cfg.checkin_minutes = Number(c.minutes.value); cfg.connection = c.connection.value; cfg.led = c.led.value;
     cfg.quiet = { from: c.quietFrom.value || null, to: c.quietTo.value || null };
     const nf = c.nightFrom.value || null, nt = c.nightTo.value || null; cfg.night = nf || nt ? { from: nf, to: nt } : null;

@@ -180,6 +180,18 @@ def check_presses(host):
         ("a tap that bounces", down + ".#..#." + up * 5, once),
     ):
         assert host.ask(f"early {button}") == seen, name
+    moved = "3"
+    for name, button, seen in (
+        ("nobody pressed", up * 5, moved),
+        ("a tap that also moved the frame", down + up * 5, once),
+        ("the tap comes a little later", up + down + up * 5, once),
+        ("two quick taps", up + down + up + down + up * 5, twice),
+        ("held", up + down * 10, nothing),
+    ):
+        assert host.ask(f"moved {button}") == seen, name
+    assert host.ask("moved " + ".." + "#" * 100) == nothing, "a held button must reach the frame itself"
+    # Five looks in vain, then one more after every visit, and all of them again after a press.
+    assert host.ask("moves mmmmmmvmmpmmmmmm") == "1111100100111110"
     print("a second press is told from a bouncing contact, also before the frame has started")
 
 
@@ -227,6 +239,8 @@ def main():
 
     assert host.ask("vault") == "0", "the original program can get lost"
     print("the original program survives a power cut at every step")
+    assert host.ask("images") == "0", "the kept image or a photo can get lost"
+    print("the kept image survives a power cut at every step, and photos stay")
     check_presses(host)
     check_visits(host)
     check_updates(host)

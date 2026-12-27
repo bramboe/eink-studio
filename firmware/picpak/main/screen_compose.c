@@ -38,6 +38,10 @@ static int put(uint8_t *fb, const screen_glyph_t *g, int x, int y) {
 
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 
+void screen_put(uint8_t *fb, int x, int y, const char *text) {
+    for (; *text; text++) x += put(fb, find(name_font, COUNT(name_font), *text), x, y);
+}
+
 void screen_compose(uint8_t *fb, const uint8_t *base, const char *code, const char *name) {
     memcpy(fb, base, EPD_FB_BYTES);
     if (code) {
@@ -52,8 +56,5 @@ void screen_compose(uint8_t *fb, const uint8_t *base, const char *code, const ch
             x += put(fb, find(code_font, COUNT(code_font), code[i]), x, y);
         }
     }
-    if (name) {
-        int x = NAME_X;
-        for (; *name; name++) x += put(fb, find(name_font, COUNT(name_font), *name), x, NAME_Y);
-    }
+    if (name) screen_put(fb, NAME_X, NAME_Y, name);
 }

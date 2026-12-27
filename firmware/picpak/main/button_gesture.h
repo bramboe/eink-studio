@@ -12,6 +12,7 @@
 
 typedef enum {
     BTN_GESTURE_NONE = 0,
+    BTN_GESTURE_MOVED,   // not the button: someone moved the frame
     BTN_GESTURE_SINGLE,
     BTN_GESTURE_DOUBLE,
     BTN_GESTURE_LONG,
@@ -50,18 +51,30 @@ __attribute__((always_inline)) static inline bool button_again(btn_again_t *b, b
 
 #define BTN_EARLY_HELD_MS 400   // still down after this: no quick press, so start the frame
 #define BTN_EARLY_WAIT_MS 250   // after letting go
+#define BTN_EARLY_DOWN_MS 10    // pressing the button also moves the frame, and the sensor may be first to tell
 
 typedef enum {
     BTN_EARLY_NOTHING = 0,   // not watched, or still down
     BTN_EARLY_ONCE,          // pressed and let go
     BTN_EARLY_TWICE,
+    BTN_EARLY_MOVED,         // it was the sensor, and nobody pressed
     BTN_EARLY_BUSY,
 } btn_early_t;
 
-typedef struct { btn_again_t button; uint16_t waited_ms; } btn_watch_t;   // starts as zeros
+typedef struct { btn_again_t button; uint16_t waited_ms; bool moved; } btn_watch_t;   // zeros; moved: woken by the sensor
 
 // Give it the button every millisecond from the wake-up, until it is no longer busy.
 __attribute__((always_inline)) static inline btn_early_t button_early(btn_watch_t *w, bool pressed) {
+    if (w->moved) {
+        w->waited_ms++;
+        w->button.steady_ms = pressed ? w->button.steady_ms + 1 : 0;
+        if (w->button.steady_ms >= BTN_EARLY_DOWN_MS) {   // a press after all: watch it like any other
+            w->moved = false;
+            w->button.steady_ms = 0;
+            w->waited_ms = 0;
+        } else if (w->waited_ms >= BTN_EARLY_WAIT_MS && !pressed) return BTN_EARLY_MOVED;
+        return BTN_EARLY_BUSY;
+    }
     bool was_released = w->button.released;
     if (button_again(&w->button, pressed, 1)) return BTN_EARLY_TWICE;
     if (w->button.released != was_released) w->waited_ms = 0;
