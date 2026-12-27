@@ -5,6 +5,7 @@
 #include <string.h>
 #include "ble_seal.h"
 #include "board.h"
+#include "button_gesture.h"
 #include "frame_name.h"
 #include "link_plan.h"
 #include "protocomm_security2.h"
@@ -72,6 +73,12 @@ int main(void) {
                    sscanf(line, "plan %*u %*u %*u %u %u", &plan[3], &plan[4]) == 2) {
             link_plan_t way = link_plan(plan[0], plan[1], plan[2], plan[3], plan[4]);
             printf("%d%d\n", way.first, way.second); fflush(stdout);
+        } else if (sscanf(line, "again %1023s", c) == 1) {   // the button every 10 ms after the first press: # is down
+            btn_again_t button = {0};
+            int at = -1;
+            for (int i = 0; c[i] && at < 0; i++)
+                if (button_again(&button, c[i] == '#', 10)) at = i;
+            printf("%d\n", at); fflush(stdout);
         } else if (!strncmp(line, "visit ", 6)) {   // TOKEN MAC NONCES REPORT ANSWER_FILE: seals one, opens the other
             static uint8_t sealed[EPD_FB_BYTES + 2048];
             uint8_t mac[32], nonces[64], report[600];

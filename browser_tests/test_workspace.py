@@ -1420,6 +1420,29 @@ def test_how_a_frame_connects(page, app_url):
     assert not errors
 
 
+def test_double_press_needs_firmware_that_knows_it(page, app_url):
+    errors, extra = [], {"firmware": {"mode": "wifi", "version": "0.1.6"}}
+    page.on("pageerror", lambda error: errors.append(str(error)))
+
+    def devices(route):
+        rows = route.fetch().json()
+        next(d for d in rows if d["id"] == "simulator").update(extra)
+        route.fulfill(json=rows)
+
+    page.route("**/api/devices", devices)
+    page.goto(app_url + "/#/screens/simulator/button")
+    detail = page.locator("#screen-detail")
+    expect(detail.locator('select[name="long"]')).to_have_count(1)
+    expect(detail.locator(".sdp-gesture:visible")).to_have_count(2)
+    expect(detail).to_contain_text("A double press needs newer firmware on this frame.")
+    extra.update(double_press=True, firmware={"mode": "wifi", "version": "0.1.7"})
+    page.reload()
+    expect(detail.locator(".sdp-gesture:visible")).to_have_count(3)
+    expect(detail).to_contain_text("press again within a second")
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    assert not errors
+
+
 def test_playlist_items_get_their_own_times(page, app_url):
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))

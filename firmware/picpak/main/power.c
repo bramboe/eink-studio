@@ -105,7 +105,22 @@ bool power_button_held(void) {
     return gpio_get_level(PIN_BTN) == 0;   // active-low
 }
 
-btn_gesture_t power_boot_gesture(bool has_original) {
+static bool pressed_again(void) {
+    btn_again_t button = {0};
+    const int step = pdTICKS_TO_MS(1) > 10 ? pdTICKS_TO_MS(1) : 10;
+    for (int waited = 0; waited < BTN_AGAIN_MS; waited += step) {
+        vTaskDelay(pdMS_TO_TICKS(step));
+        if (!button_again(&button, power_button_held(), (uint16_t)step)) continue;
+        // The battery is measured on the same pin next, so the button has to be up again.
+        led_set(true);
+        for (int held = 0; power_button_held() && held < 3000; held += step) vTaskDelay(pdMS_TO_TICKS(step));
+        led_set(false);
+        return true;
+    }
+    return false;
+}
+
+static btn_gesture_t first_press(bool has_original) {
     bool woken_by_button = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_GPIO;
     power_prepare_button();
     // A quick tap is over before the frame has started: the wake-up itself tells it was pressed.
@@ -127,6 +142,13 @@ btn_gesture_t power_boot_gesture(bool has_original) {
     btn_gesture_t gesture = button_release_gesture((uint32_t)waited, has_original);
     ESP_LOGI(TAG, "button held %d ms -> gesture %d", waited, (int)gesture);
     return gesture;
+}
+
+btn_gesture_t power_boot_gesture(bool has_original, bool may_double) {
+    btn_gesture_t gesture = first_press(has_original);
+    if (gesture != BTN_GESTURE_SINGLE || !may_double || !pressed_again()) return gesture;
+    ESP_LOGI(TAG, "pressed again: a double press");
+    return BTN_GESTURE_DOUBLE;
 }
 
 static void enter_deep_sleep(uint32_t seconds) {

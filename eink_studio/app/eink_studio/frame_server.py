@@ -29,8 +29,8 @@ from .start_screen import start_screen
 _LOGGER = logging.getLogger(__name__)
 MAX_BODY = 4096
 DOWNLOAD_FOR = 120
-# The two gestures this firmware can report, and the button setting each one follows.
-PRESSES = {"right": "single", "refresh": "long"}
+# The presses this firmware reports, and the button setting each one follows. "double" is new in 0.1.7.
+PRESSES = {"right": "single", "double": "double", "refresh": "long"}
 
 
 async def _body(request: Request) -> dict:
@@ -218,6 +218,7 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
         labelled = updates.starts_now(device)
         seen = {"rssi": _number(payload.get("rssi"), -127, 0), "last_link": over}
         seen["bluetooth"] = payload.get("bluetooth") is True or over == "bluetooth"
+        seen["double_press"] = payload.get("double_press") is True
         battery = _number(payload.get("battery_pct"), 0, 100)
         if battery is not None:
             seen["battery_percent"] = battery
@@ -246,6 +247,8 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
             "config": {
                 "sleep_interval_s": device["settings"]["checkin_minutes"] * 60,
                 "connection": device["settings"]["connection"],
+                # Without it the frame need not wait for a second press.
+                "double_press": device["settings"]["button"]["double"]["action"] != "none",
             },
             "next_poll_s": seconds,
             "server_time": int(time.time()),
