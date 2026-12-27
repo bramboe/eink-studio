@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.55
+
+### Changed
+- Firmware 0.1.8 for the frames: a quick double press counts too. The frame now watches the button from the moment it wakes up, so you should no longer have to wait for the light to flash. Install it from Home or Screens.
+- With firmware 0.1.8 a press starts the frame up to 0.7 seconds later. Planned visits are not slower, and a screen whose double press is off does not wait.
+- The Button tab explains the double press in the same way for firmware 0.1.7 and 0.1.8.
+
+### Good to know
+- The quick double press has not been tried on a real frame yet. Update one frame first.
+- With firmware 0.1.7 the double press works on a real frame if you press again after the light has flashed.
+- *Show status*, the default for a double press, still does not show anything on a real frame. Choose another action, or use the event in Home Assistant.
+
 ## 0.1.54
 
 ### Added
