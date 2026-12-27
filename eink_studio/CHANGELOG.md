@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.1.54
+
+### Added
+- Double press on frames with E-Ink Studio firmware. Press, wait for the light to flash, and press again within a second. Choose what it does per screen under Button; Home Assistant hears it as *double*.
+- Firmware 0.1.7 for the frames, needed for the double press. Install it from Home or Screens.
+
+### Changed
+- With firmware 0.1.7 a single press acts up to a second later, because the frame waits for a second press. Turn the double press off for a screen and it does not wait.
+- The Button tab explains the presses as the firmware knows them now: a long press is about 5 seconds, until the light stays on.
+- The integration no longer uses calls that stop working in Home Assistant 2027.8.
+
+### Good to know
+- The double press has not been tried on a real frame yet. Update one frame first.
+- *Show status*, the default for a double press, does not show anything on a real frame yet. Choose another action, or use the event in Home Assistant.
+- The notes of 0.1.53 named the double press too early: frames only know it from firmware 0.1.7.
+- The double press works without a restart of Home Assistant if you restarted it after 0.1.53. The change for 2027.8 starts with the next restart.
+
 ## 0.1.53
 
 ### Fixed
