@@ -180,6 +180,7 @@ class BuilderApiTests(unittest.TestCase):
                 "text",
                 "agenda",
                 "weekly_menu",
+                "obsidian",
                 "reminders",
                 "sensor",
                 "weather",

@@ -1,5 +1,5 @@
 import { startNearby } from "./nearby.js";
-import { $, $$, touchFirst, pointer, plural, state, esc, hasPicPak } from "./state.js";
+import { $, $$, touchFirst, pointer, plural, state, esc, setField, hasPicPak } from "./state.js";
 import { api, toast } from "./api.js";
 import { refresh, loadAll, setSideCollapsed } from "./navigation.js";
 import { renderScreens } from "./screens.js";
@@ -106,13 +106,15 @@ async function sources() {
   const list = [
     ["ics", "Calendar feed (ICS)", "A calendar link from Google, Outlook or iCloud, for agendas outside Home Assistant.", "Feed URL", "webcal://… or https://…"],
     ["immich", "Immich", "Your own photo server, to import photos into the library.", "Server URL", "http://immich:2283"],
+    ["obsidian", "Obsidian", "Notes that say what a screen shows, such as the recipes of the week. Your notes are only read, never changed.", "Folder of your vault", "/share/obsidian"],
   ];
   for (const [id, title, about, urlLabel, placeholder] of list) {
     const row = document.createElement("div"); row.className = "source-row"; box.append(row);
     row.innerHTML = `<div class="source-main"><div class="grow"><strong>${esc(title)}</strong><p class="hint">${esc(about)}</p></div>
       <span class="chip source-state">Checking…</span><button type="button" class="btn connect">Connect…</button><button type="button" class="btn text disconnect" hidden>Disconnect</button></div>
       <form class="source-form" hidden>
-        <label class="fld"><span class="lbl">${esc(urlLabel)}</span><input type="url" required class="in" placeholder="${esc(placeholder)}"></label>
+        <label class="fld"><span class="lbl">${esc(urlLabel)}</span><input type="${id === "obsidian" ? "text" : "url"}" required class="in" placeholder="${esc(placeholder)}"${id === "obsidian" ? ' list="vault-folders" autocomplete="off"' : ""}></label>
+        ${id === "obsidian" ? '<datalist id="vault-folders"></datalist><p class="hint vault-hint"></p>' : ""}
         ${id === "immich" ? '<label class="fld"><span class="lbl">API key (read-only)</span><input type="password" required autocomplete="off" class="in"></label>' : ""}
         <div class="form-actions"><span class="hint grow source-msg" role="status"></span><button type="button" class="btn text cancel">Cancel</button><button class="btn pri">Connect</button></div>
       </form>`;
@@ -122,18 +124,50 @@ async function sources() {
       chip.textContent = s.connected ? "Connected" : "Not connected"; chip.className = "chip source-state" + (s.connected ? " ok" : "");
       connect.textContent = s.connected ? "Change…" : "Connect…"; disconnect.hidden = !s.connected;
     }
-    connect.onclick = () => { form.hidden = false; connect.hidden = true; $("input", form).focus(); };
+    connect.onclick = () => { form.hidden = false; connect.hidden = true; $("input", form).focus(); if (id === "obsidian") suggestVaults(form); };
     $(".cancel", row).onclick = () => { form.hidden = true; connect.hidden = false; form.reset(); msg.textContent = ""; };
     disconnect.onclick = async () => { try { await api("sources/" + id, { method: "DELETE" }); await status(); } catch (e) { toast(e.message); } };
     form.onsubmit = async e => {
       e.preventDefault(); msg.textContent = "Connecting…";
       try {
-        await api("sources/" + id + "/connect", json("POST", { url: $("input", form).value, ...(id === "immich" ? { api_key: $("input[type=password]", form).value } : {}) }));
+        await api("sources/" + id + "/connect", json("POST", { [id === "obsidian" ? "folder" : "url"]: $("input", form).value, ...(id === "immich" ? { api_key: $("input[type=password]", form).value } : {}) }));
         form.reset(); form.hidden = true; connect.hidden = false; msg.textContent = ""; await status(); toast(title + " connected.");
       } catch (err) { msg.textContent = err.message; }
     };
+    if (id === "obsidian") row.append(noteExamples());
     status().catch(() => { chip.textContent = "Unknown"; });
   }
+}
+/* The folders that look like a vault, so nobody has to type a path. */
+async function suggestVaults(form) {
+  const [folders, now] = await Promise.all([api("sources/obsidian/folders").catch(() => []), api("sources/obsidian/status").catch(() => ({}))]);
+  $("#vault-folders").replaceChildren(...folders.map(folder => Object.assign(document.createElement("option"), { value: folder })));
+  const input = $("input", form); if (!input.value) setField(input, now.folder || folders[0] || "");
+  $(".vault-hint", form).textContent = folders.length ? `Found ${folders.length === 1 ? "one folder" : `${folders.length} folders`} with notes in Home Assistant. Empty the field to choose from the list.`
+    : "No folder with notes found yet. Put your vault, or a copy of it, in the share or media folder of Home Assistant. The Samba share app can do that.";
+}
+/* Screen notes to copy into Obsidian: the look and the content are both set there. */
+function noteExamples() {
+  const box = document.createElement("details"); box.className = "note-examples";
+  box.innerHTML = `<summary>Example screen notes</summary><p class="hint">Copy one into a new note in Obsidian and change the names to yours. Then choose that note in a new Obsidian item.</p>
+    <div class="note-tabs" role="group" aria-label="Example"></div><textarea class="in" readonly rows="13" aria-label="Example note" spellcheck="false"></textarea>
+    <div class="form-actions"><span class="grow"></span><button type="button" class="btn tint">Copy</button></div>`;
+  const text = $("textarea", box), tabs = $(".note-tabs", box);
+  box.addEventListener("toggle", async () => {
+    if (!box.open || tabs.children.length) return;
+    try {
+      (await api("sources/obsidian/examples")).forEach((example, i) => {
+        const b = document.createElement("button"); b.type = "button"; b.className = "btn"; b.textContent = example.name;
+        b.onclick = () => { setField(text, example.text); $$("button", tabs).forEach(x => x.setAttribute("aria-pressed", String(x === b))); };
+        tabs.append(b); if (!i) b.click();
+      });
+    } catch (e) { toast(e.message); }
+  });
+  $(".btn.tint", box).onclick = () => {
+    // Not navigator.clipboard: Home Assistant is often opened over plain http, where browsers leave it out.
+    text.focus(); text.select(); toast(document.execCommand("copy") ? "Copied. Paste it into a note in Obsidian." : "Selected. Copy it with your keyboard.");
+  };
+  return box;
 }
 $("#settings-toggle").onclick = () => {
   $("#settings-dialog").showModal(); $("#about-version").textContent = "E-Ink Studio " + state.info.version;

@@ -39,13 +39,13 @@ def clear_failure(metadata: dict) -> None:
     metadata["source_refresh_error"] = None
 
 
-def retry_feed_items(settings: Settings) -> None:
-    """A calendar feed was connected: items that were failing on it need not wait for their next attempt."""
+def retry_feed_items(settings: Settings, source: str = "ics") -> None:
+    """A calendar feed or vault was connected: items that were failing on it need not wait for their next attempt."""
     for path in (settings.data_dir / "designs").glob("*/design.json"):
         metadata = _read_json(path, None)
         if not isinstance(metadata, dict) or not metadata.get("source_refresh_error"):
             continue
-        if (metadata.get("source_refresh") or {}).get("ics"):
+        if (metadata.get("source_refresh") or {}).get(source):
             metadata.pop("source_refresh_attempt_at", None)
             _write_metadata(path.parent, metadata)
 

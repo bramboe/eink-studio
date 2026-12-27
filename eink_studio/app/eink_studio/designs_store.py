@@ -65,7 +65,7 @@ def _parse_values(raw: str) -> dict:
     if len(value) > 30 or any(
         not isinstance(key, str)
         or not isinstance(item, (str, int, float, bool, type(None)))
-        or len(str(item)) > (200_000 if key == "objects" else 1000)
+        or len(str(item)) > {"objects": 200_000, "content": 40_000}.get(key, 1000)
         for key, item in value.items()
     ):
         raise HTTPException(422, "Template values contain oversized or invalid fields")
@@ -122,6 +122,12 @@ def _parse_source_refresh(raw: str, template_id: str) -> dict | None:
         raise HTTPException(422, "Choose one calendar source: Home Assistant calendar or ICS feed")
     refresh["ics"] = ics
     selected |= ics
+    note = value.get("obsidian")
+    if note not in (None, ""):
+        if template_id != "obsidian" or not isinstance(note, str) or len(note) > 500:
+            raise HTTPException(422, "Choose a screen note from your vault")
+        refresh["obsidian"] = note
+        selected = True
     if not selected:
         raise HTTPException(422, "Choose at least one data source for automatic refresh")
     return refresh

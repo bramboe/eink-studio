@@ -48,6 +48,7 @@ Content is made from items. Every item is rendered into the panel's four colours
 - **Styling:** colours per element from the four panel colours, a choice of bundled open-source typefaces, weight, size and header style. Text always fits: it shrinks, then wraps, then shows "+N more".
 - **Live refresh:** items from Home Assistant, calendars and ICS update by themselves. A screen only refreshes when something changed. If a source fails, the last good image stays and the app tries again, first after a minute and then less often; after half an hour a strip on the image says since when it was not updated.
 - **Photo sources:** upload from a phone or computer, import a local folder, pick from Immich, or let an iCloud shared album fill one item that moves on to another photo by itself.
+- **Obsidian:** a note in your vault says what a screen shows and how, such as the recipes of the week. See [Data sources](docs/Data%20sources.md#obsidian).
 
 ### Playlists
 - Rotate items on one or more screens, from every few minutes to once a day.

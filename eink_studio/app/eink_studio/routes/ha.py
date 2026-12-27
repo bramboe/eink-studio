@@ -13,6 +13,7 @@ from fastapi import APIRouter
 from eink_studio.designs_store import _parse_source_refresh
 from eink_studio import ha_client
 from eink_studio.ics import IcsError
+from eink_studio.vault import VaultError
 
 
 def build_router(settings: Settings):
@@ -68,7 +69,7 @@ def build_router(settings: Settings):
                 datetime.now().astimezone(),
                 picked=bool(payload.get("picked", True)),
             )
-        except IcsError as err:
+        except (IcsError, VaultError) as err:
             raise HTTPException(502, str(err)) from err
 
     @router.get("/api/home-assistant/calendars/{entity_id}/events")

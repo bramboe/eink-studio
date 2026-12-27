@@ -32,12 +32,13 @@ const TYPES = {
   weather: { label: "Weather", plural: "Weather", icon: "cloud", sub: "Hours, day or week", tone: "blue" },
   combo: { label: "Combination", plural: "Combinations", icon: "split", sub: "Two items on one screen", tone: "ink" },
   weekly_menu: { label: "Weekly menu", plural: "Weekly menus", icon: "food", sub: "What we eat", tone: "yellow" },
+  obsidian: { label: "Obsidian", plural: "Obsidian", icon: "type", sub: "A note says what and how", tone: "blue" },
   reminders: { label: "Reminders", plural: "Reminders", icon: "checks", sub: "Lists", tone: "red" },
   sensor: { label: "Sensor", plural: "Sensors", icon: "gauge", sub: "Value from HA", tone: "green" },
   energy: { label: "Energy", plural: "Energy", icon: "gauge", tone: "green" },
   notification: { label: "Notification", plural: "Notifications", icon: "bell", tone: "red" },
 };
-const TILE_TYPES = ["text", "drawing", "combo", "agenda", "weather", "weekly_menu", "reminders", "sensor"];
+const TILE_TYPES = ["text", "drawing", "combo", "agenda", "weather", "weekly_menu", "reminders", "sensor", "obsidian"];
 const typeOf = item => item.template || item.type || "photo";
 const typeInfo = id => TYPES[id] || { label: id.replace(/_/g, " "), plural: id.replace(/_/g, " "), icon: "image", tone: "ink" };
 const isPhoto = item => typeOf(item) === "photo" || item.type === "photo";
@@ -86,7 +87,7 @@ function itemTrouble(item) {
   const error = (item?.source_refresh?.enabled || item?.album) && item.source_refresh_error;
   if (!error) return null;
   const last = item.source_refreshed_at, reason = String(error).replace(/[.\s]+$/, "");
-  return { reason: `${reason}. ${last ? `Last updated ${ago(last)}.` : "Not updated yet."}`, feed: !!item.source_refresh?.ics, missing: /no ics feed is connected/i.test(error) };
+  return { reason: `${reason}. ${last ? `Last updated ${ago(last)}.` : "Not updated yet."}`, feed: !!item.source_refresh?.ics, vault: !!item.source_refresh?.obsidian, missing: /no (ics feed|obsidian vault) is connected/i.test(error) };
 }
 /* A screen that shows something, and shows it as it is now. */
 const upToDate = d => d.available !== false && !d.removing && !d.pending?.length && !!d.current_item

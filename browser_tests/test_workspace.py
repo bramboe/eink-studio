@@ -24,7 +24,11 @@ def app_url(tmp_path):
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     url = f"http://127.0.0.1:{port}"
-    env = dict(os.environ, EINK_STUDIO_DATA_DIR=str(tmp_path))
+    notes = tmp_path / "share" / "notes"
+    notes.mkdir(parents=True)
+    (notes / "Chores.md").write_text("---\neink: list\ntitle: Chores\n---\n- [ ] Water the plants\n")
+    (notes / "House.md").write_text("---\neink: note\ntitle: House rules\n---\nBe kind.\n")
+    env = dict(os.environ, EINK_STUDIO_DATA_DIR=str(tmp_path), EINK_STUDIO_VAULTS=str(tmp_path / "share"))
     env["PYTHONPATH"] = os.pathsep.join([str(Path("eink_studio/app").resolve()), env.get("PYTHONPATH", "")])
     process = subprocess.Popen([sys.executable, "-m", "eink_studio", "--port", str(port)], env=env)
     try:
@@ -1520,3 +1524,38 @@ def test_playlist_items_get_their_own_times(page, app_url):
     page.locator(".pl", has_text="My day").get_by_role("button", name="Edit").click()
     expect(rows.nth(2)).to_contain_text("Mon, Tue, Wed, Thu, Fri, Sat 06:00–09:30")
     assert not errors, errors
+
+
+def test_obsidian_item(page, app_url):
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.goto(app_url)
+    # Without a vault the editor says where to connect one.
+    expect(page.locator("#greeting")).to_be_visible()
+    _open_editor(page, "obsidian")
+    status = page.locator("#item-status")
+    expect(status).to_contain_text("Connect your Obsidian vault first")
+    status.get_by_role("button", name="Open Settings").click()
+    row = page.locator(".source-row", has_text="Obsidian")
+    row.locator("summary").click()
+    row.get_by_role("button", name="Today's recipe").click()
+    expect(row.locator("textarea")).to_have_value(re.compile("eink: today"))
+    row.get_by_role("button", name="Connect…").click()
+    expect(row.locator("input")).to_have_value(re.compile("notes$"))
+    row.get_by_role("button", name="Connect", exact=True).click()
+    expect(row.locator(".source-state")).to_have_text("Connected")
+    page.locator(".close-settings").first.click()
+    # The new item fills itself from the first screen note, and follows it.
+    expect(page.locator("#item-name")).to_have_value("Chores")
+    expect(page.locator("#live-refresh")).to_be_checked()
+    page.locator("#item-fields .sel-btn").click()
+    page.locator(".entity-menu .mi", has_text="House rules").click()
+    expect(page.locator("#item-name")).to_have_value("House rules")
+    expect(page.locator("#item-status")).to_be_empty()
+    page.locator("#item-form button[type=submit]").click()
+    expect(page.locator("#editor")).not_to_be_visible()
+    items = page.evaluate("fetch('api/designs').then(r => r.json())")
+    item = next(i for i in items if i["name"] == "House rules")
+    assert item["source_refresh"]["obsidian"] == "House.md"
+    assert item["config"]["layout"] == "note"
+    assert not errors
