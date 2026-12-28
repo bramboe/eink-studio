@@ -31,6 +31,7 @@ for _ in range(60):
         time.sleep(1)
 assert shown["folders"] == ["//nas/notes/Empty", "//nas/notes/Vault"], shown
 
+wrong = []
 for args, message in (
     (("nas/notes", "reader", "wrong"), "does not accept"),
     (("nas/notes", "nobody-here", "pw-test"), "does not accept"),
@@ -41,9 +42,12 @@ for args, message in (
 ):
     try:
         with nas(*args) as there:
-            raise SystemExit(f"{args} worked: {there.browse()}")
+            wrong.append((args, "worked", there.browse()))
     except VaultError as err:
-        assert message in str(err), (args, str(err), repr(err.__cause__))
+        if message not in str(err):
+            wrong.append((args, str(err), repr(err.__cause__), hex(getattr(err.__cause__, "ntstatus", 0))))
+
+print("wrong:", *wrong, sep="\n")
 
 data = Path(tempfile.mkdtemp())
 login = {"type": "nas", "address": "nas/notes/Vault", "username": "reader", "password": "pw-test"}
@@ -69,5 +73,6 @@ if os.environ["WITH_OBSIDIAN"]:
     print("Obsidian's program runs")
 else:
     assert not Account.available()
+assert not wrong
 print("all good")
 PY

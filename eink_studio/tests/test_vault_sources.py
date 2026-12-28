@@ -102,7 +102,7 @@ class OnANas(Server):
             raise SMBOSError(0xC000006D, path)
         host, share, *below = path.removeprefix("\\\\").split("\\")
         if not (self.shares / share).is_dir():
-            raise SMBOSError(0xC00000CC, path)
+            raise SMBOSError(0xC0000225, path)
         target = self.shares.joinpath(share, *below)
         if not target.exists():
             raise SMBOSError(0xC0000034, path)

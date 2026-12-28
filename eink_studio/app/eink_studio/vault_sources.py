@@ -135,7 +135,7 @@ def _nas_trouble(err: Exception, host: str, share: str) -> str:
     status = getattr(err, "ntstatus", getattr(err, "status", None))
     if status in _NOT_LET_IN:
         return "Your NAS does not accept this user name and password"
-    if status == 0xC00000CC:
+    if status in (0xC00000CC, 0xC0000225):  # the second is what Samba answers
         return f"Your NAS has no shared folder “{share}”"
     if status == 0xC0000022:
         return "This user may not open that folder on your NAS"
