@@ -3,6 +3,7 @@
 import io
 import ipaddress
 import json
+import logging
 import os
 import struct
 import shutil
@@ -195,6 +196,14 @@ class OnANas(Server):
                 self.assertEqual(answer.status_code, 422)
                 self.assertIn(message, answer.json()["detail"])
         self.assertEqual(self.status()["folder"], "//nas/notes/Vault")
+
+    def test_the_log_stays_quiet_about_every_step(self):
+        root = logging.getLogger()
+        self.addCleanup(root.setLevel, root.level)
+        root.setLevel(logging.DEBUG)
+        for name in ("smbclient._pool", "smbprotocol.session", "spnego._ntlm"):
+            with self.subTest(name):
+                self.assertEqual(logging.getLogger(name).getEffectiveLevel(), logging.WARNING)
 
     def test_addresses(self):
         for text in ("nas/a/b", "smb://nas/a/b/", r"\\nas\a\b", " //nas/a/b"):
