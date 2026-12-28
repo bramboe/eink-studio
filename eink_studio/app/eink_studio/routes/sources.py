@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+from functools import partial
 from urllib.parse import urlencode
 
 from fastapi import Body, HTTPException
@@ -31,6 +32,7 @@ from eink_studio.immich import (
 )
 from eink_studio.refresh import retry_feed_items
 from eink_studio.render import render_rgb
+from eink_studio.vault_sources import Account
 from eink_studio.schedule import (
     _write as _write_schedule,
 )
@@ -84,6 +86,12 @@ def build_router(settings: Settings):
         (settings.data_dir / "ics-source.json").unlink(missing_ok=True)
         return Response(status_code=204)
 
+    def ask_vault(function, *args):
+        try:
+            return function(*args)
+        except vault.VaultError as err:
+            raise HTTPException(422, str(err)) from err
+
     @router.get("/api/sources/obsidian/status")
     def obsidian_status() -> dict:
         return vault.status(settings.data_dir)
@@ -91,20 +99,40 @@ def build_router(settings: Settings):
     @router.get("/api/sources/obsidian/browse")
     def browse_obsidian(folder: str = "") -> dict:
         """Folders of Home Assistant to choose the vault from."""
-        try:
-            return vault.browse(folder)
-        except vault.VaultError as err:
-            raise HTTPException(422, str(err)) from err
+        return ask_vault(vault.browse, folder)
+
+    @router.post("/api/sources/obsidian/nas/browse")
+    def browse_nas(payload: dict = Body(...)) -> dict:
+        """Folders of a NAS to choose the vault from."""
+        return ask_vault(vault.browse_nas, settings.data_dir, payload)
+
+    @router.get("/api/sources/obsidian/account")
+    def obsidian_account() -> dict:
+        """Whether someone can sign in to Obsidian here, and already did."""
+        account = Account(settings.data_dir)
+        return {"available": account.available(), "signed_in": account.signed_in}
+
+    @router.post("/api/sources/obsidian/account")
+    def sign_in_to_obsidian(payload: dict = Body(...)) -> dict:
+        """Sign in with Obsidian's own program. The password is passed on and not kept."""
+        account = Account(settings.data_dir)
+        done = ask_vault(account.sign_in, payload.get("email"), payload.get("password"), payload.get("code"))
+        return {"signed_in": done, "needs": None if done else "code"}
+
+    @router.delete("/api/sources/obsidian/account", status_code=204)
+    def cancel_obsidian_sign_in() -> Response:
+        Account(settings.data_dir).cancel()
+        return Response(status_code=204)
+
+    @router.get("/api/sources/obsidian/account/vaults")
+    def obsidian_vaults() -> list[dict]:
+        return ask_vault(Account(settings.data_dir).vaults)
 
     @router.post("/api/sources/obsidian/connect")
     def connect_obsidian(payload: dict = Body(...)) -> dict:
-        """Copy the notes from this folder, now and whenever they change. Nothing in it is ever changed."""
-        try:
-            found = vault.connect(settings.data_dir, payload.get("folder"))
-        except vault.VaultError as err:
-            raise HTTPException(422, str(err)) from err
-        retry_feed_items(settings, "obsidian")
-        return found
+        """Copy the notes from this source, now and whenever they change. Nothing in it is ever changed."""
+        retry = partial(retry_feed_items, settings, "obsidian")
+        return ask_vault(vault.connect, settings.data_dir, payload, retry)
 
     @router.post("/api/sources/obsidian/sync")
     def sync_obsidian() -> dict:

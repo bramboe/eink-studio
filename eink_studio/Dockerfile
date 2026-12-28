@@ -5,9 +5,10 @@ FROM ${BUILD_FROM}
 
 WORKDIR /opt/eink_studio
 # Typefaces for the panel renderer (all open licences). Alpine in Home Assistant, Debian standalone.
+# Node.js runs Obsidian's own sync program; Debian's is too old for it, so there signing in is not offered.
 RUN if command -v apk >/dev/null; then \
       apk add --no-cache font-dejavu font-liberation font-inter font-roboto font-opensans \
-        font-montserrat font-merriweather font-jetbrains-mono; \
+        font-montserrat font-merriweather font-jetbrains-mono nodejs npm; \
     else \
       apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core fonts-liberation2 \
         && rm -rf /var/lib/apt/lists/*; \

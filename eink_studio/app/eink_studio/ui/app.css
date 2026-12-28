@@ -596,6 +596,9 @@ figure.pc-side{margin:0;cursor:default}
 .folder-list:empty{display:none}
 .folder-list button{border:0;background:none;color:inherit;font:inherit;text-align:left;padding:10px 12px;border-radius:7px;cursor:pointer;overflow-wrap:anywhere}
 .folder-list button:hover{background:var(--fill)}
+.folder-list button[aria-pressed=true]{background:var(--fill);font-weight:600}
+.vault-kind{display:grid;gap:12px;border:0;margin:0;padding:0;min-width:0}
+.vault-hint:empty{display:none}
 .note-examples summary{cursor:pointer;font-size:13.5px;font-weight:500}
 .note-examples textarea{width:100%;height:auto;font:12.5px/1.5 ui-monospace,Menlo,monospace;resize:vertical}
 .note-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}

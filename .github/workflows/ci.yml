@@ -47,3 +47,7 @@ jobs:
           for image in ci ha; do
             bash eink_studio/tests/try_frame_port.sh eink-studio:$image
           done
+      - name: Notes from a NAS, and Obsidian's own sync program
+        run: |
+          bash eink_studio/tests/try_vault_sources.sh eink-studio:ci
+          bash eink_studio/tests/try_vault_sources.sh eink-studio:ha with-obsidian
