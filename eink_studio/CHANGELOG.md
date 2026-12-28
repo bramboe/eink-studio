@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.64
+
+### Added
+- Obsidian: the app looks for a NAS in your network. Choose yours, then the shared folder, and click to your notes. You can still type an address, for a NAS in another network.
+
+### Changed
+- Obsidian: a NAS that lets you in without a password no longer needs one. The app asks for a user name and password only when the NAS does.
+
 ## 0.1.63
 
 ### Added
