@@ -32,4 +32,6 @@ async function photoFile(file) {
   return new File([bytes], file.name || "photo.jpg", { type: file.type || "image/jpeg" });
 }
 
-export { photoFile, api, playlistById, toast, designById, json, intervalLabel };
+// How often a screen can check in: every 5 minutes up to an hour, or 3 hours. The same as CHECKIN_MINUTES in devices.py.
+const checkinChoices = [...Array.from({ length: 12 }, (_, i) => (i + 1) * 5), 180].map(n => [String(n), n === 60 ? "1 hour" : n > 60 ? n / 60 + " hours" : n + " minutes"]);
+export { checkinChoices, photoFile, api, playlistById, toast, designById, json, intervalLabel };

@@ -1,5 +1,5 @@
 import { $, state, enc, esc, icon, HOUSINGS, panelOf, isPortrait, ORIENTATIONS, itemPreview, CONNECTIONS, INK_HEX, isFrame, isWifi, connectionOf } from "./state.js";
-import { api, json, toast, designById, playlistById, intervalLabel } from "./api.js";
+import { checkinChoices, api, json, toast, designById, playlistById, intervalLabel } from "./api.js";
 import { settingsLabel } from "./playlist-times.js";
 import { renderAll, refresh, setPage } from "./navigation.js";
 import { renderRules } from "./rules.js";
@@ -287,7 +287,7 @@ function display(d, body) {
   settingsForm(d, body, "Display", `How and when this screen updates. Images are made for this panel: ${isPortrait(d) ? `${panel.height} × ${panel.width} upright` : `${panel.width} × ${panel.height}`}, ${panel.colour_label.replace(/^\d+/, n => ["", "one", "two", "three", "four", "five", "six"][n] || n)}.`, (box, form) => {
     box.innerHTML = `<div class="sdp-split"><div><span class="lbl-plain">Colours</span><div class="sdp-inks">${inksOf(d).map(([n, h]) => `<span><i style="background:${h}"></i>${n}</span>`).join("")}</div></div>
       <div><span class="lbl-plain">Orientation</span><div class="toggles sdp-orient">${ORIENTATIONS.map(([v, l]) => `<label class="tg"><input type="radio" name="orientation" value="${v}" ${(s.orientation || "landscape") === v ? "checked" : ""}>${l}</label>`).join("")}</div><label class="check"><input type="checkbox" class="sw" name="rotate_180" ${s.rotate_180 ? "checked" : ""}> Mounted upside down</label></div></div>
-      <h3>Updates</h3><div class="form-grid">${fld("Check in every", sel("minutes", [5, 15, 30, 60, 180].map(n => [String(n), n >= 60 ? (n === 60 ? "1 hour" : n / 60 + " hours") : n + " minutes"]), String(s.checkin_minutes)))}
+      <h3>Updates</h3><div class="form-grid">${fld("Check in every", sel("minutes", checkinChoices, String(s.checkin_minutes)))}
       ${fld("Connect over", sel("connection", connectionChoices(d).pairs, s.connection))}</div><small class="hint">${esc(connectionChoices(d).hint)}</small><small class="hint" data-impact></small>
       <h3>Quiet hours</h3><p class="hint">No changes reach the screen between these times. Leave empty to use the playlist's.</p><div class="form-grid">${fld("From", timeIn("quietFrom", s.quiet?.from))}${fld("To", timeIn("quietTo", s.quiet?.to))}</div>
       <h3>Night mode</h3><p class="hint">The screen sleeps and skips check-ins.</p><div class="form-grid">${fld("From", timeIn("nightFrom", s.night?.from))}${fld("To", timeIn("nightTo", s.night?.to))}</div>

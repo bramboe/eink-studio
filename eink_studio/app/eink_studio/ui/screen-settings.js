@@ -1,5 +1,5 @@
 import { esc, state, enc, $, $$, setField, panelOf, ORIENTATIONS, CONNECTIONS, isWifi } from "./state.js";
-import { api, json, toast } from "./api.js";
+import { checkinChoices, api, json, toast } from "./api.js";
 import { refresh, renderAll } from "./navigation.js";
 import { stopDemo, showIdentify } from "./screens.js";
 import { haMode } from "./library.js";
@@ -81,7 +81,7 @@ function openManage(device) {
   body.innerHTML = group("Name and area", field("Name",input("screenName",device.name)) + (field("Area",haMode() ? screenSelect("area", [["","No area"], ...(device.area_id ? [[device.area_id,device.area_id]] : [])],device.area_id) : input("area",device.area_id))) +
     hint(`${isWifi(device) ? "PicPak on Wi-Fi · firmware " + (device.firmware.version || "unknown") : device.ble_address ? (device.firmware?.mode === "stock" ? "PicPak · firmware " : "C6 test board · ")+(device.firmware?.version || "unknown") : "Simulated " + panel.name} · ${device.current_item?.name || "Nothing showing"} · ${device.last_seen ? "Last seen "+new Date(device.last_seen).toLocaleString() : "No check-in yet"}`)) +
     group("Button", gestures + hint(isWifi(device) ? "Hold about a second for single, about 5 seconds for long. Double is not available. Hold 20 seconds · Wi-Fi setup (always)" : "Hold 10 seconds · Setup mode (always)") + (haMode() ? hint("Every press is also sent to Home Assistant.") : "")) +
-    group("Behaviour", field("Check in every",screenSelect("minutes",[5,15,30,60,180].map(n=>[String(n),n>=60?(n===60?"1 hour":n/60+" hours"):n+" minutes"]),String(cfg.checkin_minutes))) +
+    group("Behaviour", field("Check in every",screenSelect("minutes",checkinChoices,String(cfg.checkin_minutes))) +
       '<small class="hint" id="wake-estimate"></small>' + windowFields("night","Night mode") +
       field("Status light",screenSelect("led",[["on_press","On press"],["off","Off"]],cfg.led)) +
       field("Orientation",screenSelect("orientation",ORIENTATIONS,cfg.orientation || "landscape")) +
@@ -132,7 +132,7 @@ function openManage(device) {
   }
   const wakeEstimate = () => {
     const impact = impactOf(device, controls.minutes.value, controls.connection.value);
-    $("#wake-estimate").textContent = `${impact.line} ${1440/Number(controls.minutes.value)} check-ins a day before night mode.`;
+    $("#wake-estimate").textContent = `${impact.line} ${Math.round(1440/Number(controls.minutes.value))} check-ins a day before night mode.`;
     $("#connection-impact").textContent = impact.why;
   };
   wakeEstimate(); controls.minutes.onchange = wakeEstimate; controls.connection.onchange = wakeEstimate;

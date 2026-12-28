@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.62
+
+### Changed
+- A screen can check in every 5, 10, 15 minutes and so on up to an hour. Every 3 hours is still there. Before, you could only choose 5, 15, 30 or 60 minutes, or 3 hours.
+
 ## 0.1.61
 
 ### Added

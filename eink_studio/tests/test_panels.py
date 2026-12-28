@@ -110,6 +110,18 @@ class ApiTests(unittest.TestCase):
             self.client.post("/api/devices", json={"name": "X", "panel": "nope"}).status_code, 422
         )
 
+    def test_a_screen_checks_in_on_steps_of_five_minutes(self):
+        screen = self.client.get("/api/devices").json()[0]
+        url = f"/api/devices/{screen['id']}/settings"
+        for minutes in (0, 7, 65):
+            wrong = {**screen["settings"], "checkin_minutes": minutes}
+            self.assertEqual(self.client.put(url, json=wrong).status_code, 422)
+        for minutes in (*range(5, 61, 5), 180):
+            saved = self.client.put(url, json={**screen["settings"], "checkin_minutes": minutes})
+            self.assertEqual(saved.status_code, 200, saved.text)
+            screen = saved.json()
+            self.assertEqual(screen["settings"]["checkin_minutes"], minutes)
+
     def test_photo_keeps_a_large_original_and_renders_per_screen(self):
         screen = self.add_large_screen()
         photo = self.client.post(
