@@ -754,6 +754,15 @@ def fill(vault: Vault, path: str, moment: datetime) -> dict:
     return values
 
 
+def week_menu(vault: Vault, path: str, moment: datetime) -> dict:
+    """The dishes of the week for the app's own weekly menu, which has a look of its own: one line for each day."""
+    values = fill(vault, path, moment)
+    if values["layout"] != "week":
+        raise VaultError("Choose a screen note with “eink: week”")
+    days = json.loads(values["content"]).get("days") or [["", ""]] * 7  # no menu for this week yet
+    return {"title": values["title"], "days": "\n".join(what or note or "—" for what, note in days)}
+
+
 # ---------- examples to copy into Obsidian ----------
 EXAMPLES = [
     {

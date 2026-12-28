@@ -1567,6 +1567,83 @@ def test_obsidian_item(page, app_url):
     assert not errors
 
 
+def test_obsidian_from_the_add_page_and_in_a_weekly_menu(page, app_url):
+    """Screen notes are ready to add, and a weekly menu can take its dishes from the note for a week."""
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    notes = [
+        {"path": "Chores.md", "title": "Chores", "layout": "list"},
+        {"path": "Screens/Dinner.md", "title": "Dinner", "layout": "week"},
+        {"path": "Tonight.md", "title": "Tonight", "layout": "today"},
+    ]
+    connected = False
+
+    def fill(route):
+        body = route.request.post_data_json
+        assert body["refresh"] == {"obsidian": body["values"]["obsidian_note"]}
+        if body["template_id"] == "weekly_menu":
+            days = "Soup\nPie\nCurry\nPizza\nRice\nTacos\n—"
+            route.fulfill(json={**body["values"], "title": "Dinner", "days": days})
+        else:
+            shown = {"title": "Tonight", "layout": "today", "content": '{"today": ["Soup", ""]}'}
+            route.fulfill(json={**body["values"], **shown})
+
+    page.route("**/api/sources/obsidian/status", lambda r: r.fulfill(json={"connected": connected}))
+    page.route("**/api/sources/obsidian/sync", lambda r: r.fulfill(json={}))
+    page.route("**/api/sources/obsidian/screens", lambda r: r.fulfill(json=notes))
+    page.route("**/api/home-assistant/fill", fill)
+    page.goto(app_url + "/#/add")
+    tile = page.locator("#create-tiles").get_by_role("button", name="Obsidian")
+    cards = page.locator("#vault-cards button")
+    status = page.locator("#item-status")
+    source = page.locator("#item-fields [name=source]")
+    expect(tile).to_be_visible()
+    expect(page.locator("#add-vault")).to_be_hidden()
+    # Without a vault the weekly menu says where to connect one, and typing it yourself still works.
+    page.locator("#create-tiles").get_by_role("button", name="Weekly menu").click()
+    source.select_option("Obsidian")
+    expect(status).to_contain_text("Connect your Obsidian vault first")
+    source.select_option("manual")
+    expect(status).to_be_empty()
+    expect(page.locator("#item-fields [data-entity-key=obsidian_note]")).to_be_hidden()
+
+    connected = True
+    page.reload()
+    expect(cards).to_have_count(3)
+    expect(tile).to_be_hidden()
+    cards.filter(has_text="Tonight").click()
+    expect(page.locator("#item-name")).to_have_value("Tonight")
+    expect(page.locator("#item-fields [name=obsidian_note]")).to_have_value("Tonight.md")
+
+    page.reload()
+    page.locator("#create-tiles").get_by_role("button", name="Weekly menu").click()
+    source.select_option("Obsidian")
+    days = page.locator("#item-fields [name=days]")
+    expect(days).to_have_value(re.compile("Curry"))
+    expect(days).not_to_be_editable()
+    expect(page.locator("#live-refresh")).to_be_checked()
+    expect(page.locator("#live-hint")).to_contain_text("“Dinner”")
+    page.locator("#item-fields [data-entity-key=obsidian_note] .sel-btn").click()
+    expect(page.locator(".entity-menu .mi")).to_have_count(1)  # only notes for a week
+    page.locator(".entity-menu .mi").click()
+    expect(status).to_be_empty()
+    page.locator("#item-form button[type=submit]").click()
+    expect(page.locator("#editor")).not_to_be_visible()
+    items = page.evaluate("fetch('api/designs').then(r => r.json())")
+    item = next(i for i in items if (i.get("source_refresh") or {}).get("obsidian"))
+    assert (item["template"], item["source_refresh"]["obsidian"]) == ("weekly_menu", "Screens/Dinner.md")
+    assert item["config"]["source"] == "Obsidian"
+    # Opened again it still knows its source.
+    reopen = """async id => { const { state } = await import('/ui/state.js');
+      await (await import('/ui/navigation.js')).refresh('designs');
+      await (await import('/ui/editor.js')).openItemEditor(state.designs.find(d => d.id === id)); }"""
+    page.evaluate("document.querySelectorAll('dialog[open]').forEach(d => d.close())")
+    page.evaluate(reopen, item["id"])
+    expect(source).to_have_value("Obsidian")
+    expect(page.locator("#item-fields [data-entity-key=obsidian_note] .sel-btn")).to_have_text("Dinner")
+    assert not errors
+
+
 def test_a_rule_can_watch_several_lights(page, app_url):
     """All lights off: pick several, choose all of them, and find the same rule back in the editor."""
     errors = []

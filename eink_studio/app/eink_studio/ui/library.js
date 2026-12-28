@@ -18,7 +18,7 @@ function renderTiles() {
   const all = availableTypes(), ha = haMode() ? all.filter(t => HA_CARD_TYPES.includes(t)) : [];
   renderHaCards(ha);
   all.filter(t => !ha.includes(t)).forEach(t => {
-    const info = typeInfo(t), b = document.createElement("button"); b.type = "button"; b.className = "tile";
+    const info = typeInfo(t), b = document.createElement("button"); b.type = "button"; b.className = "tile"; b.dataset.type = t;
     b.innerHTML = `<span class="ic" data-tone="${info.tone}">${icon(info.icon)}</span>${esc(info.label)}<small>${esc((!haMode() && info.subLocal) || info.sub || "")}</small>`; b.onclick = () => openItemEditor(null, t); box.append(b);
   });
 }

@@ -430,10 +430,16 @@ async def _live_values(
     """Fill an item's values from its live sources. picked=True also sets titles from the source."""
     values = dict(values)
     if refresh.get("obsidian"):
+        note, read = refresh["obsidian"], vault.week_menu if template_id == "weekly_menu" else vault.fill
         # The whole vault is looked through, which can be a slow network folder.
-        return await asyncio.to_thread(
-            lambda: vault.fill(vault.open_vault(settings.data_dir), refresh["obsidian"], current.astimezone())
+        found = await asyncio.to_thread(
+            lambda: read(vault.open_vault(settings.data_dir), note, current.astimezone())
         )
+        if template_id != "weekly_menu":
+            return found
+        if not picked and values.get("title"):
+            found.pop("title")
+        return {**values, **found, "obsidian_note": note}
     days = _SHOW_DAYS.get(str(values.get("show", "")), 3)
     weather_entity = refresh.get("weather_entity")
     if weather_entity:

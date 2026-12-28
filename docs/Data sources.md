@@ -49,7 +49,9 @@ How the newer albums answer was learned from [ha-haus-visualisierung](https://gi
 
 ## Obsidian
 
-An *Obsidian* item shows what a note in your vault tells it to show. Both the content and the look are set in Obsidian; in the app you only choose the note and how often it is read.
+An *Obsidian* item shows what a note in your vault tells it to show. Both the content and the look are set in Obsidian; in the app you only choose the note and how often it is read. Once a vault is connected, *Add content* lists its screen notes under *From Obsidian*.
+
+A *Weekly menu* can take its dishes from a screen note with `eink: week`: choose *Note in Obsidian* as its source. It then keeps the look and the title you give it in the app, and shows the dishes only, without the notes beside them. A week without a menu has empty days.
 
 **The source.** Under *Settings → Sources → Obsidian* you choose where your vault is. The app only reads it.
 
