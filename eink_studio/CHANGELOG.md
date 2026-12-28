@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.63
+
+### Added
+- Obsidian: the app can open the folder of your vault on a NAS by itself. Enter the address, a user and the password, then click to the folder. You no longer need to add it to Home Assistant as network storage first.
+- Obsidian: sign in with your Obsidian account to use a vault from Obsidian Sync, with a two-step code or the vault's own encryption password if it has one. This needs an Obsidian Sync subscription and uses Obsidian's own sync program, which is in beta. The app downloads that program the first time you sign in.
+
+### Changed
+- *Settings → Sources → Obsidian* first asks where your vault is: a NAS, your Obsidian account or a folder of Home Assistant. A folder you connected before keeps working.
+- The app is about 55 MB larger, because Obsidian's program needs Node.js.
+
 ## 0.1.62
 
 ### Changed
