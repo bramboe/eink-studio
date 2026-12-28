@@ -24,8 +24,9 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from threading import RLock, Thread
 
+from . import nas_search
 from .storage import _atomic_bytes, _read_json, write_json
-from .vault_sources import MAX_NOTE, MAX_NOTES, Account, Nas, VaultError, safe_note
+from .vault_sources import MAX_NOTE, MAX_NOTES, Account, Nas, NeedsLogin, VaultError, safe_note
 
 ROOTS = (Path("/share"), Path("/media"))
 MAX_ITEMS = 40  # more never fits on a screen
@@ -121,9 +122,11 @@ def _config(data_dir: Path) -> dict:
 
 
 def _nas(data_dir: Path, wanted: dict) -> Nas:
-    """The NAS as filled in. Without a password: the saved one, but only for the same user on the same NAS."""
-    nas = Nas(wanted.get("address"), wanted.get("username"), wanted.get("password") or "\0")
-    if not wanted.get("password"):
+    """The NAS as filled in. A user without a password: the saved one, but only for the same user on the same NAS."""
+    username, password = wanted.get("username"), wanted.get("password")
+    named = isinstance(username, str) and username.strip()
+    nas = Nas(wanted.get("address"), username, password or ("\0" if named else ""))
+    if named and not password:
         saved = _config(data_dir)
         same = saved.get("type") == "nas" and saved["username"] == wanted["username"].strip()
         if not same or Nas(saved["folder"], saved["username"], saved["password"]).host != nas.host:
@@ -133,8 +136,18 @@ def _nas(data_dir: Path, wanted: dict) -> Nas:
 
 
 def browse_nas(data_dir: Path, wanted: dict) -> dict:
-    with _nas(data_dir, wanted) as nas:
-        return nas.browse()
+    try:
+        with _nas(data_dir, wanted) as nas:
+            return nas.browse()
+    except NeedsLogin as err:
+        return {"needs": "login", "reason": str(err)}
+
+
+def find_nas(supervisor_token: str | None) -> list[dict]:
+    try:
+        return nas_search.find(supervisor_token)
+    except (OSError, ValueError, KeyError, TypeError) as err:
+        raise VaultError("Your network could not be searched") from err
 
 
 def connect(data_dir: Path, wanted: dict, then=lambda: None) -> dict:
@@ -149,8 +162,12 @@ def connect(data_dir: Path, wanted: dict, then=lambda: None) -> dict:
     elif kind == "nas":
         with _nas(data_dir, wanted) as nas:
             nas.notes()
-            login = nas._login
-        config = {"type": kind, "folder": nas.address, **{k: login[k] for k in ("username", "password")}}
+        config = {
+            "type": kind,
+            "folder": nas.address,
+            "username": nas.username,
+            "password": nas.password,
+        }
     elif kind == "account":
         name = Account(data_dir).choose(wanted.get("vault"), wanted.get("password"))
         if name is None:

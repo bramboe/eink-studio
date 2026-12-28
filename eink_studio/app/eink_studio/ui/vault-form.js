@@ -10,7 +10,7 @@ const secret = 'type="password" required autocomplete="off"';
 export function vaultForm(form, { close, done }) {
   form.innerHTML = `<div class="note-tabs" role="group" aria-label="Where is your vault?">${KINDS.map(([id, label]) => `<button type="button" class="btn" data-kind="${id}">${label}</button>`).join("")}</div>
     <fieldset class="vault-kind" data-kind="nas">
-      ${field("address", "Address and shared folder", 'type="text" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="192.168.1.20/notes"')}
+      ${field("address", "Address of your NAS", 'type="text" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="192.168.1.20"')}
       ${field("username", "User name on the NAS", 'type="text" required autocomplete="off" autocapitalize="none" spellcheck="false"')}
       ${field("password", "Password", secret)}
     </fieldset>
@@ -25,22 +25,24 @@ export function vaultForm(form, { close, done }) {
     <fieldset class="vault-kind" data-kind="folder">${field("folder", "Folder of your vault", 'type="text" required autocomplete="off" placeholder="/share/obsidian"')}</fieldset>
     <div class="folder-list" role="group"></div>
     <p class="hint vault-hint" role="status"></p>
-    <div class="form-actions"><button type="button" class="btn text other-account" hidden>Use another account</button><span class="grow"></span><button type="button" class="btn text cancel">Cancel</button><button class="btn pri"></button></div>`;
-  const input = name => $(`[name=${name}]`, form), list = $(".folder-list", form), hint = $(".vault-hint", form), go = $(".btn.pri", form), other = $(".other-account", form);
-  // `opened`: the NAS showed this folder. `step`: how far signing in is. `turn`: answers to a place you left are dropped.
-  let kind, saved = {}, opened = null, step = "", vault = null, turn = 0;
+    <div class="form-actions"><button type="button" class="btn text other" hidden></button><span class="grow"></span><button type="button" class="btn text cancel">Cancel</button><button class="btn pri"></button></div>`;
+  const input = name => $(`[name=${name}]`, form), list = $(".folder-list", form), hint = $(".vault-hint", form), go = $(".btn.pri", form), other = $(".other", form);
+  // `opened`: the NAS showed this folder. `atTop`: it showed which folders it shares, and one is still to be chosen.
+  // `step`: how far signing in is. `turn`: answers to a place you left are dropped.
+  let kind, saved = {}, opened = null, atTop = false, blocked = false, step = "", vault = null, turn = 0;
   const say = text => { hint.textContent = text; };
   const show = (name, on) => { const box = input(name).closest(".fld"); box.hidden = !on; input(name).disabled = !on; };
   const rows = (label, items) => {
     list.setAttribute("aria-label", label);
     list.replaceChildren(...items.map(([text, run, pressed]) => { const b = document.createElement("button"); b.type = "button"; b.textContent = text; if (pressed !== undefined) b.setAttribute("aria-pressed", String(pressed)); b.onclick = () => run(b); return b; }));
   };
-  const button = () => { go.textContent = kind === "nas" && !opened ? "Open" : kind === "account" && step !== "vaults" ? "Sign in" : "Connect"; };
+  const offer = (text, run) => { other.hidden = !text; other.textContent = text || ""; other.onclick = run || null; };
+  const button = () => { go.disabled = blocked || (kind === "nas" && atTop); go.textContent = kind === "nas" && !opened ? "Open" : kind === "account" && step !== "vaults" ? "Sign in" : "Connect"; };
   const base = path => path.split("/").pop();
 
   /* Folders to click through; the field shows where you are. */
   function folders(here, visit) {
-    rows("Folders", [...(here.parent !== null || (kind === "folder" && here.folder) ? [["‹ Back", () => visit(here.parent || "")]] : []), ...here.folders.map(path => [here.folder ? base(path) : path, () => visit(path)])]);
+    rows("Folders", [...(here.folder ? [["‹ Back", () => visit(here.parent || "")]] : []), ...here.folders.map(path => [here.folder ? base(path) : path, () => visit(path)])]);
     if (here.folder) say(here.vault ? "This folder has notes. Press Connect to use it." : here.folders.length ? "Open the folder with your notes, or press Connect to use this one and all below it." : "This folder has no notes.");
   }
   async function visitFolder(path) {
@@ -53,15 +55,37 @@ export function vaultForm(form, { close, done }) {
     say("Folders of Home Assistant itself, and network storage you added there with Share as its use.");
     folders(here, visitFolder);
   }
-  const nas = address => ({ type: "nas", address, username: input("username").value, password: input("password").value });
+  const login = on => { show("username", on); show("password", on); };
+  const nas = address => ({ type: "nas", address, username: input("username").disabled ? "" : input("username").value, password: input("password").disabled ? "" : input("password").value });
+  /* What the NAS shows here. It is asked without a password first; the fields for that come when it wants one. */
   async function visitNas(address) {
-    const mine = turn; say("Opening…");
+    if (!address) return findNas();
+    const mine = ++turn; say("Opening…");
     const here = await api("sources/obsidian/nas/browse", json("POST", nas(address)));
     if (mine !== turn) return;
-    opened = here.folder; setField(input("address"), here.folder.replace(/^\/\//, "")); button();
+    if (here.needs) {
+      setField(input("address"), address.replace(/^\/\//, "")); opened = null; atTop = false; rows("Folders", []); offer();
+      login(true); button(); input("username").focus();
+      say(`${here.reason}. A user that can only read is enough. The password stays in the app and its backups.`);
+      return;
+    }
+    atTop = !here.parent; opened = atTop ? null : here.folder;
+    setField(input("address"), here.folder.replace(/^\/\//, "")); button();
     folders(here, path => visitNas(path).catch(e => say(e.message)));
+    if (atTop) say(here.folders.length ? "Choose the shared folder with your notes." : "This NAS shares no folders with this user.");
+    offer(input("username").disabled && "Sign in to this NAS", () => { offer(); login(true); nasChanged(); input("username").focus(); });
   }
-  function nasChanged() { if (opened) { opened = null; rows("Folders", []); say(""); button(); } }
+  /* The computers in the network that share folders. Another one can still be typed. */
+  async function findNas() {
+    const mine = ++turn; opened = null; atTop = false; offer(); login(false); rows("Computers", []);
+    ["address", "username", "password"].forEach(name => setField(input(name), "")); button(); say("Looking for a NAS in your network…");
+    let found = [], trouble = "";
+    try { found = await api("sources/obsidian/nas"); } catch (e) { trouble = `${e.message}. `; }
+    if (mine !== turn) return;
+    rows("Computers", found.map(({ address, name }) => [name === address ? address : `${name} · ${address}`, () => visitNas(address).catch(e => { setField(input("address"), address); say(e.message); })]));
+    if (!input("address").value) say(found.length ? "These computers share folders. Choose yours, or type its address." : `${trouble}No NAS found. Type its address, and check that SMB is on. A NAS in another network is not found by itself.`);
+  }
+  function nasChanged() { turn++; opened = null; atTop = false; rows("Folders", []); say(""); button(); }
   ["address", "username", "password"].forEach(name => input(name).addEventListener("input", nasChanged));
 
   function account(next) {
@@ -69,7 +93,7 @@ export function vaultForm(form, { close, done }) {
     $(".sign-in", form).hidden = step === "vaults";
     ["email", "account_password"].forEach(name => show(name, step !== "vaults"));
     show("code", step === "code"); show("encryption", false);
-    other.hidden = step !== "vaults"; rows("Vaults", []); button();
+    offer(step === "vaults" && "Use another account", () => { account("sign-in"); say(""); input("email").focus(); }); rows("Vaults", []); button();
   }
   async function vaults() {
     const mine = turn; account("vaults"); say("Looking for your vaults…");
@@ -84,28 +108,27 @@ export function vaultForm(form, { close, done }) {
   }
 
   async function choose(next) {
-    kind = next; turn++; opened = null; other.hidden = true; rows("Folders", []); say("");
+    kind = next; turn++; opened = null; atTop = blocked = false; offer(); rows("Folders", []); say("");
     $$(".note-tabs button", form).forEach(b => b.setAttribute("aria-pressed", String(b.dataset.kind === kind)));
     $$("fieldset", form).forEach(f => { f.hidden = f.disabled = f.dataset.kind !== kind; });
-    go.disabled = false; button();
+    button();
     const mine = turn;
     if (kind === "folder") return visitFolder(saved.type === "folder" ? saved.folder : "");
     if (kind === "nas") {
       const known = saved.type === "nas";
-      if (known) { setField(input("address"), saved.folder.replace(/^\/\//, "")); setField(input("username"), saved.username); }
-      input("password").required = !known; input("password").placeholder = known ? "Leave empty to keep the saved one" : "";
-      say("Your NAS shares folders over SMB, the way your computer opens them. A user that can only read is enough. The password stays in the app and its backups.");
-      return;
+      input("password").required = !(known && saved.username); input("password").placeholder = known && saved.username ? "Leave empty to keep the saved one" : "";
+      if (!known) return findNas();
+      login(!!saved.username); setField(input("username"), saved.username || ""); setField(input("address"), saved.folder.replace(/^\/\//, ""));
+      return visitNas(saved.folder);
     }
     account("sign-in"); say("Checking…");
     const here = await api("sources/obsidian/account");
     if (mine !== turn) return;
-    if (!here.available) { go.disabled = true; $("fieldset[data-kind=account]", form).hidden = true; say("Signing in works in the Home Assistant app. Here it needs Node.js 22 or later on this computer."); return; }
+    if (!here.available) { blocked = true; button(); $("fieldset[data-kind=account]", form).hidden = true; say("Signing in works in the Home Assistant app. Here it needs Node.js 22 or later on this computer."); return; }
     if (here.signed_in) return vaults();
     say("For vaults in Obsidian Sync, a paid service of Obsidian. The app downloads Obsidian’s own sync program (a beta) the first time, and does not keep your password.");
   }
   $$(".note-tabs button", form).forEach(b => b.onclick = () => choose(b.dataset.kind).catch(e => say(e.message)));
-  other.onclick = () => { account("sign-in"); say(""); input("email").focus(); };
 
   const clear = () => { turn++; form.reset(); say(""); };
   const cancel = () => { if (kind === "account") api("sources/obsidian/account", { method: "DELETE" }).catch(() => {}); clear(); close(); };
@@ -129,7 +152,7 @@ export function vaultForm(form, { close, done }) {
         else { setField(input("account_password"), ""); setField(input("code"), ""); await vaults(); }
       }
     } catch (err) { say(err.message); }
-    finally { go.disabled = false; }
+    finally { button(); }
   };
   return async () => {
     const mine = ++turn;
