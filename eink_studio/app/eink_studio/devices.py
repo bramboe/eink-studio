@@ -24,6 +24,9 @@ _SEED = (
     ("simulator-red", "Office", "red", 3),
 )
 
+# The check-in intervals a screen can have; checkinChoices in ui/api.js offers the same ones.
+CHECKIN_MINUTES = (*range(5, 61, 5), 180)
+
 
 def _device_file(settings: Settings) -> Path:
     return settings.data_dir / "devices.json"
@@ -147,7 +150,7 @@ def update_settings(settings: Settings, device_id: str, values: dict) -> dict:
     if (
         set(values) != set(current)
         or type(values["checkin_minutes"]) is not int
-        or values["checkin_minutes"] not in (5, 15, 30, 60, 180)
+        or values["checkin_minutes"] not in CHECKIN_MINUTES
         or values["connection"] not in panel_for(device)["connections"]
         or values["led"] not in ("on_press", "off")
         or any(type(values[key]) is not bool for key in ("wake_on_motion", "rotate_180"))

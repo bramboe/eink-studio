@@ -21,6 +21,7 @@ from eink_studio.schedule import (
     list_rules,
 )
 from eink_studio.devices import (
+    CHECKIN_MINUTES,
     display_item,
     clear_display,
     get_device,
@@ -775,7 +776,7 @@ def build_router(
         if (
             set(payload) != {"button", "checkin_minutes", "connection"}
             or type(payload["checkin_minutes"]) is not int
-            or payload["checkin_minutes"] not in (5, 15, 30, 60, 180)
+            or payload["checkin_minutes"] not in CHECKIN_MINUTES
             or payload["connection"] not in ("ble", "ble_wifi")
         ):
             raise HTTPException(422, "Invalid defaults for new screens")

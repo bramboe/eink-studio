@@ -1,6 +1,6 @@
 import { startNearby } from "./nearby.js";
 import { $, $$, ago, touchFirst, pointer, plural, state, esc, setField, hasPicPak } from "./state.js";
-import { api, toast } from "./api.js";
+import { checkinChoices, api, toast } from "./api.js";
 import { refresh, loadAll, setSideCollapsed } from "./navigation.js";
 import { renderScreens } from "./screens.js";
 import {renderPanel} from "./on-screen.js";
@@ -55,7 +55,7 @@ async function defaultsForm() {
     await update();
     read[key] = () => ({ action: c.value, ...(prop ? { [prop]: target?.value } : {}) });
   }
-  const minutes = select(box, "Check in every", [5, 15, 30, 60, 180].map(n => [String(n), n >= 60 ? (n / 60) + (n === 60 ? " hour" : " hours") : n + " minutes"]), String(cfg.checkin_minutes));
+  const minutes = select(box, "Check in every", checkinChoices, String(cfg.checkin_minutes));
   const impact = document.createElement("p"); impact.className = "hint set-impact"; box.after(impact);
   const why = document.createElement("p"); why.className = "hint set-impact"; impact.after(why);
   const showImpact = () => { const i = batteryImpact(minutes.value, "own"); impact.textContent = i.line; why.textContent = i.why; };
