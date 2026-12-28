@@ -154,6 +154,21 @@ export function renderHaCards(types) {
 }
 export const HA_CARD_TYPES = Object.keys(HA_CARDS);
 
+/* The screen notes in the vault, each ready to add. With none, or no vault, the general tile says what to do. */
+const NOTE_CARDS = { week: ["cal", "The whole week"], today: ["cal", "What is on today"], list: ["checks", "A list"], note: ["type", "A page"] };
+export async function renderVaultCards() {
+  let notes = [];
+  try { if ((await api("sources/obsidian/status")).connected) notes = await api("sources/obsidian/screens"); } catch (_) { /* the tile stays */ }
+  $("#vault-cards").replaceChildren(...notes.map(note => {
+    const [picture, sub] = NOTE_CARDS[note.layout] || NOTE_CARDS.note, b = document.createElement("button"); b.type = "button"; b.className = "card ha-card";
+    b.innerHTML = `<span class="ic" data-tone="blue">${icon(picture)}</span><span><b>${esc(note.title)}</b><small>${esc(sub)}</small></span>`;
+    b.onclick = () => openItemEditor(null, "obsidian", note.path); return b;
+  }));
+  $("#add-vault").hidden = !notes.length;
+  const tile = $('#create-tiles [data-type="obsidian"]'); if (tile) tile.hidden = !!notes.length;
+}
+$("#settings-dialog").addEventListener("close", () => { if (state.page === "add") renderVaultCards(); });
+
 /* Phone: the + in the tab bar opens a short sheet with the same choices. */
 const sheet = $("#add-sheet");
 function sheetRow(iconId, title, sub, run, tone = "ink") {

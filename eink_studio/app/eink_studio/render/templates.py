@@ -196,7 +196,7 @@ TEMPLATE_SPECS = (
     {
         "id": "weekly_menu",
         "name": "Weekly menu",
-        "description": "A week of meals from a todo list, calendar, or manual entry.",
+        "description": "A week of meals from a todo list, calendar, Obsidian note, or manual entry.",
         "needs_image": False,
         "type": "weekly_menu",
         "live": True,
@@ -205,6 +205,7 @@ TEMPLATE_SPECS = (
             _f("source", "Source", "manual"),
             _f("todo_entity_id", "To-do entity ID", ""),
             _f("calendar_entity_id", "Calendar entity ID", ""),
+            _f("obsidian_note", "Screen note", ""),
             _f("highlight_today", "Highlight today", "true"),
             _f(
                 "days",

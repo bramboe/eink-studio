@@ -124,7 +124,7 @@ def _parse_source_refresh(raw: str, template_id: str) -> dict | None:
     selected |= ics
     note = value.get("obsidian")
     if note not in (None, ""):
-        if template_id != "obsidian" or not isinstance(note, str) or len(note) > 500:
+        if template_id not in ("obsidian", "weekly_menu") or not isinstance(note, str) or len(note) > 500:
             raise HTTPException(422, "Choose a screen note from your vault")
         refresh["obsidian"] = note
         selected = True

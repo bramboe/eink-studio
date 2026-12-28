@@ -9,6 +9,7 @@ import { renderDash, syncViewToggles } from "./home.js";
 import { renderSideSources } from "./sources-nav.js";
 import { openScreenPage, renderScreenPage } from "./screen-page.js";
 import { picker } from "./on-screen.js";
+import { renderVaultCards } from "./add-content.js";
 import { firstRoute, onBack, writeRoute } from "./routes.js";
 
 /* ---------- navigation ----------
@@ -28,6 +29,7 @@ function setPage(page, { replace = false } = {}) {
   if (page === "library") { setView("items"); requestAnimationFrame(() => $(".content-head").scrollIntoView({ block: "start" })); }
   else if (page === "home") { $(".col.right").scrollTop = 0; defaultSelection(); renderScreens(); renderPanel(); }
   if (page === "dash") renderDash();
+  if (page === "add") renderVaultCards();
   if (page === "screen") { $("#page-screen").scrollTop = 0; renderScreenPage(); }
   if (page === "home" || page === "library" || page === "playlists") renderGallery();
   // A screen that is gone has sent us on to Screens by now; that page has its address already.

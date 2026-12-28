@@ -39,7 +39,7 @@ Content is made from items. Every item is rendered into the panel's four colours
 | Drawing | Draw with a finger, mouse or pen. Tools: pen, line, arrow, shapes, text and eraser. Fullscreen on phones and tablets too. |
 | Agenda | Upcoming events from a Home Assistant calendar or a direct ICS feed, recurring events included. |
 | Reminders | Open items from a to-do list, such as the shopping list. |
-| Weekly menu | Seven days of meals from a to-do list, a calendar or your own text. |
+| Weekly menu | Seven days of meals from a to-do list, a calendar, a note in Obsidian or your own text. |
 | Sensor | A live Home Assistant value with its name and area, red for alerts such as a leak. |
 | Notification | A short notice for rules and automations. |
 | Text | A note in your own words. |

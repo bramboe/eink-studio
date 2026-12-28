@@ -99,6 +99,18 @@ class Reading(Folder):
             + [["", ""]] * 4,
         )
 
+    def test_the_dishes_for_a_weekly_menu(self):
+        notes = vault.Vault(self.root)
+        menu = vault.week_menu(notes, "Screens/Week.md", WEDNESDAY)
+        self.assertEqual(
+            menu, {"title": "Dinner", "days": "Tomato soup\nLeek pie\nGreen curry + Rice\n—\n—\n—\n—"}
+        )
+        # No menu for next week yet: empty days, not the dishes of this week.
+        later = vault.week_menu(notes, "Screens/Week.md", WEDNESDAY + timedelta(days=7))
+        self.assertEqual(later["days"].splitlines(), ["—"] * 7)
+        with self.assertRaisesRegex(vault.VaultError, "eink: week"):
+            vault.week_menu(notes, "Screens/Today.md", WEDNESDAY)
+
     def test_today_with_the_ingredients_of_each_linked_recipe(self):
         _, content = self.fill("Screens/Today.md")
         self.assertEqual(content["today"], ["Green curry + Rice", "start early"])
@@ -320,7 +332,33 @@ class App(Folder):
         self.assertEqual(item["config"]["title"], "Now a list")
         self.assertIn("cannot be read", item["source_refresh_error"])
 
-    def test_only_an_obsidian_item_reads_a_note(self):
+    def test_a_weekly_menu_keeps_its_own_look_and_title(self):
+        self.connect()
+        refresh = {"enabled": True, "interval_minutes": 15, "obsidian": "Screens/Week.md"}
+        mine = {"title": "We eat", "source": "Obsidian", "header_colour": "yellow", "days": "Old"}
+        for picked, title in ((True, "Dinner"), (False, "We eat")):
+            filled = self.client.post(
+                "/api/home-assistant/fill",
+                json={"template_id": "weekly_menu", "values": mine, "refresh": refresh, "picked": picked},
+            )
+            self.assertEqual(filled.status_code, 200, filled.text)
+            values = filled.json()
+            self.assertEqual((values["title"], values["header_colour"]), (title, "yellow"))
+            self.assertEqual(len(values["days"].splitlines()), 7)
+            self.assertNotIn("content", values)
+        made = self.client.post(
+            "/api/designs/template",
+            data={
+                "name": "Dinner",
+                "template_id": "weekly_menu",
+                "values": json.dumps(values),
+                "source_refresh": json.dumps(refresh),
+            },
+        )
+        self.assertEqual(made.status_code, 201, made.text)
+        self.assertEqual(made.json()["source_refresh"]["obsidian"], "Screens/Week.md")
+
+    def test_only_an_obsidian_item_or_weekly_menu_reads_a_note(self):
         response = self.client.post(
             "/api/home-assistant/fill",
             json={"template_id": "text", "values": {}, "refresh": {"obsidian": "Screens/Week.md"}},
