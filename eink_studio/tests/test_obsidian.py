@@ -165,7 +165,7 @@ class Reading(Folder):
                 vault.fill(opened, path, WEDNESDAY)
         for folder in ("/etc", str(self.share / ".."), str(self.data), ""):
             with self.subTest(folder), self.assertRaises(vault.VaultError):
-                vault.connect(self.data, folder)
+                vault.connect(self.data, {"folder": folder})
 
     def test_every_layout_draws_in_every_shape(self):
         self.note("Empty.md", "---\neink: note\n---\n")

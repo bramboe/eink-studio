@@ -51,9 +51,15 @@ How the newer albums answer was learned from [ha-haus-visualisierung](https://gi
 
 An *Obsidian* item shows what a note in your vault tells it to show. Both the content and the look are set in Obsidian; in the app you only choose the note and how often it is read.
 
-**The source.** Under *Settings → Sources → Obsidian* you click through the folders of Home Assistant and choose the one with your notes: anything in `share` or `media`. A vault on another computer or a NAS joins them once you add it in Home Assistant as network storage, with *Share* as its use (*Settings → System → Storage*). The app can only read these folders: they are mounted read-only. Home Assistant cannot open iCloud or Obsidian Sync by itself.
+**The source.** Under *Settings → Sources → Obsidian* you choose where your vault is. The app only reads it.
 
-**The copy.** The app copies the notes (`.md` files up to 1 MB) to its own data folder and looks for changes every five minutes, or right away with *Check now*. Only new and changed notes are copied, and notes you delete leave the copy too. Screens always read the copy, so they go on when the source is away; nothing is dropped from the copy until the source can be read again. Hidden folders such as `.obsidian` and `.trash` and links that lead out of the vault are skipped. *Disconnect* deletes the copy. The copy is part of backups of the app.
+- **NAS.** The app opens a shared folder over SMB, as your computer does. Enter the address with the shared folder, such as `192.168.1.20/notes`, and a user of the NAS; then click to the folder with your notes. An IP address works best, because names such as `nas.local` often do not work inside Home Assistant. Give the app a user that can only read. Its password is kept in the app's private data folder, so it is also in backups of the app. A NAS without a user name (guest access) is not supported.
+- **Obsidian account.** For vaults in [Obsidian Sync](https://obsidian.md/help/sync/headless), which needs a paid subscription. Obsidian has no sign-in for other apps, but it does have its own sync program without a window, Obsidian Headless, in beta. The app downloads that from Obsidian's npm package the first time you sign in, and runs it so that it only downloads. Your password goes to that program and is not kept; what stays is the key it gets back, and for a vault with its own encryption password, the key made from that. *Disconnect* signs out and removes both. The program has no choice for notes alone, so PDFs in the vault are downloaded too. Standalone this needs Node.js 22 or later, which the standalone image does not have.
+- **Home Assistant folder.** Anything in `share` or `media`, including network storage you added in Home Assistant with *Share* as its use. These folders are mounted read-only.
+
+A vault that is only in iCloud cannot be reached.
+
+**The copy.** The app copies the notes (`.md` files up to 1 MB) to its own data folder and looks for changes every five minutes, or right away with *Check now*. Only new and changed notes are copied, and notes you delete leave the copy too. Screens always read the copy, so they go on when the source is away; nothing is dropped from the copy until the source can be read again. Hidden folders such as `.obsidian` and `.trash` and links that lead out of the vault are skipped; on a NAS all links are. *Disconnect* deletes the copy, and so does connecting another source once that one is read. The copy is part of backups of the app.
 
 Standalone, `EINK_STUDIO_VAULTS` names the folder to choose from.
 

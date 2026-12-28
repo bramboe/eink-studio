@@ -1,4 +1,4 @@
-"""Obsidian: read-only access to a vault in a folder of Home Assistant, and notes that describe a screen.
+"""Obsidian: read-only access to a vault, and notes that describe a screen.
 
 A screen note is an ordinary note with the property `eink`. Its properties say what the screen shows and how:
 
@@ -25,10 +25,9 @@ from pathlib import Path
 from threading import RLock, Thread
 
 from .storage import _atomic_bytes, _read_json, write_json
+from .vault_sources import MAX_NOTE, MAX_NOTES, Account, Nas, VaultError, safe_note
 
 ROOTS = (Path("/share"), Path("/media"))
-MAX_NOTE = 1024 * 1024
-MAX_NOTES = 20_000
 MAX_ITEMS = 40  # more never fits on a screen
 LAYOUTS = ("week", "today", "list", "note")
 COLOURS = ("black", "white", "yellow", "red")
@@ -52,10 +51,6 @@ _DAYS = (
     ("sunday", "sun", "zondag", "zo", "sonntag", "so"),
 )
 _DAY_INDEX = {name: index for index, names in enumerate(_DAYS) for name in names}
-
-
-class VaultError(Exception):
-    """Something about the vault or a note that the user can act on."""
 
 
 def _same(text: str) -> str:
@@ -125,31 +120,76 @@ def _config(data_dir: Path) -> dict:
     return config if isinstance(config, dict) and config.get("folder") else {}
 
 
-def connect(data_dir: Path, folder) -> dict:
-    """Choose this folder as the source and copy its notes."""
-    path = _allowed(folder)
-    Vault(path)  # a folder without notes is refused before it replaces the one that worked
+def _nas(data_dir: Path, wanted: dict) -> Nas:
+    """The NAS as filled in. Without a password: the saved one, but only for the same user on the same NAS."""
+    nas = Nas(wanted.get("address"), wanted.get("username"), wanted.get("password") or "\0")
+    if not wanted.get("password"):
+        saved = _config(data_dir)
+        same = saved.get("type") == "nas" and saved["username"] == wanted["username"].strip()
+        if not same or Nas(saved["folder"], saved["username"], saved["password"]).host != nas.host:
+            raise VaultError("Enter the password for your NAS")
+        nas = Nas(wanted["address"], wanted["username"], saved["password"])
+    return nas
+
+
+def browse_nas(data_dir: Path, wanted: dict) -> dict:
+    with _nas(data_dir, wanted) as nas:
+        return nas.browse()
+
+
+def connect(data_dir: Path, wanted: dict, then=lambda: None) -> dict:
+    """Choose this source and copy its notes. `then` runs once the first copy is there.
+
+    A source that does not work is refused before it replaces the one that did."""
+    kind = wanted.get("type", "folder")
+    if kind == "folder":
+        path = _allowed(wanted.get("folder"))
+        Vault(path)
+        config = {"type": kind, "folder": str(path)}
+    elif kind == "nas":
+        with _nas(data_dir, wanted) as nas:
+            nas.notes()
+            login = nas._login
+        config = {"type": kind, "folder": nas.address, **{k: login[k] for k in ("username", "password")}}
+    elif kind == "account":
+        name = Account(data_dir).choose(wanted.get("vault"), wanted.get("password"))
+        if name is None:
+            return {**status(data_dir), "needs": "password"}
+        config = {"type": kind, "folder": name, "vault": wanted["vault"]}
+    else:
+        raise VaultError("Choose where your vault is")
     with _lock:
-        write_json(data_dir / "obsidian.json", {"folder": str(path)})
+        write_json(data_dir / "obsidian.json", config)
+        if kind != "account":
+            Account(data_dir).forget()
+    if kind == "folder":
         sync(data_dir)
-        return status(data_dir)
+        then()
+    else:  # a whole vault over the network: the page does not wait for it
+        _start(lambda: (sync(data_dir), then()))
+    return status(data_dir)
 
 
 def disconnect(data_dir: Path) -> None:
+    Account.stop()
     with _lock:
         (data_dir / "obsidian.json").unlink(missing_ok=True)
         shutil.rmtree(data_dir / "obsidian", ignore_errors=True)
+        Account(data_dir).forget()
 
 
 def status(data_dir: Path) -> dict:
-    """The source, when it was last read, and what is wrong with it now."""
+    """The source, when it was last read, and what is wrong with it now. Never the password."""
     config = _config(data_dir)
     return {
         "connected": bool(config),
+        "type": config.get("type", "folder") if config else None,
         "folder": config.get("folder"),
+        "username": config.get("username"),
         "notes": config.get("notes", 0),
         "checked_at": config.get("checked_at"),
         "error": config.get("error"),
+        "busy": bool(_running and _running.is_alive()),
     }
 
 
@@ -171,36 +211,46 @@ def sync(data_dir: Path) -> None:
         now, copy = datetime.now().astimezone().isoformat(), data_dir / "obsidian"
         config["tried_at"] = now
         try:
-            source = Vault(Path(config["folder"]))
-            skipped = _copy_notes(source, copy)
+            count = _copy_from(data_dir, config, copy)
         except (VaultError, OSError) as err:
             config["error"] = str(err) if isinstance(err, VaultError) else "The folder could not be read"
         else:
-            config.update(checked_at=now, notes=len(source.paths) - skipped, error=None)
+            config.update(checked_at=now, notes=count, error=None)
         write_json(data_dir / "obsidian.json", config)
 
 
-def _copy_notes(source: Vault, copy: Path) -> int:
-    """Copies what changed. Returns how many notes were left out: too long, or a link out of the vault."""
-    keep, skipped, root = set(), 0, source.root.resolve()
-    for path in source.paths.values():
-        origin, target = (source.root / path).resolve(), copy / path
-        info = origin.stat() if root in origin.parents else None
-        if info is None or info.st_size > MAX_NOTE:
-            skipped += 1
+def _copy_from(data_dir: Path, config: dict, copy: Path) -> int:
+    kind = config.get("type", "folder")
+    if kind == "nas":
+        with Nas(config["folder"], config["username"], config["password"]) as nas:
+            return _copy_notes(nas.notes(), nas.read, copy)
+    if kind == "account":
+        folder = Account(data_dir).sync(config["vault"])
+    else:
+        folder = Path(config["folder"])
+    source = Vault(folder)
+    return _copy_notes(source.sizes(), lambda path: (source.root / path).read_bytes(), copy)
+
+
+def _copy_notes(notes: dict[str, tuple[int, int]], read, copy: Path) -> int:
+    """Copies what changed and drops what is gone. Notes that are too long are left out."""
+    keep = set()
+    for path, (size, changed) in notes.items():
+        if size > MAX_NOTE or not safe_note(path):
             continue
+        target = copy / path
         keep.add(target)
         have = target.stat() if target.is_file() else None
-        if have is None or (have.st_size, have.st_mtime_ns) != (info.st_size, info.st_mtime_ns):
-            _atomic_bytes(target, origin.read_bytes())
-            os.utime(target, ns=(info.st_mtime_ns, info.st_mtime_ns))
+        if have is None or (have.st_size, have.st_mtime_ns) != (size, changed):
+            _atomic_bytes(target, read(path))
+            os.utime(target, ns=(changed, changed))
     for old in list(copy.rglob("*.md")):
         if old not in keep:
             old.unlink()
     for folder in sorted((p for p in copy.rglob("*") if p.is_dir()), reverse=True):
         with suppress(OSError):  # not empty: it stays
             folder.rmdir()
-    return skipped
+    return len(keep)
 
 
 def sync_if_due(data_dir: Path, now: datetime) -> None:
@@ -218,10 +268,14 @@ _running: Thread | None = None
 
 def sync_in_background(data_dir: Path, now: datetime) -> None:
     """One look at a time, beside everything else."""
-    global _running
     if _config(data_dir) and not (_running and _running.is_alive()):
-        _running = Thread(target=sync_if_due, args=(data_dir, now), daemon=True, name="obsidian")
-        _running.start()
+        _start(lambda: sync_if_due(data_dir, now))
+
+
+def _start(work) -> None:
+    global _running
+    _running = Thread(target=work, daemon=True, name="obsidian")
+    _running.start()
 
 
 # ---------- notes ----------
@@ -248,6 +302,16 @@ class Vault:
             if len(paths) > MAX_NOTES:
                 raise VaultError("This vault has too many notes")
         return paths
+
+    def sizes(self) -> dict[str, tuple[int, int]]:
+        """Every note with its size and when it was changed, without links that lead out of the vault."""
+        root, found = self.root.resolve(), {}
+        for path in self.paths.values():
+            origin = (self.root / path).resolve()
+            if root in origin.parents:
+                info = origin.stat()
+                found[path] = (info.st_size, info.st_mtime_ns)
+        return found
 
     def read(self, path: str) -> str:
         target = (self.root / path).resolve()

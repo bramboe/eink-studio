@@ -1541,10 +1541,11 @@ def test_obsidian_item(page, app_url):
     row.get_by_role("button", name="Today's recipe").click()
     expect(row.locator("textarea")).to_have_value(re.compile("eink: today"))
     row.get_by_role("button", name="Connect…").click()
+    row.get_by_role("button", name="Home Assistant folder").click()
     folders = row.locator(".folder-list")
     folders.get_by_role("button", name=re.compile("share$")).click()
     folders.get_by_role("button", name="notes", exact=True).click()
-    expect(row.locator("input")).to_have_value(re.compile("notes$"))
+    expect(row.locator("input[name=folder]")).to_have_value(re.compile("notes$"))
     expect(row.locator(".vault-hint")).to_contain_text("has notes")
     row.get_by_role("button", name="Connect", exact=True).click()
     expect(row.locator(".source-state")).to_have_text("Connected")
@@ -1606,4 +1607,87 @@ def test_a_rule_can_watch_several_lights(page, app_url):
     expect(page.locator("#rule-match-field")).to_be_hidden()
     page.get_by_role("button", name="Save rule").click()
     expect(card).to_contain_text("Kitchen turns off")
+    assert not errors, errors
+
+
+def test_obsidian_on_a_nas_or_with_an_account(page, app_url):
+    errors, sent, connected = [], [], {}
+    page.on("pageerror", lambda error: errors.append(str(error)))
+
+    def answer(route):
+        request, path = route.request, route.request.url.split("/api/sources/obsidian/")[1]
+        body = request.post_data_json if request.method == "POST" else None
+        sent.append((request.method, path, body))
+        status, reply = 200, {}
+        if path == "status":
+            reply = connected or {"connected": False, "type": None, "folder": None, "notes": 0}
+        elif path == "nas/browse" and body["password"] != "secret":
+            status, reply = 422, {"detail": "Your NAS does not accept this user name and password"}
+        elif path == "nas/browse":
+            top = body["address"].strip("/") == "nas/notes"
+            reply = {
+                "folder": "//nas/notes" if top else "//nas/notes/Vault",
+                "parent": None if top else "//nas/notes",
+                "folders": ["//nas/notes/Vault"] if top else [],
+                "vault": not top,
+            }
+        elif path == "account" and request.method == "GET":
+            reply = {"available": True, "signed_in": False}
+        elif path == "account" and request.method == "POST":
+            reply = {"signed_in": bool(body["code"]), "needs": None if body["code"] else "code"}
+        elif path == "account/vaults":
+            reply = [{"id": "a1", "name": "Home"}, {"id": "b2", "name": "Work"}]
+        elif path == "connect" and body["type"] == "account" and not body["password"]:
+            reply = {"needs": "password"}
+        elif path == "connect":
+            folder = "Work" if body["type"] == "account" else body["address"]
+            connected.update(connected=True, type=body["type"], folder=folder, username="reader", notes=3)
+            connected.update(checked_at="2026-12-28T08:00:00+01:00", error=None)
+        route.fulfill(status=status, json=reply)
+
+    page.route("**/api/sources/obsidian/**", answer)
+    page.goto(app_url)
+    expect(page.locator("#greeting")).to_be_visible()
+    page.locator("#side-sources").get_by_role("button", name="Obsidian").click()
+    row = page.locator(".source-row", has_text="Obsidian")
+    hint, go = row.locator(".vault-hint"), row.locator(".btn.pri")
+    row.get_by_role("button", name="Connect…").click()
+    # A NAS: a wrong password first, then click to the folder.
+    row.get_by_label("Address and shared folder").fill("nas/notes")
+    row.get_by_label("User name on the NAS").fill("reader")
+    row.locator("[name=password]").fill("wrong")
+    go.click()
+    expect(hint).to_contain_text("does not accept")
+    row.locator("[name=password]").fill("secret")
+    expect(go).to_have_text("Open")
+    go.click()
+    row.locator(".folder-list").get_by_role("button", name="Vault").click()
+    expect(row.get_by_label("Address and shared folder")).to_have_value("nas/notes/Vault")
+    expect(hint).to_contain_text("has notes")
+    expect(go).to_have_text("Connect")
+    go.click()
+    expect(row.locator(".vault-line")).to_contain_text("3 notes copied from nas/notes/Vault")
+    login = {"type": "nas", "address": "//nas/notes/Vault", "username": "reader", "password": "secret"}
+    assert ("POST", "connect", login) in sent
+    # Later the password can stay empty; the form does not show it.
+    row.get_by_role("button", name="Change…").click()
+    expect(row.get_by_label("Address and shared folder")).to_have_value("nas/notes/Vault")
+    expect(row.locator("[name=password]")).to_have_value("")
+    # An account: the password, the code, the vault, and the password of the vault.
+    row.get_by_role("button", name="Obsidian account").click()
+    expect(row.get_by_label("Address and shared folder")).to_be_hidden()
+    expect(row.get_by_label("Code from your authenticator app")).to_be_hidden()
+    row.get_by_label("Email address of your Obsidian account").fill("someone@example.com")
+    row.locator("[name=account_password]").fill("right")
+    expect(go).to_have_text("Sign in")
+    go.click()
+    row.get_by_label("Code from your authenticator app").fill("123456")
+    go.click()
+    row.locator(".folder-list").get_by_role("button", name="Work").click()
+    expect(go).to_have_text("Connect")
+    go.click()
+    row.get_by_label("Encryption password of this vault").fill("key")
+    go.click()
+    expect(row.locator(".vault-line")).to_contain_text("the vault Work in Obsidian Sync")
+    assert sent.count(("POST", "connect", {"type": "account", "vault": "b2", "password": "key"})) == 1
     assert not errors, errors
