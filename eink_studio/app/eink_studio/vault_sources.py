@@ -16,6 +16,8 @@ from contextlib import suppress
 from pathlib import Path, PurePosixPath
 from threading import RLock
 
+from . import nas_search
+
 MAX_NOTE = 1024 * 1024
 MAX_NOTES = 20_000
 
@@ -24,27 +26,38 @@ class VaultError(Exception):
     """Something about the vault or a note that the user can act on."""
 
 
+class NeedsLogin(VaultError):
+    """The NAS lets no one in without a user name and password."""
+
+
 # ---------- a NAS ----------
 class Nas:
-    """A shared folder. Every use opens its own connection, and closes it."""
+    """A shared folder. Every use opens its own connection, and closes it.
+
+    Without a user name it is opened as a guest. Such a connection has no key to sign with, so what is read over it
+    could be changed on the way; with a user name every message is signed."""
 
     def __init__(self, address, username, password, port: int = 445) -> None:
         self.host, self.share, self.folder = _parse_address(address)
-        if not isinstance(username, str) or not username.strip() or len(username) > 200:
+        self.username = username.strip() if isinstance(username, str) else ""
+        self.password = password if isinstance(password, str) else ""
+        self.guest = not self.username and not self.password
+        if not self.guest and (not self.username or len(self.username) > 200):
             raise VaultError("Enter the user name for your NAS")
-        if not isinstance(password, str) or not password or len(password) > 1000:
+        if not self.guest and (not self.password or len(self.password) > 1000):
             raise VaultError("Enter the password for your NAS")
         self._login = {
-            "username": username.strip(),
-            "password": password,
+            "username": self.username or "guest",
+            "password": self.password,
             "port": port,
             "connection_timeout": 10,
             "connection_cache": {},
+            "require_signing": not self.guest,
         }
 
     @property
     def address(self) -> str:
-        return "/".join(["/", self.host, self.share, *self.folder])
+        return "/".join(["/", self.host, *([self.share] if self.share else []), *self.folder])
 
     def __enter__(self) -> Nas:
         return self
@@ -66,9 +79,49 @@ class Nas:
         from spnego.exceptions import SpnegoError
 
         try:
+            if self.guest:
+                self._enter_as_guest(args[0])
             return function(*args, **kwargs, **self._login)
         except (SMBException, SpnegoError, OSError, ValueError) as err:
+            if self.guest and _status(err) in (*_NOT_LET_IN, _NO_ACCESS):
+                raise NeedsLogin("Your NAS asks for a user name and password") from err
             raise VaultError(_nas_trouble(err, self.host, self.share)) from err
+
+    def _enter_as_guest(self, path: str) -> None:
+        """Opens the shared folder without the check that needs a signing key; after that the library finds it open."""
+        import smbclient
+        from smbprotocol.tree import TreeConnect
+
+        session = smbclient.register_session(self.host, **self._login)
+        share = "\\".join(path.split("\\")[:4])
+        if not any(tree.share_name == share for tree in session.tree_connect_table.values()):
+            TreeConnect(session, share).connect(require_secure_negotiate=False)
+
+    def _shares(self) -> dict:
+        import smbclient
+
+        def ask(path, **kwargs) -> list[str]:
+            with smbclient.open_file(path, mode="r+b", buffering=0, file_type="pipe", **kwargs) as pipe:
+                return nas_search.shares(pipe, self.host)
+
+        try:
+            names = self._ask(ask, f"\\\\{self.host}\\IPC$\\srvsvc")
+        except NeedsLogin:
+            raise
+        except VaultError as err:
+            if isinstance(err.__cause__, ConnectionError) or "could not be read" not in str(err):
+                raise
+            raise VaultError(
+                f"Your NAS does not say which folders it shares. Add the name yourself, such as {self.host}/notes"
+            ) from err
+        if not names and self.guest:
+            raise NeedsLogin("Your NAS asks for a user name and password")
+        return {
+            "folder": self.address,
+            "parent": None,
+            "folders": [f"{self.address}/{name}" for name in names],
+            "vault": False,
+        }
 
     def _entries(self, *below: str) -> list:
         import smbclient
@@ -78,17 +131,21 @@ class Nas:
         return [e for e in found if not e.name.startswith(".") and not re.search(r"[/\\\0]", e.name)]
 
     def browse(self) -> dict:
+        if not self.share:
+            return self._shares()
         entries = self._entries()
         below = sorted((e.name for e in entries if e.is_dir(follow_symlinks=False)), key=str.casefold)
         return {
             "folder": self.address,
-            "parent": self.address.rsplit("/", 1)[0] if self.folder else None,
+            "parent": self.address.rsplit("/", 1)[0],
             "folders": [f"{self.address}/{name}" for name in below[:500]],
             "vault": any(e.name.endswith(".md") for e in entries),
         }
 
     def notes(self) -> dict[str, tuple[int, int]]:
         """Every note with its size and when it was changed."""
+        if not self.share:
+            raise VaultError(f"Add the name of the shared folder, such as {self.host}/notes")
         found, waiting = {}, [()]
         while waiting:
             here = waiting.pop()
@@ -115,29 +172,33 @@ class Nas:
 
 
 def _parse_address(address) -> tuple[str, str, list[str]]:
-    """The computer, the shared folder and the folders below it, however the address was written."""
+    """The computer, the shared folder (or "") and the folders below it, however the address was written."""
     text = address.strip() if isinstance(address, str) else ""
     text = re.sub(r"^smb:", "", text, flags=re.I).replace("\\", "/")
     parts = [part for part in text.split("/") if part]
     if not parts or len(text) > 1000 or not re.fullmatch(r"[A-Za-z0-9._-]+|[0-9A-Fa-f:]+", parts[0]):
         raise VaultError("Enter the address of your NAS, such as 192.168.1.20/notes")
-    if len(parts) < 2:
-        raise VaultError(f"Add the name of the shared folder, such as {parts[0]}/notes")
     if any(part in (".", "..") or re.search(r'[\0-\x1f:*?"<>|]', part) for part in parts[1:]):
         raise VaultError("This folder name cannot be used")
-    return parts[0], parts[1], parts[2:]
+    return parts[0], parts[1] if len(parts) > 1 else "", parts[2:]
 
 
 _NOT_LET_IN = (0xC000006D, 0xC000006A, 0xC000006E, 0xC0000071, 0xC0000072, 0xC0000234)
+_NO_ACCESS = 0xC0000022
+
+
+def _status(err: Exception) -> int | None:
+    return getattr(err, "ntstatus", getattr(err, "status", None))
 
 
 def _nas_trouble(err: Exception, host: str, share: str) -> str:
-    status = getattr(err, "ntstatus", getattr(err, "status", None))
-    if status in _NOT_LET_IN:
+    status = _status(err)
+    # Some let a wrong name in as a guest. Without a key to sign with, that is refused here.
+    if status in _NOT_LET_IN or "authenticated as a guest" in str(err):
         return "Your NAS does not accept this user name and password"
     if status in (0xC00000CC, 0xC0000225):  # the second is what Samba answers
         return f"Your NAS has no shared folder “{share}”"
-    if status == 0xC0000022:
+    if status == _NO_ACCESS:
         return "This user may not open that folder on your NAS"
     if status in (0xC0000034, 0xC000003A):
         return "This folder is not on your NAS"

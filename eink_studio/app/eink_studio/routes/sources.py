@@ -101,6 +101,11 @@ def build_router(settings: Settings):
         """Folders of Home Assistant to choose the vault from."""
         return ask_vault(vault.browse, folder)
 
+    @router.get("/api/sources/obsidian/nas")
+    def find_nas() -> list[dict]:
+        """Computers in the network of Home Assistant that share folders."""
+        return ask_vault(vault.find_nas, settings.supervisor_token)
+
     @router.post("/api/sources/obsidian/nas/browse")
     def browse_nas(payload: dict = Body(...)) -> dict:
         """Folders of a NAS to choose the vault from."""

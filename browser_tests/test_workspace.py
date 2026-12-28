@@ -1621,13 +1621,24 @@ def test_obsidian_on_a_nas_or_with_an_account(page, app_url):
         status, reply = 200, {}
         if path == "status":
             reply = connected or {"connected": False, "type": None, "folder": None, "notes": 0}
-        elif path == "nas/browse" and body["password"] != "secret":
+        elif path == "nas":
+            reply = [
+                {"address": "192.168.1.20", "name": "ATTIC"},
+                {"address": "192.168.1.30", "name": "192.168.1.30"},
+            ]
+        elif path == "nas/browse" and body["address"].strip("/") == "192.168.1.20":
+            reply = {"folder": "//192.168.1.20", "parent": None, "folders": ["//nas/notes"], "vault": False}
+        elif path == "nas/browse" and not body["username"]:
+            reply = {"needs": "login", "reason": "Your NAS asks for a user name and password"}
+        elif (
+            path == "nas/browse" and body["password"] != "secret" and not (connected and not body["password"])
+        ):
             status, reply = 422, {"detail": "Your NAS does not accept this user name and password"}
         elif path == "nas/browse":
             top = body["address"].strip("/") == "nas/notes"
             reply = {
                 "folder": "//nas/notes" if top else "//nas/notes/Vault",
-                "parent": None if top else "//nas/notes",
+                "parent": "//192.168.1.20" if top else "//nas/notes",
                 "folders": ["//nas/notes/Vault"] if top else [],
                 "vault": not top,
             }
@@ -1652,8 +1663,15 @@ def test_obsidian_on_a_nas_or_with_an_account(page, app_url):
     row = page.locator(".source-row", has_text="Obsidian")
     hint, go = row.locator(".vault-hint"), row.locator(".btn.pri")
     row.get_by_role("button", name="Connect…").click()
-    # A NAS: a wrong password first, then click to the folder.
-    row.get_by_label("Address and shared folder").fill("nas/notes")
+    # The NAS is found; it wants a password only for the shared folder. A wrong one first.
+    folders = row.locator(".folder-list")
+    expect(row.locator("[name=password]")).to_be_hidden()
+    expect(folders.get_by_role("button", name="192.168.1.30", exact=True)).to_be_visible()
+    folders.get_by_role("button", name="ATTIC · 192.168.1.20").click()
+    expect(hint).to_contain_text("Choose the shared folder")
+    expect(go).to_be_disabled()
+    folders.get_by_role("button", name="notes").click()
+    expect(hint).to_contain_text("asks for a user name and password")
     row.get_by_label("User name on the NAS").fill("reader")
     row.locator("[name=password]").fill("wrong")
     go.click()
@@ -1662,7 +1680,7 @@ def test_obsidian_on_a_nas_or_with_an_account(page, app_url):
     expect(go).to_have_text("Open")
     go.click()
     row.locator(".folder-list").get_by_role("button", name="Vault").click()
-    expect(row.get_by_label("Address and shared folder")).to_have_value("nas/notes/Vault")
+    expect(row.get_by_label("Address of your NAS")).to_have_value("nas/notes/Vault")
     expect(hint).to_contain_text("has notes")
     expect(go).to_have_text("Connect")
     go.click()
@@ -1671,11 +1689,16 @@ def test_obsidian_on_a_nas_or_with_an_account(page, app_url):
     assert ("POST", "connect", login) in sent
     # Later the password can stay empty; the form does not show it.
     row.get_by_role("button", name="Change…").click()
-    expect(row.get_by_label("Address and shared folder")).to_have_value("nas/notes/Vault")
+    expect(row.get_by_label("Address of your NAS")).to_have_value("nas/notes/Vault")
     expect(row.locator("[name=password]")).to_have_value("")
+    # Back, past the shared folders, are the computers again.
+    for _ in range(3):
+        folders.get_by_role("button", name="‹ Back").click()
+    expect(folders.get_by_role("button", name="ATTIC")).to_be_visible()
+    expect(row.locator("[name=password]")).to_be_hidden()
     # An account: the password, the code, the vault, and the password of the vault.
     row.get_by_role("button", name="Obsidian account").click()
-    expect(row.get_by_label("Address and shared folder")).to_be_hidden()
+    expect(row.get_by_label("Address of your NAS")).to_be_hidden()
     expect(row.get_by_label("Code from your authenticator app")).to_be_hidden()
     row.get_by_label("Email address of your Obsidian account").fill("someone@example.com")
     row.locator("[name=account_password]").fill("right")

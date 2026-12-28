@@ -1,7 +1,10 @@
 """An Obsidian vault on a NAS, or in Obsidian Sync."""
 
+import io
+import ipaddress
 import json
 import os
+import struct
 import shutil
 import sys
 import tempfile
@@ -15,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
 from fastapi.testclient import TestClient
 from smbprotocol.exceptions import SMBOSError
 
-from eink_studio import vault
+from eink_studio import nas_search, vault
 from eink_studio.config import Settings
 from eink_studio.main import create_app
 from eink_studio.vault_sources import Account, Nas, VaultError, _parse_address
@@ -92,13 +95,20 @@ class OnANas(Server):
         (self.folder / ".obsidian" / "hidden.md").write_text("x")
         (self.folder / "Food" / "Soupe épicée.md").write_text("soup")
         (self.folder / "House.md").write_text(SCREEN)
+        self.open_house = False
+        guest = patch.object(Nas, "_enter_as_guest")
+        guest.start()
+        self.addCleanup(guest.stop)
+        listed = patch.object(nas_search, "shares", lambda pipe, host: sorted(os.listdir(self.shares)))
+        listed.start()
+        self.addCleanup(listed.stop)
         for name, stand_in in (("scandir", self.scandir), ("open_file", self.open_file)):
             fake = patch(f"smbclient.{name}", stand_in)
             fake.start()
             self.addCleanup(fake.stop)
 
     def local(self, path, password):
-        if password != "secret":
+        if password != "secret" and not (self.open_house and not password):
             raise SMBOSError(0xC000006D, path)
         host, share, *below = path.removeprefix("\\\\").split("\\")
         if not (self.shares / share).is_dir():
@@ -111,13 +121,16 @@ class OnANas(Server):
     def scandir(self, path, *, password, **_):
         return os.scandir(self.local(path, password))
 
-    def open_file(self, path, *, mode, share_access, password, **_):
+    def open_file(self, path, *, mode, password, **_):
+        if path.endswith("srvsvc"):
+            self.local(r"\\nas\notes", password)
+            return open(os.devnull, "rb")
         return self.local(path, password).open(mode)
 
     def test_choose_a_folder_and_keep_a_copy(self):
         shown = self.post("nas/browse", **{**self.LOGIN, "address": r"\\nas\notes"}).json()
         self.assertEqual(
-            (shown["folders"], shown["parent"], shown["vault"]), (["//nas/notes/Vault"], None, False)
+            (shown["folders"], shown["parent"], shown["vault"]), (["//nas/notes/Vault"], "//nas", False)
         )
         shown = self.post("nas/browse", **{**self.LOGIN, "address": shown["folders"][0]}).json()
         self.assertEqual((shown["parent"], shown["vault"]), ("//nas/notes", True))
@@ -140,6 +153,21 @@ class OnANas(Server):
         (self.folder / "House.md").unlink()
         self.assertIsNone(self.post("sync").json()["error"])
         self.assertFalse((self.data / "obsidian/House.md").exists())
+
+    def test_a_password_only_when_the_nas_wants_one(self):
+        nobody = {"address": "nas", "username": "", "password": ""}
+        self.assertEqual(self.post("nas/browse", **nobody).json()["needs"], "login")
+        self.assertEqual(self.connect(type="nas", **{**nobody, "address": "nas/notes"}).status_code, 422)
+        shown = self.post("nas/browse", **{**self.LOGIN, "address": "nas"}).json()
+        self.assertEqual(
+            (shown["folder"], shown["folders"], shown["parent"]), ("//nas", ["//nas/notes"], None)
+        )
+        self.open_house = True
+        self.assertEqual(self.post("nas/browse", **nobody).json()["folders"], ["//nas/notes"])
+        self.connect(type="nas", **{**nobody, "address": "nas/notes/Vault"})
+        self.assertEqual(
+            (self.status()["notes"], self.status()["username"], self.status()["error"]), (2, "", None)
+        )
 
     def test_the_saved_password_is_only_for_the_same_nas_and_user(self):
         self.connect(type="nas", **self.LOGIN)
@@ -187,6 +215,84 @@ class OnANas(Server):
         names = [entry(name) for name in ("../../out.md", r"..\out.md", "good.md")]
         with patch("smbclient.scandir", lambda *_, **__: names), Nas("nas/notes", "u", "p") as nas:
             self.assertEqual(list(nas.notes()), ["good.md"])
+
+
+class Searching(unittest.TestCase):
+    def test_only_the_home_network(self):
+        answer = {
+            "data": {
+                "interfaces": [
+                    {"connected": True, "ipv4": {"address": ["192.168.4.20/16"]}},
+                    {"connected": True, "ipv4": {"address": ["8.8.8.8/24"]}, "ipv6": None},
+                    {"connected": False, "ipv4": {"address": ["10.0.0.2/24"]}},
+                    {"connected": True, "ipv4": None},
+                ]
+            }
+        }
+        reply = io.BytesIO(json.dumps(answer).encode())
+        with patch("urllib.request.urlopen", return_value=reply):
+            self.assertEqual(nas_search.networks("token"), [ipaddress.ip_network("192.168.4.0/24")])
+
+    def test_finds_and_names(self):
+        home = [ipaddress.ip_network("192.168.4.0/29")]
+        with (
+            patch.object(nas_search, "networks", return_value=home),
+            patch.object(nas_search, "_answers", lambda a: a.endswith((".2", ".5"))),
+            patch.object(nas_search, "name_of", lambda a: "NAS" if a.endswith(".5") else None),
+        ):
+            found = nas_search.find(None)
+        self.assertEqual(
+            found,
+            [{"address": "192.168.4.2", "name": "192.168.4.2"}, {"address": "192.168.4.5", "name": "NAS"}],
+        )
+        with patch.object(nas_search, "networks", side_effect=OSError), self.assertRaises(VaultError):
+            vault.find_nas("token")
+
+    def test_the_name_in_the_first_answer(self):
+        facts = b"".join(
+            struct.pack("<HH", kind, len(text) * 2) + text.encode("utf-16-le")
+            for kind, text in ((2, "HOME"), (1, "ATTIC"), (0, ""))
+        )
+        message = (
+            b"NTLMSSP\0" + struct.pack("<I", 2) + bytes(28) + struct.pack("<HHI", len(facts), len(facts), 56)
+        )
+        message = message.ljust(56, b"\0") + facts
+        self.assertEqual(nas_search._name_in(b"wrapped" + message), "ATTIC")
+        for broken in (b"", message[:50], message[:60]):
+            self.assertIsNone(nas_search._name_in(broken))
+
+    def test_the_list_of_shared_folders_in_pieces(self):
+        def text(value):
+            raw = (value + "\0").encode("utf-16-le")
+            size = len(value) + 1
+            return struct.pack("<III", size, 0, size) + raw + bytes(-len(raw) % 4)
+
+        listed = [("notes", 0), ("Printer", 1), ("IPC$", 0x80000003), ("Foto's", 0), ("hidden$", 0)]
+        answer = struct.pack("<IIIIII", 1, 1, 4, len(listed), 8, len(listed))
+        answer += b"".join(struct.pack("<III", 12, kind, 16) for _, kind in listed)
+        answer += b"".join(text(name) + text("a note") for name, _ in listed)
+        answer += struct.pack("<III", len(listed), 0, 0)
+
+        def packet(kind, body, flags):
+            return struct.pack("<BBBB4sHHI", 5, 0, kind, flags, b"\x10\0\0\0", 16 + len(body), 0, 1) + body
+
+        ready = packet(12, bytes(40), 3)
+        listing = packet(2, bytes(8) + answer[:100], 1) + packet(2, bytes(8) + answer[100:], 2)
+
+        class Pipe:
+            def __init__(self, *answers):
+                self.answers, self.now = list(answers), io.BytesIO()
+
+            def write(self, _question):
+                self.now = io.BytesIO(self.answers.pop(0))
+
+            def read(self, _size):
+                return self.now.read(37)
+
+        self.assertEqual(nas_search.shares(Pipe(ready, listing), "nas"), ["Foto's", "notes"])
+        for answers in ((ready, listing[:90]), (listing, ready)):
+            with self.assertRaises(ValueError):
+                nas_search.shares(Pipe(*answers), "nas")
 
 
 @unittest.skipUnless(Account.available(), "needs Node.js 22")
