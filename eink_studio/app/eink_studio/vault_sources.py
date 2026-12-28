@@ -8,6 +8,7 @@ let us ship it, so it is fetched from Obsidian's npm package the first time some
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import shutil
@@ -17,6 +18,10 @@ from pathlib import Path, PurePosixPath
 from threading import RLock
 
 from . import nas_search
+
+# The libraries for a NAS tell every step, dozens of lines at each look, and at "debug" the messages themselves.
+for _name in ("smbclient", "smbprotocol", "spnego"):
+    logging.getLogger(_name).setLevel(logging.WARNING)
 
 MAX_NOTE = 1024 * 1024
 MAX_NOTES = 20_000
