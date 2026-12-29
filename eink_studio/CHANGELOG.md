@@ -5,9 +5,17 @@
 ### Added
 - Add content: with an Obsidian vault connected, *From Obsidian* lists your screen notes, each ready to add.
 - Weekly menu: *Note in Obsidian* is a new source. The dishes come from your note for the week, and the look stays the one you set in the app.
+- Playlists: every item has an Edit button. The item opens over the playlist, which keeps what you had not saved yet.
+- iCloud shared album: *Shuffled, another photo on each screen*. Every screen that shows the item has its own photo, also in a playlist or by a rule.
+- iCloud shared album: paste the link of another album in the editor of an item you already have. It keeps its place on screens and in playlists.
 
 ### Fixed
 - The app's log no longer fills up with every step of the connection to a NAS.
+
+### Good to know
+- Two items on one screen, and a photo split over screens, use one shared photo of the album.
+- The editor does not show the link an album has now, only its name, because the link opens the album for everyone.
+- A photo per screen and changing the album have not been tried with a real album or a real frame yet.
 
 ## 0.1.64
 
