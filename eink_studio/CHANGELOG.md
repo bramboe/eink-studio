@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.65
+
+### Added
+- Add content: with an Obsidian vault connected, *From Obsidian* lists your screen notes, each ready to add.
+- Weekly menu: *Note in Obsidian* is a new source. The dishes come from your note for the week, and the look stays the one you set in the app.
+
+### Fixed
+- The app's log no longer fills up with every step of the connection to a NAS.
+
 ## 0.1.64
 
 ### Added
