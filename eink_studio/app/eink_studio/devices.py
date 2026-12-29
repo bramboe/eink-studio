@@ -14,7 +14,7 @@ from PIL import Image
 from . import activity, wifi_frames
 from .config import Settings
 from .storage import _read_json as _read, write_json as _write, transaction
-from .panels import DEFAULT_PANEL, ORIENTATIONS, PANELS, design_render, design_slice, panel_for
+from .panels import DEFAULT_PANEL, ORIENTATIONS, PANELS, design_render, design_slice, panel_for, screen_photo
 from .render import item_colour_style
 
 _SEED = (
@@ -419,7 +419,11 @@ def display_item(
     if not (design_root / "frame.bin").is_file() or not (design_root / "preview.png").is_file():
         raise HTTPException(404, "Rendered item files are missing")
 
-    rendered = design_render(design_root, design, panel, orientation)
+    own = None if slice_info else screen_photo(design_root, design, device_id)
+    # The framing in the editor belongs to the item's shared photo.
+    rendered = design_render(
+        own or design_root, {**design, "crop": {}} if own else design, panel, orientation
+    )
     frame, preview = rendered.frame, rendered.preview
     if slice_info:
         try:

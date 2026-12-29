@@ -33,12 +33,35 @@ $("#album-form").addEventListener("submit", async e => {
 export function showAlbum(item) {
   const box = $("#album-options"), album = item?.album; box.hidden = !album; if (!album) return;
   setField($("#item-album-order"), album.order); setField($("#item-album-interval"), String(album.interval_minutes));
+  setField($("#item-album-link"), ""); $("#item-album-use").hidden = true;
   const trouble = itemTrouble(item);
-  $("#item-album-hint").textContent = `${trouble ? `${trouble.reason} The last photo stays on the screen. ` : ""}${plural(album.count, "photo", "photos")} in “${album.title}”${!trouble && item.source_refreshed_at ? `, checked ${ago(item.source_refreshed_at)}` : ""}. Each new photo starts centred; passe-partout, brightness and contrast stay.`;
+  $("#item-album-hint").textContent = `${trouble ? `${trouble.reason} The last photo stays on the screen. ` : ""}${plural(album.count, "photo", "photos")} in “${album.title}”${!trouble && item.source_refreshed_at ? `, checked ${ago(item.source_refreshed_at)}` : ""}. Each new photo starts centred; passe-partout, brightness and contrast stay.${album.order === "shuffle_per_screen" ? " This is the photo in your library; each screen has its own." : ""}`;
 }
-export const saveAlbum = item => item?.album ? api(`albums/${item.id}`, json("PUT", choices("item-album"))) : null;
+export const saveAlbum = item => {
+  if (!item?.album) return null;
+  const link = $("#item-album-link").value.trim();
+  return api(`albums/${item.id}`, json("PUT", { ...choices("item-album"), ...(link ? { link } : {}) }));
+};
 /* `done(saved)` shows the item again in the editor. */
 export function onNextPhoto(done) {
+  const link = $("#item-album-link"), use = $("#item-album-use");
+  link.addEventListener("input", () => { use.hidden = !link.value.trim(); });
+  // Enter in this field is for the album, not for saving the item.
+  link.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); if (!use.hidden && !use.disabled) use.click(); } });
+  use.addEventListener("click", async () => {
+    const item = state.edit; if (!item) return;
+    use.disabled = true; $("#item-status").textContent = "Reading the album…";
+    try {
+      const saved = await saveAlbum(item);
+      if (state.edit?.id === saved.id) {
+        // The name follows the album, unless you gave the item its own.
+        if ($("#item-name").value === item.name) { setField($("#item-name"), saved.name); $("#editor-title").textContent = saved.name; }
+        $("#item-status").textContent = `${plural(saved.album.count, "photo", "photos")} found in “${saved.album.title}”.`; done(saved);
+      }
+      refresh("designs", "devices").catch(() => {});
+    } catch (error) { if (state.edit?.id === item.id) $("#item-status").textContent = error.message; }
+    finally { use.disabled = false; }
+  });
   $("#item-album-next").addEventListener("click", async e => {
     const item = state.edit, button = e.currentTarget; if (!item) return;
     button.disabled = true; $("#item-status").textContent = "Getting the next photo…";

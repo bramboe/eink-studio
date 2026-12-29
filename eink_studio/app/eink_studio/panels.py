@@ -517,10 +517,21 @@ def draw_template(
     return create_template(template_id, values, source, portrait=portrait, stale_since=stale_since)
 
 
+# Where an album item keeps the photo of each screen, when every screen has its own.
+PER_SCREEN = "shuffle_per_screen"
+
+
+def screen_photo(folder: Path, design: dict, device_id: str) -> Path | None:
+    """The folder with this screen's own photo of an album item; None when it shows the item's shared picture."""
+    own = folder / "screens" / device_id
+    per_screen = (design.get("album") or {}).get("order") == PER_SCREEN
+    return own if per_screen and (own / "original.png").is_file() else None
+
+
 def design_render(folder: Path, design: dict, panel: dict, orientation: str = "landscape") -> PanelRender:
     """The item rendered for this panel and orientation, kept beside the item until the item changes."""
     portrait = orientation == "portrait"
-    if panel["id"] == DEFAULT_PANEL and not portrait:
+    if panel["id"] == DEFAULT_PANEL and not portrait and (folder / "frame.bin").is_file():
         return PanelRender((folder / "frame.bin").read_bytes(), (folder / "preview.png").read_bytes())
     key = f"panel-{panel['id']}" + ("-portrait" if portrait else "")
     stamp_path = folder / f"{key}.json"
