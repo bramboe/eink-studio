@@ -8,7 +8,6 @@ from eink_studio import albums
 from eink_studio.config import Settings
 from eink_studio.designs_store import _design_path, _read_design
 from eink_studio.icloud import AlbumError
-from eink_studio.refresh import _write_metadata
 
 
 def build_router(settings: Settings):
@@ -39,16 +38,17 @@ def build_router(settings: Settings):
             raise HTTPException(422, str(err)) from err
 
     @router.put("/api/albums/{design_id}")
-    def change_album(design_id: str, payload: dict = Body(...)) -> dict:
-        """How the photos follow each other, and how often."""
-        folder, metadata = album_item(design_id)
+    async def change_album(design_id: str, payload: dict = Body(...)) -> dict:
+        """How the photos follow each other, how often, and with a link: from which album."""
+        folder, _ = album_item(design_id)
+        link = payload.get("link")
+        if link is not None and not isinstance(link, str):
+            raise HTTPException(422, "Paste the link of a shared album")
         try:
             chosen = albums.clean_settings(payload.get("order"), payload.get("interval_minutes"))
-        except ValueError as err:
+            return await albums.change(settings, folder, chosen, link)
+        except (AlbumError, ValueError) as err:
             raise HTTPException(422, str(err)) from err
-        metadata["album"].update(chosen)
-        _write_metadata(folder, metadata)
-        return metadata
 
     @router.post("/api/albums/{design_id}/next")
     async def show_next(design_id: str) -> dict:

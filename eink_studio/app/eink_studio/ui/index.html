@@ -299,8 +299,10 @@
         <div id="item-fields" class="item-fields"></div>
         <p class="hint" id="combo-hint" hidden>When one of the two items changes, this one changes with it. On a portrait screen they always go above each other.</p>
         <section id="album-options" class="live-options" hidden>
-          <label class="fld"><span class="lbl">Photos from the album</span><select class="in" id="item-album-order"><option value="shuffle" selected>Shuffled</option><option value="in_order">Oldest to newest</option><option value="newest">Always the latest photo</option></select></label>
+          <label class="fld"><span class="lbl">Photos from the album</span><select class="in" id="item-album-order"><option value="shuffle" selected>Shuffled, the same on every screen</option><option value="shuffle_per_screen">Shuffled, another photo on each screen</option><option value="in_order">Oldest to newest</option><option value="newest">Always the latest photo</option></select></label>
           <label class="fld"><span class="lbl">Next photo</span><select class="in" id="item-album-interval"><option value="60">Every hour</option><option value="180">Every 3 hours</option><option value="360">Every 6 hours</option><option value="720">Every 12 hours</option><option value="1440" selected>Every day</option><option value="10080">Every week</option></select></label>
+          <label class="fld"><span class="lbl">Another album</span><input class="in" id="item-album-link" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste its link to replace this album"></label>
+          <button type="button" class="btn tint" id="item-album-use" hidden>Use this album</button>
           <button type="button" class="btn" id="item-album-next">Show the next photo now</button>
           <small class="hint" id="item-album-hint"></small>
         </section>
@@ -525,7 +527,7 @@
         <p class="hint">In Photos, open the shared album and set its sharing to <b>Anyone with the Link</b> (in older albums: <b>Public Website</b>). Then copy the link and paste it here. You do not sign in to Apple.</p>
         <label class="fld"><span class="lbl">Album link</span><input class="in" id="album-link" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" required placeholder="https://photos.icloud.com/shared/album/…"></label>
         <label class="fld"><span class="lbl">Name</span><input class="in" id="album-name" maxlength="80" placeholder="The name of the album"></label>
-        <label class="fld"><span class="lbl">Photos from the album</span><select class="in" id="album-order"><option value="shuffle" selected>Shuffled</option><option value="in_order">Oldest to newest</option><option value="newest">Always the latest photo</option></select></label>
+        <label class="fld"><span class="lbl">Photos from the album</span><select class="in" id="album-order"><option value="shuffle" selected>Shuffled, the same on every screen</option><option value="shuffle_per_screen">Shuffled, another photo on each screen</option><option value="in_order">Oldest to newest</option><option value="newest">Always the latest photo</option></select></label>
         <label class="fld"><span class="lbl">Next photo</span><select class="in" id="album-interval"><option value="60">Every hour</option><option value="180">Every 3 hours</option><option value="360">Every 6 hours</option><option value="720">Every 12 hours</option><option value="1440" selected>Every day</option><option value="10080">Every week</option></select></label>
         <small class="hint">Everyone who has the link can see the album, so share it with care. E-Ink Studio keeps the link to itself. Videos are skipped.</small>
       </div>

@@ -43,6 +43,10 @@ Apple documents no API for this. The app asks what the album's own web page asks
 - **Links on `photos.icloud.com/shared/album/`** (iOS 27 and later): `records/resolve` on `ckdatabasews.icloud.com` gives the album's zone, a server and a short-lived anonymous token; `records/query` on that server lists the photos with a download address each.
 - **Links on `www.icloud.com/sharedalbum/`** (older): `webstream` lists the photos and names the right server, `webasseturls` gives the address of one photo.
 
+The order can be shuffled, from old to new, or always the latest photo. With *Shuffled, another photo on each screen* every screen that shows the item, itself, in a playlist or by a rule, has its own photo and its own round through the album. Photos on different screens differ while the album has enough of them. They all change at the same pace. A screen that gets the item shows the item's own photo until its first one is there, at the next look, within half a minute. A combination and a picture split over screens always use the item's own photo.
+
+To use another album, paste its link in the item's editor. The item keeps its place on screens and in playlists, and the old album stays when the new one cannot be read. The app does not show the current link, only the name of the album.
+
 Videos and copies that are only HEIC are skipped. Of each photo the smallest JPEG or PNG of at least 1600 pixels is used. Requests only go to Apple's own hosts, without following redirects. The link opens the album for whoever has it, so it is kept in `album.json` in the item's folder with file mode `0600`, and is not in API responses, errors or the log.
 
 How the newer albums answer was learned from [ha-haus-visualisierung](https://github.com/T-abr/ha-haus-visualisierung) and [icloud-shared-album-go](https://github.com/Shogoki/icloud-shared-album-go); the code here is our own.

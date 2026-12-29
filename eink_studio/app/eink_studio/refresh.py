@@ -103,9 +103,12 @@ def _render_item(
     show_again(settings, metadata)
 
 
-def show_again(settings: Settings, metadata: dict) -> None:
-    """An item has a new picture: put it on the screens and in the combinations that show it."""
+def show_again(settings: Settings, metadata: dict, only: set[str] | None = None) -> None:
+    """An item has a new picture: put it on the screens and in the combinations that show it. With `only`, just
+    these screens got one."""
     for device in get_devices(settings):
+        if only is not None and device["id"] not in only:
+            continue
         state = get_device_state(settings, device["id"])
         current_item = state.get("current_item") or state.get("current_design") or {}
         if current_item.get("id") == metadata.get("id"):
@@ -117,7 +120,7 @@ def show_again(settings: Settings, metadata: dict) -> None:
                 assignment=assignment,
                 slice_info=assignment.get("slice"),
             )
-    if metadata["template"] != "combo":
+    if metadata["template"] != "combo" and only is None:
         redraw_combinations(settings, metadata["id"])
 
 

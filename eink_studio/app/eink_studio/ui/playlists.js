@@ -3,6 +3,7 @@ import { intervalLabel, designById, toast, api, json, playlistById } from "./api
 import { refresh, setView } from "./navigation.js";
 import { DAYS, ALL, WHEN, whenOf, presetOf, dayParts, clock, canBeEmpty, settingsLabel, STARTERS, starter } from "./playlist-times.js";
 import {showMenu} from "./menu.js";
+import { openItemEditor } from "./editor.js";
 import {renderAll, setPage} from "./navigation.js";
 
 /* ---------- playlists ---------- */
@@ -99,8 +100,10 @@ function itemRow(id) {
   const row = document.createElement("div"); row.className = "choice pl-item" + (open ? " open" : ""); row.dataset.id = id; row.setAttribute("role", "listitem");
   row.innerHTML = `<div class="pl-row"><button type="button" class="pl-grip" aria-label="Move ${esc(item.name)}. Drag, or use the up and down arrow keys"><i aria-hidden="true"></i></button>
     <button type="button" class="pl-open" aria-expanded="${open}"><img alt="" loading="lazy" src="api/designs/${enc(id)}/preview?v=${previewV(item)}"><span class="t"><b>${esc(item.name)}</b><small>${esc(settingsLabel(own))}</small></span><svg class="i"><use href="#i-chev"/></svg></button>
+    <button type="button" class="btn icon pl-edit" aria-label="Edit ${esc(item.name)}" title="Edit item">${icon("edit")}</button>
     <button type="button" class="btn icon pl-out" aria-label="Take ${esc(item.name)} out of the playlist">${icon("x")}</button></div>`;
   $(".pl-open", row).onclick = () => { draft.open = open ? null : id; renderDraft(`[data-id="${id}"] .pl-open`); };
+  $(".pl-edit", row).onclick = () => editItem(id);
   $(".pl-out", row).onclick = () => { draft.ids = draft.ids.filter(x => x !== id); delete draft.own[id]; renderDraft(); $("#playlist-add").focus(); };
   const grip = $(".pl-grip", row);
   grip.onkeydown = e => {
@@ -126,6 +129,14 @@ function itemRow(id) {
   };
   if (open) row.append(itemOptions(id, item));
   return row;
+}
+/* The item editor opens over this window, which keeps what you changed in the playlist. */
+function editItem(id) {
+  $("#editor").addEventListener("close", async () => {
+    await refresh("designs").catch(() => {}); // settings of a photo are saved right away, also without Save
+    if ($("#playlist-dialog").open) renderDraft(`[data-id="${id}"] .pl-edit`);
+  }, { once: true });
+  openItemEditor(designById(id));
 }
 function itemOptions(id, item) {
   const own = draft.own[id] || {}, preset = draft.custom === id ? "custom" : presetOf(own.when), box = document.createElement("div"); box.className = "pl-options";

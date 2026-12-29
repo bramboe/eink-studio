@@ -234,6 +234,8 @@ class OrderTests(unittest.TestCase):
         self.assertEqual(choose(photos, "shuffle", "a", ["a", "b"]).key, "c")
         self.assertNotEqual(choose(photos, "shuffle", "a", ["a", "b", "c"]).key, "a")
         self.assertEqual(choose(photos[:1], "shuffle", "a", ["a"]).key, "a")
+        self.assertEqual(choose(photos, "shuffle_per_screen", "a", ["b"], {"c"}).key, "b")
+        self.assertEqual(choose(photos, "shuffle_per_screen", "a", ["b"], {"b", "c"}).key, "c")
 
 
 class ItemTests(unittest.TestCase):
@@ -337,6 +339,98 @@ class ItemTests(unittest.TestCase):
         self.assertEqual(
             (reply.status_code, reply.json()["detail"]), (502, "A photo in this album could not be read")
         )
+
+    def test_each_screen_its_own_photo(self):
+        screens = ["simulator", "simulator-white", "simulator-red"]
+        self.apple.names = list("abcd")
+        item = self.add(order="shuffle_per_screen").json()
+        self.client.get("/api/devices")  # makes the simulated screens
+        playlist = {"name": "All", "design_ids": [item["id"]], "interval_seconds": 3600}
+        made = self.client.post("/api/playlists", json={**playlist, "target_device_ids": screens[1:]})
+        self.assertEqual(made.status_code, 201, made.text)
+        assignment = {"type": "item", "item_id": item["id"]}
+        self.client.post("/api/devices/assign", json={"device_ids": screens[:1], "assignment": assignment})
+
+        def photos() -> list:
+            root = self.folder(item) / "screens"
+            return [
+                Image.open(root / key / "original.png").convert("RGB").getpixel((400, 300)) for key in screens
+            ]
+
+        def shown(key: str) -> bytes:
+            return self.client.get(f"/api/devices/{key}/frame").content
+
+        shared = shown("simulator")
+        self.refresh(minutes=1)  # long before the next photo, but these screens have none of their own yet
+        first = photos()
+        self.assertEqual(len(set(first)), 3)
+        self.assertEqual(self.read(item)["updated_at"], item["updated_at"])
+        calls = len(self.apple.calls)
+        self.refresh(minutes=2)
+        self.assertEqual(len(self.apple.calls), calls)
+        own = shown("simulator")
+        self.refresh(minutes=61)
+        second = photos()
+        self.assertEqual(len(set(second)), 3)
+        self.assertTrue(all(old != new for old, new in zip(first, second)))
+        self.assertNotEqual(shown("simulator"), own)
+
+        # A portrait screen draws its own photo too, and an edit keeps the photo.
+        body = self.client.get("/api/devices/simulator/settings").json()
+        self.client.put("/api/devices/simulator/settings", json={**body, "orientation": "portrait"})
+        self.client.put(f"/api/designs/{item['id']}", json={"mat": {"colour": "red"}})
+        self.assertEqual(photos(), second)
+
+        # Back to one photo for all.
+        body = {"order": "shuffle", "interval_minutes": 60}
+        self.assertEqual(self.client.put(f"/api/albums/{item['id']}", json=body).status_code, 200)
+        self.assertFalse((self.folder(item) / "screens").exists())
+        self.assertTrue(shared)
+
+    def test_one_photo_for_several_screens(self):
+        self.apple.names = ["a"]
+        item = self.add(order="shuffle_per_screen").json()
+        body = {"device_ids": ["simulator", "simulator-red"], "assignment": None}
+        body["assignment"] = {"type": "item", "item_id": item["id"]}
+        self.client.post("/api/devices/assign", json=body)
+        self.refresh(minutes=1)
+        calls = len(self.apple.calls)
+        self.refresh(minutes=2)
+        self.assertEqual(len(self.apple.calls), calls)
+        other = self.client.post(f"/api/designs/{item['id']}/duplicate").json()
+        self.client.put(f"/api/albums/{other['id']}", json={"order": "shuffle", "interval_minutes": 60})
+        body["assignment"] = {"type": "item", "item_id": other["id"]}
+        self.client.post("/api/devices/assign", json=body)
+        self.refresh(minutes=61)
+        self.assertEqual(list((self.folder(item) / "screens").iterdir()), [])
+
+    def test_another_album(self):
+        item = self.add().json()
+        other = LINK.replace("08c", "09d")
+        body = {"order": "in_order", "interval_minutes": 180}
+        self.apple.down = URLError("no route")
+        reply = self.client.put(f"/api/albums/{item['id']}", json={**body, "link": other})
+        self.assertEqual((reply.status_code, self.read(item)), (422, item))
+        self.apple.down, self.apple.names = None, ["d", "c"]
+        self.apple.resolve = {"share": {"fields": {"cloudkit.title": {"value": "Garden"}}}}
+        reply = self.client.put(f"/api/albums/{item['id']}", json={**body, "link": f" {other} "})
+        self.assertEqual(reply.status_code, 200, reply.text)
+        self.assertNotIn("09d", reply.text)
+        saved = self.read(item)
+        self.assertEqual((saved["id"], saved["name"], saved["album"]["count"]), (item["id"], "Garden", 2))
+        self.assertEqual(saved["album"]["interval_minutes"], 180)
+        self.assertGreater(min(self.colour(item)), 200)
+        self.assertEqual(json.loads((self.folder(item) / "album.json").read_text())["link"], other)
+        # The same link again starts nothing anew, and a name you gave stays.
+        calls = len(self.apple.calls)
+        self.client.put(f"/api/albums/{item['id']}", json={**body, "link": other})
+        self.assertEqual(len(self.apple.calls), calls)
+        self.client.put(f"/api/designs/{item['id']}", json={"name": "Mine"})
+        self.client.put(f"/api/albums/{item['id']}", json={**body, "link": LINK})
+        self.assertEqual(self.read(item)["name"], "Mine")
+        for bad in ("x", 5):
+            reply = self.client.put(f"/api/albums/{item['id']}", json={**body, "link": bad})
+            self.assertEqual(reply.status_code, 422)
 
     def test_choices(self):
         item = self.add().json()

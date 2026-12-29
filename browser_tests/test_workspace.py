@@ -1337,7 +1337,11 @@ def test_a_photo_item_from_an_icloud_album(page, app_url, tmp_path, width):
             app_url + "/api/designs", multipart={"name": "Holiday", "file": photo}
         ).json()
         item["album"] = {"order": "shuffle", "interval_minutes": 360, "title": "Holiday", "count": 12}
+        item["source_refresh_attempt_at"] = (
+            datetime.now().astimezone().isoformat()
+        )  # not due: Apple is not asked
         (tmp_path / "designs" / item["id"] / "design.json").write_text(json.dumps(item))
+        (tmp_path / "designs" / item["id"] / "album.json").write_text(json.dumps({"link": link}))
         route.fulfill(status=201, json=item)
 
     def following(route):
@@ -1347,6 +1351,19 @@ def test_a_photo_item_from_an_icloud_album(page, app_url, tmp_path, width):
 
     page.route("**/api/albums", add)
     page.route("**/api/albums/*/next", following)
+
+    def change(route):
+        body = route.request.post_data_json
+        if "link" not in body:
+            return route.fallback()
+        asked.append(body)
+        folder = tmp_path / "designs" / route.request.url.split("/")[-1]
+        item = json.loads((folder / "design.json").read_text())
+        item["name"], item["album"] = "Garden", {**item["album"], "title": "Garden", "count": 5}
+        (folder / "design.json").write_text(json.dumps(item))
+        route.fulfill(json=item)
+
+    page.route(re.compile(r"/api/albums/[0-9a-f]{32}$"), change)
     page.goto(app_url)
     expect(page.locator("#greeting")).to_be_visible()
     if width < 500:
@@ -1377,6 +1394,14 @@ def test_a_photo_item_from_an_icloud_album(page, app_url, tmp_path, width):
     options.locator("#item-album-order").select_option("newest", force=True)
     options.get_by_role("button", name="Show the next photo now").click()
     expect(page.locator("#item-status")).to_have_text("There is no other photo to show.")
+    options.locator("#item-album-interval").select_option("60", force=True)
+    expect(options.get_by_role("button", name="Use this album")).to_be_hidden()
+    options.locator("#item-album-link").fill(link + "x")
+    options.get_by_role("button", name="Use this album").click()
+    expect(options).to_contain_text("5 photos in “Garden”")
+    expect(page.locator("#item-name")).to_have_value("Garden")
+    expect(options.locator("#item-album-link")).to_have_value("")
+    assert asked.pop() == {"order": "newest", "interval_minutes": 60, "link": link + "x"}
     options.locator("#item-album-interval").select_option("60", force=True)
     page.locator("#editor button[type=submit]").click()
     expect(page.locator("#editor")).to_be_hidden()
@@ -1475,6 +1500,20 @@ def test_playlist_items_get_their_own_times(page, app_url):
     expect(rows).to_have_count(3)
     expect(rows.nth(1)).to_contain_text("skipped when empty")
     expect(page.locator("#playlist-gap")).to_have_text("")
+
+    # An item can be edited from here; the playlist keeps what was not saved yet.
+    rows.nth(2).get_by_role("button", name="Edit Note").click()
+    expect(page.locator("#editor-title")).to_have_text("Note")
+    page.locator("#item-name").fill("Our note")
+    page.locator("#editor button[type=submit]").click()
+    expect(page.locator("#editor")).to_be_hidden()
+    expect(rows.nth(2)).to_contain_text("Our note")
+    expect(page.locator("#playlist-name")).to_have_value("My day")
+    rows.nth(2).get_by_role("button", name="Edit Our note").click()
+    page.locator("#item-name").fill("Note")
+    page.locator("#editor button[type=submit]").click()
+    expect(rows.nth(2).get_by_role("button", name="Edit Note")).to_be_focused()
+    expect(rows).to_have_count(3)
 
     # Everything in the morning leaves the rest of the day open, and the window says so.
     for index in range(3):
