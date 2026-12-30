@@ -91,12 +91,21 @@ highlight: yellow
 | `section` | Only what is under this heading |
 | `columns` | Which columns of the table: the day, what is large, and what is small |
 | `show` | With `today`: the heading in each linked note whose list is shown too, such as *Ingredients* |
+| `design` | With `today`: `poster` shows a drawing of the dish instead of a list, see below |
+| `dinner` | With `design: poster`: when you eat, such as `18:30` |
 | `done` | With `list`: `show` keeps finished tasks |
 | `header`, `header-text`, `background`, `text`, `highlight` | Colours: `black`, `white`, `yellow` or `red` |
 | `font`, `weight`, `size` | `sans`, `serif` or `mono`; `regular` or `bold`; `s`, `m` or `l` |
 | `language` | The words the screen adds, such as the days: `en`, `nl` or `de` |
 
 In `from`, `title` and `section`, `{{year}}`, `{{week}}`, `{{month}}`, `{{day}}` and `{{date}}` stand for today. Weeks are ISO weeks, and beside `{{week}}` the year is the year of that week. Days are recognised in English, Dutch and German, or as a date (`2026-12-30`), in a table, as `- Monday: …`, or as headings.
+
+**The poster.** With `eink: today` and `design: poster` the screen shows today's dish with a drawing. Two properties of the recipe the dish links to fill it:
+
+- `category` (or `categorie`, `kategorie`) chooses the drawing: soup, pasta, rice, curry and dal, beans and vegetables, tofu, wraps and burgers, eggs and pancakes, pies, salad, fish or dessert. English, Dutch and German names work. Without a category the name of the dish decides, then `course` (or `gang`) and `tags`; when nothing fits there is a plate.
+- `time` (or `tijd`, `bereidingstijd`, `zeit`, `duration`) is how long it takes: `45`, `45 min`, `1:35` or `1 hour 35`. With `dinner` in the screen note the poster says when to start, otherwise how long it takes. With several recipes for one day the longest counts.
+
+Each category also has its own two colours, such as red and black for soup. `highlight` (behind the drawing) and `header` (the band with the name) in the screen note go before them; leave both out for the colours of the category. The typeface is Outfit in bold, unless you set `font` or `weight`. The poster does not show the list of `show` or tomorrow's dish.
 
 When there is no note yet for this week, the screen says so instead of keeping last week's menu. When the screen note has a mistake, the last image stays and Home says what is wrong.
 
