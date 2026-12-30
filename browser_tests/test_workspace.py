@@ -1124,6 +1124,26 @@ def test_install_on_several_frames(page, app_url):
     expect(page.locator("#fw-unfinished")).to_contain_text("On 1 frame")
     page.locator("#fw-unfinished").get_by_role("button", name="View").click()
     expect(frames.nth(1)).to_contain_text("Hold its round button")
+
+    # Installed again, with its screen still in the app: it only has to go back on Wi-Fi.
+    def join(route):
+        code_only = set(route.request.post_data_json) == {"code"}
+        networks = {"networks": [{"ssid": "Home", "rssi": -50, "open": True}]}
+        route.fulfill(json=networks if code_only else {"connected": True})
+
+    page.route("**/api/devices/discovered/*/wifi", join)
+    rows[0]["already_added"] = True
+    page.locator("#screen-back").click()
+    page.locator("#fw-unfinished").get_by_role("button", name="View").click()
+    expect(frames.nth(0)).to_contain_text("Installed. Now connect it to your Wi-Fi.")
+    page.get_by_role("button", name="Set up picpak-00:01").click()
+    page.locator("#wifi-code").fill("123456")
+    go.click()
+    expect(page.locator("#wifi-ssid")).to_be_visible()
+    rows.pop(0)
+    go.click()
+    expect(page.locator("#toast")).to_contain_text("shows its content again")
+    expect(frames.nth(0)).to_contain_text("Hold its round button")
     assert not errors, errors
 
 

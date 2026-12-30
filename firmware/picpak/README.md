@@ -4,7 +4,7 @@ The frame fetches its images from E-Ink Studio over Wi-Fi, or [over Bluetooth](.
 
 **Experimental.** It starts, draws its screen, reads its battery and connects to Wi-Fi and the app on one real frame; the button and battery life are not tried there yet. Install it from the app: Add screen, choose a frame with stock firmware, *Install firmware*. Over Bluetooth it goes next to the original program, which stays on the frame. Over USB it replaces everything, after a full backup. Never erase the whole flash: it holds data that is unique to each frame.
 
-After a change here, raise `FW_VERSION` in `main/defaults.h`, build, and run `python tools/bundle.py` (Python 3.12) to sign the build and put it into the app. Frames take updates over Wi-Fi only when they are signed with the maker's key (`tools/signing.py`). That key is never in this repository; if you build your own version, make your own key and put its public half in `UPDATE_KEY`.
+After a change here, raise `FW_VERSION` in `main/defaults.h`, build, and run `python tools/bundle.py` (Python 3.12) to sign the build and put it into the app. Frames take updates over Wi-Fi only when they are signed with the maker's key (`tools/signing.py`). That key is never in this repository, so keep a copy of it somewhere safe: without it, every frame needs one installation by hand. That happened before 0.1.13, so older versions do not take 0.1.13 over Wi-Fi. If you build your own version, make your own key and put its public half in `UPDATE_KEY`.
 
 To put a backup back by hand, write the first part without flash options: `--flash-size` would change the start of the original firmware.
 

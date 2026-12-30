@@ -14,7 +14,7 @@ from . import wifi_frames
 from .flasher import FlashError, bundled_firmware
 
 PART = 28672  # UPDATE_PART in the firmware
-FIRST = (0, 1, 5)  # older versions cannot update themselves
+FIRST = (0, 1, 13)  # older versions trust a signing key that was lost, and before 0.1.5 there were no updates
 MIN_BATTERY = 40
 TRIES = 3
 
