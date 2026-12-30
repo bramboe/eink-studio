@@ -530,39 +530,44 @@ def build_router(settings: Settings):
 
     @router.delete("/api/designs/{design_id}", status_code=204)
     def delete_design(design_id: str) -> Response:
+        """Delete an item and what cannot do without it; the app names all of it before asking.
+
+        Combinations with the item go too, and so do rules that show it. It is taken out of
+        playlists; a playlist left empty is removed.
+        """
         path = _design_path(settings, design_id)
         _read_design(path)
+        gone = {design_id}
         for other in path.parent.glob("*/design.json"):
             combo = _read_json(other, None) or {}
             if combo.get("template") == "combo" and design_id in combo_ids(combo.get("config")):
-                raise HTTPException(
-                    409, f"“{combo.get('name')}” uses this item. Delete that combination first"
-                )
+                gone.add(other.parent.name)
         rules = list_rules(settings)
-        if any(item.get("design_id") == design_id and not item.get("example") for item in rules):
-            raise HTTPException(409, "Remove the rule that uses this design first")
-        # An example rule never blocks deleting its item: it goes with it.
-        if any(item.get("design_id") == design_id for item in rules):
-            _write_schedule(
-                settings.data_dir / "rules.json",
-                [item for item in rules if item.get("design_id") != design_id],
-            )
-        # Deleting an item also takes it out of playlists; a playlist left empty is removed with it.
+        kept = [item for item in rules if item.get("design_id") not in gone]
+        if len(kept) != len(rules):
+            _write_schedule(settings.data_dir / "rules.json", kept)
         playlists = list_playlists(settings)
-        if any(design_id in item.get("design_ids", []) for item in playlists):
-            emptied = []
-            for item in playlists:
-                if design_id in item.get("design_ids", []):
-                    item["design_ids"] = [value for value in item["design_ids"] if value != design_id]
-                    (item.get("item_settings") or {}).pop(design_id, None)
-                    if item["design_ids"]:
-                        item["position"] = int(item.get("position", 0)) % len(item["design_ids"])
-                    else:
-                        emptied.append(item["id"])
+        emptied, changed = [], False
+        for item in playlists:
+            ids = item.get("design_ids", [])
+            left = [value for value in ids if value not in gone]
+            if len(left) == len(ids):
+                continue
+            changed = True
+            item["design_ids"] = left
+            for value in gone:
+                (item.get("item_settings") or {}).pop(value, None)
+            if left:
+                item["position"] = int(item.get("position", 0)) % len(left)
+            else:
+                emptied.append(item["id"])
+        if changed:
             _write_schedule(settings.data_dir / "playlists.json", playlists)
-            for playlist_id in emptied:
-                delete_playlist(settings, playlist_id)
-        shutil.rmtree(path)
+        for playlist_id in emptied:
+            delete_playlist(settings, playlist_id)
+        # The item itself last: if something fails before this, deleting can be tried again.
+        for value in sorted(gone, key=lambda value: value == design_id):
+            shutil.rmtree(path.parent / value)
         return Response(status_code=204)
 
     return router

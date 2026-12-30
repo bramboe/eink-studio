@@ -164,6 +164,14 @@ class RuleTests(unittest.TestCase):
         self.client.delete(f"/api/rules/{rule['id']}")
         self.assertEqual(self.at("01:12"), "Menu")
 
+    def test_deleting_its_item_takes_the_rule_along(self):
+        """The screen goes back to its playlist, as when the rule itself is deleted."""
+        self.rule("Weather", "on", duration="until_change")
+        self.at("20:00", one="on")
+        self.assertEqual(self.client.delete(f"/api/designs/{self.items['Weather']}").status_code, 204)
+        self.assertEqual(self.client.get("/api/rules").json(), [])
+        self.assertEqual(self.at("20:01", one="on"), "Menu")
+
     def test_an_item_put_on_by_hand_stays(self):
         self.at("10:00")
         self.client.post(

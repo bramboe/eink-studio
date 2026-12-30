@@ -233,12 +233,15 @@ class ComboTests(Base):
         self.assertNotEqual(self.frame(), before)
         self.assertEqual(self.client.get("/api/devices/simulator/frame").content, self.frame())
 
-    def test_an_item_in_use_is_not_deleted(self):
-        refused = self.client.delete(f"/api/designs/{self.note}")
-        self.assertEqual(refused.status_code, 409)
-        self.assertIn("Both", refused.json()["detail"])
-        self.assertEqual(self.client.delete(f"/api/designs/{self.combo}").status_code, 204)
+    def test_a_combination_goes_with_its_item(self):
+        """Also where the combination is used: a playlist with only that is removed too."""
+        only = self.client.post("/api/playlists", json={"name": "Only", "design_ids": [self.combo]})
+        both = self.client.post("/api/playlists", json={"name": "Two", "design_ids": [self.combo, self.list]})
+        self.assertEqual((only.status_code, both.status_code), (201, 201), only.text + both.text)
         self.assertEqual(self.client.delete(f"/api/designs/{self.note}").status_code, 204)
+        self.assertEqual([item["id"] for item in self.client.get("/api/designs").json()], [self.list])
+        left = [(p["name"], p["design_ids"]) for p in self.client.get("/api/playlists").json()]
+        self.assertEqual(left, [("Two", [self.list])])
 
     def test_only_two_existing_plain_items(self):
         for first in ("", "../secret", "0" * 32, self.combo):

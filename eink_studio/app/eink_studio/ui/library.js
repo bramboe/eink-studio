@@ -139,10 +139,42 @@ async function savePlaylistMembership(item, changes) {
     await refresh("playlists");
   } catch (error) { toast(error.message); await refresh("playlists"); }
 }
+// What goes with an item when it is deleted, in words. The server does the same in delete_design.
+function deleteEffects(item) {
+  const combos = state.designs.filter(d => d.template === "combo" && [d.config?.first, d.config?.second].includes(item.id));
+  const gone = new Set([item.id, ...combos.map(d => d.id)]);
+  const lists = state.playlists.filter(p => p.design_ids.some(id => gone.has(id)));
+  const emptied = lists.filter(p => p.design_ids.every(id => gone.has(id)));
+  const names = all => all.map(x => `“${x.name}”`).join(", ");
+  const line = (all, one, more, after) => all.length ? [`${all.length === 1 ? one : more} ${names(all)} ${after(all.length)}`] : [];
+  const also = n => `${n === 1 ? "is" : "are"} deleted too.`;
+  const shown = state.devices.filter(d => gone.has(d.current_item?.id));
+  return { gone, lines: [
+    ...line(lists.filter(p => !emptied.includes(p)), "It is also removed from playlist", "It is also removed from playlists", () => "").map(t => t.trim() + "."),
+    ...line(emptied, "Playlist", "Playlists", n => `${n === 1 ? "has" : "have"} nothing else to show and ${also(n)}`),
+    ...line(state.rules.filter(r => gone.has(r.design_id)), "Rule", "Rules", also),
+    ...line(combos, "Combination", "Combinations", also),
+    ...(shown.length ? [`${shown.map(d => d.name).join(", ")} ${shown.length === 1 ? "keeps" : "keep"} showing it until the next change.`] : []),
+  ] };
+}
 async function deleteItem(item) {
-  if (!confirm(`Delete “${item.name}” from your library?`)) return;
-  try { await api(`designs/${item.id}`, { method: "DELETE" }); if (state.preview?.item.id === item.id) state.preview = null; await refresh("designs", "playlists", "rules", "devices"); toast("Item deleted."); }
-  catch (error) { toast(error.message); }
+  // Fetch first, so the warning also knows what was changed on another device.
+  try { await refresh("designs", "playlists", "rules", "devices"); } catch (error) { toast(error.message); return; }
+  const dialog = $("#delete-item-dialog"), button = $("#confirm-delete-item"), { gone, lines: effects } = deleteEffects(item);
+  $("#delete-item-title").textContent = `Delete “${item.name}”?`;
+  const list = $("#delete-item-effects"); list.hidden = !effects.length;
+  list.replaceChildren(...effects.map(text => { const li = document.createElement("li"); li.textContent = text; return li; }));
+  button.disabled = false;
+  button.onclick = async () => {
+    button.disabled = true;
+    try {
+      await api(`designs/${enc(item.id)}`, { method: "DELETE" });
+      dialog.close();
+      if (gone.has(state.preview?.item.id)) state.preview = null;
+      await refresh("designs", "playlists", "rules", "devices"); toast("Item deleted.");
+    } catch (error) { dialog.close(); toast(error.message); }
+  };
+  dialog.showModal();
 }
 
 export { renderGallery, renderTiles, haMode, HA_ONLY };

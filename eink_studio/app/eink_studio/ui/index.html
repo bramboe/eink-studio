@@ -437,6 +437,10 @@
     <label class="fld">What should the screen show afterwards?<select class="in" id="remove-choice"><option value="keep">Keep the last image</option><option value="clear">Clear the screen</option></select></label>
     <p class="hint remove-hint"><b>Keep the last image:</b> removed now; the frame keeps showing what it shows. <b>Clear the screen:</b> the frame gets a blank image at its next check-in and is removed then. Until that you can keep it after all.</p>
     <div class="form-actions"><button class="btn text" onclick="this.closest('dialog').close()">Cancel</button><button class="btn pri" id="confirm-remove">Remove screen</button></div></div></dialog>
+  <dialog id="delete-item-dialog" class="small-dialog" aria-labelledby="delete-item-title" aria-describedby="delete-item-warning delete-item-effects"><div class="small-sheet"><h2 id="delete-item-title">Delete item?</h2>
+    <p id="delete-item-warning">Deleting is permanent. You cannot undo it.</p>
+    <ul id="delete-item-effects"></ul>
+    <div class="form-actions end"><button type="button" class="btn text" autofocus onclick="this.closest('dialog').close()">Cancel</button><button type="button" class="btn danger" id="confirm-delete-item">Delete</button></div></div></dialog>
   <dialog id="settings-dialog" class="sheet-dialog" aria-labelledby="settings-heading">
     <div class="sheet settings-sheet"><header class="sheet-head"><div class="grow"><p class="eyebrow">E-Ink Studio</p><h2 id="settings-heading">Settings</h2></div><button class="hbtn close-settings" aria-label="Close settings"><svg class="i"><use href="#i-x"/></svg></button></header>
     <nav class="set-nav" aria-label="Settings sections">
