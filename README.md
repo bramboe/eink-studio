@@ -62,7 +62,8 @@ Content is made from items. Every item is rendered into the panel's four colours
 
 ### Home Assistant
 - Runs as a Home Assistant app in the sidebar (ingress), in Home Assistant's look and feel, on desktop, phone and in the companion app.
-- The bundled `eink_studio` integration adds sensors, a button event entity and actions:
+- Every screen is a device in Home Assistant with what it shows, a picture of its panel and its button. A real frame adds its battery, whether it charges, when it was last seen and when it comes back, for example to get a message on your phone when a battery runs low.
+- The bundled `eink_studio` integration also adds actions:
   - `eink_studio.show` puts an item on one or more screens;
   - `eink_studio.notify` shows a message for a while; then the screens go back to what they had;
   - `eink_studio.ble_scan` and `eink_studio.ble_probe` find a PicPak and read it, without changing anything.

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from urllib.parse import quote
 
 import aiohttp
 
@@ -86,16 +87,23 @@ class PicPakApi:
     async def async_assist_call(self, name: str, arguments: dict) -> dict:
         return await self._request("POST", "/api/ai/assist", json={"name": name, "arguments": arguments})
 
+    async def async_panel_image(self, screen_id: str) -> bytes:
+        """The picture on the panel of a screen (PNG)."""
+        return await self._bytes(f"/api/devices/{quote(screen_id, safe='')}/panel-image")
+
     async def async_simulator_frame(self) -> bytes:
         """Return the 30,000-byte framebuffer the software simulator currently shows."""
+        return await self._bytes("/api/devices/simulator/frame")
+
+    async def _bytes(self, path: str) -> bytes:
         try:
             async with self._session.get(
-                f"{self.base_url}/api/devices/simulator/frame", timeout=aiohttp.ClientTimeout(total=10)
+                f"{self.base_url}{path}", timeout=aiohttp.ClientTimeout(total=10), headers=HEADERS
             ) as response:
                 response.raise_for_status()
                 return await response.read()
         except (aiohttp.ClientError, TimeoutError) as err:
-            raise HomeAssistantError(f"E-Ink Studio frame request failed: {err}") from err
+            raise HomeAssistantError(f"E-Ink Studio picture request failed: {err}") from err
 
     async def async_notify(
         self, title: str, message: str, target_device_ids: list[str] | None = None, minutes: int = 60

@@ -34,7 +34,7 @@ from .ble import (
 )
 
 DOMAIN = "eink_studio"
-PLATFORMS = (Platform.SENSOR, Platform.EVENT)
+PLATFORMS = (Platform.SENSOR, Platform.EVENT, Platform.BINARY_SENSOR, Platform.IMAGE)
 SERVICE_SHOW = "show"
 SERVICE_NOTIFY = "notify"
 _LOGGER = logging.getLogger(__name__)
