@@ -158,6 +158,33 @@ def check_visits(host):
     print("a frame can always find its way back")
 
 
+def check_screens(host):
+    """The frame fills in its screens as the app draws them, and reports them by the names the app knows."""
+    import tempfile
+
+    sys.path.insert(0, str(ROOT / "eink_studio/app"))
+    from eink_studio.render.frame_screens import SCREENS, WITH_VALUES, own_screen
+
+    header = (ROOT / "firmware/picpak/main/config_store.h").read_text()
+    listed = re.search(r"typedef enum \{(.*?)\} splash_t;", header, re.S)[1]
+    names = [host.ask(f"splash {n}") for n in range(1, len(re.findall(r"SPLASH_\w+", listed)) - 1)]
+    assert sorted(names) == sorted(SCREENS), names
+    assert host.ask("splash 0") == host.ask("splash 255") == "unknown"
+
+    base = ROOT / "firmware/picpak/main/assets"
+    with tempfile.TemporaryDirectory() as folder:
+        out = Path(folder) / "screen"
+        for name in SCREENS:
+            for value in ("45%", "1 h 5 min") if name in WITH_VALUES else ("",):
+                if value:
+                    line = f"filled {base}/screen_{name}.bin 33:9E {value.replace(' ', '_')} 0.1.13 {out}"
+                else:
+                    line = f"screen {base}/screen_{name}.bin - 33:9E {out}"
+                assert host.ask(line) == "ok"
+                assert out.read_bytes() == own_screen(name, "PicPak 33:9E", value, "0.1.13").frame, name
+    print("the app draws the frame's own screens as the frame does")
+
+
 def check_presses(host):
     up, down = "." * 10, "#" * 10
     for name, button, twice in (
@@ -282,6 +309,7 @@ def main():
     print("the original program survives a power cut at every step")
     assert host.ask("images") == "0", "the kept image or a photo can get lost"
     print("the kept image survives a power cut at every step, and photos stay")
+    check_screens(host)
     check_presses(host)
     check_visits(host)
     check_updates(host)

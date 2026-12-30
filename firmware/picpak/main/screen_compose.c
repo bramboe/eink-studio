@@ -8,7 +8,7 @@
 #include <stdio.h>
 #include <string.h>
 
-// Keep in step with tools/make_screens.py.
+// Keep in step with the app's render/frame_screens.py, which draws the prepared screens.
 #define CODE_LEFT   24
 #define CODE_RIGHT  376
 #define CODE_TOP    106
@@ -16,6 +16,9 @@
 #define CODE_GAP    22     // between the two groups of three
 #define NAME_X      24
 #define NAME_Y      262
+#define VALUE_X     130
+#define VALUE_Y     116
+#define VERSION_Y   142
 
 static void black(uint8_t *fb, int x, int y) {
     if (x < 0 || x >= EPD_W || y < 0 || y >= EPD_H) return;
@@ -39,8 +42,13 @@ static int put(uint8_t *fb, const screen_glyph_t *g, int x, int y) {
 
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 
-void screen_put(uint8_t *fb, int x, int y, const char *text) {
+static void write_at(uint8_t *fb, int x, int y, const char *text) {
     for (; *text; text++) x += put(fb, find(name_font, COUNT(name_font), *text), x, y);
+}
+
+void screen_fill(uint8_t *fb, const char *value, const char *version) {
+    write_at(fb, VALUE_X, VALUE_Y, value);
+    write_at(fb, VALUE_X, VERSION_Y, version);
 }
 
 void screen_minutes(char *out, size_t size, uint32_t minutes) {
@@ -64,5 +72,5 @@ void screen_compose(uint8_t *fb, const uint8_t *base, const char *code, const ch
             x += put(fb, find(code_font, COUNT(code_font), code[i]), x, y);
         }
     }
-    if (name) screen_put(fb, NAME_X, NAME_Y, name);
+    if (name) write_at(fb, NAME_X, NAME_Y, name);
 }
