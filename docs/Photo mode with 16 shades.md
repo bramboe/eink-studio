@@ -368,6 +368,7 @@ A dot gets one pulse at most. The [table maker](../firmware/picpak/tools/make_ph
 - A frame that asks waits up to 6 s for the image. After that it gets four inks, and the shades at its next visit.
 - Over Bluetooth a frame gets four inks. It keeps a photo in 16 shades that it already shows.
 - The previews of the screen show the 16 shades once the frame has them or gets them at its next visit.
+- *Save as PNG* on the page of a screen gives the shades when they are on the panel.
 
 ### Between frame and app
 
@@ -408,7 +409,6 @@ There is no test card to choose between kind A and B, as PAPERBOI has. The shade
 
 | Step | Done when |
 |---|---|
-| Sign the firmware | It is in the app. Until then the test that compares the versions fails, as it should |
 | First frame | 20 photos without errors or visible leftovers; free memory next to Wi-Fi measured |
 | Trial | Two weeks on one frame. No lasting marks; battery use per photo known |
 | Release | Still off by default and marked experimental |
