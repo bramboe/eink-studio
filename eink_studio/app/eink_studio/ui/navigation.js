@@ -10,12 +10,13 @@ import { renderSideSources } from "./sources-nav.js";
 import { openScreenPage, renderScreenPage } from "./screen-page.js";
 import { picker } from "./on-screen.js";
 import { renderVaultCards } from "./add-content.js";
+import { renderInsights } from "./insights.js";
 import { firstRoute, onBack, writeRoute } from "./routes.js";
 
 /* ---------- navigation ----------
    Home is the dashboard; Screens and Library share the workspace (Library scrolls to the content);
    Add content and Rules are their own pages. The sidebar (desktop) and tab bar (phone) both use data-page. */
-const PAGE_EL = { dash: "#page-dash", home: "#page-home", library: "#page-home", playlists: "#page-home", add: "#page-add", rules: "#page-rules", screen: "#page-screen" };
+const PAGE_EL = { dash: "#page-dash", home: "#page-home", library: "#page-home", playlists: "#page-home", add: "#page-add", rules: "#page-rules", insights: "#page-insights", screen: "#page-screen" };
 function setPage(page, { replace = false } = {}) {
   if (!PAGE_EL[page]) page = "dash";
   if (page !== "add") state.returnTo = null;
@@ -30,6 +31,7 @@ function setPage(page, { replace = false } = {}) {
   else if (page === "home") { $(".col.right").scrollTop = 0; defaultSelection(); renderScreens(); renderPanel(); }
   if (page === "dash") renderDash();
   if (page === "add") renderVaultCards();
+  if (page === "insights") { $("#page-insights").scrollTop = 0; renderInsights(); }
   if (page === "screen") { $("#page-screen").scrollTop = 0; renderScreenPage(); }
   if (page === "home" || page === "library" || page === "playlists") renderGallery();
   // A screen that is gone has sent us on to Screens by now; that page has its address already.

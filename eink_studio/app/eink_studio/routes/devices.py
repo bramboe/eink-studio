@@ -13,7 +13,7 @@ import io
 
 from fastapi.responses import FileResponse, Response
 
-from eink_studio import activity, battery_log, playlist_turns, wifi_frames
+from eink_studio import activity, battery_log, insights, playlist_turns, wifi_frames
 from eink_studio.config import Settings
 from eink_studio.schedule import (
     _write as _write_schedule,
@@ -21,6 +21,7 @@ from eink_studio.schedule import (
     list_rules,
 )
 from eink_studio.devices import (
+    count_delivery,
     CHECKIN_MINUTES,
     display_item,
     clear_display,
@@ -386,6 +387,7 @@ def build_router(
         if device.get("ble_address"):
             await send_to_device(device, frame)
             update_device(settings, device_id, {"sent_state": None})  # its own content is off the panel
+            count_delivery(settings, device_id, None)
         return {"number": number, "colour": device.get("case_color"), "sent": bool(device.get("ble_address"))}
 
     @router.post("/api/devices/{device_id}/send-frame")
@@ -404,6 +406,7 @@ def build_router(
             frame = start.frame
         result = await send_to_device(device, frame)
         update_device(settings, device_id, {"sent_state": shown})
+        count_delivery(settings, device_id, shown)
         return result
 
     @router.post("/api/devices", status_code=201)
@@ -804,6 +807,7 @@ def build_router(
                     design,
                     slice_info=state.get("slice"),
                     via={"turned": screen["settings"]["orientation"]},
+                    redraw=True,
                 )
         return screen
 
@@ -837,6 +841,7 @@ def build_router(
         action = choice["action"]
         if "try_action" not in payload:
             activity.record(settings, device_id, "press", press=press, action=action)
+            insights.pressed(settings, device_id)
         now = datetime.now(timezone.utc)
         event = {"screen_id": device_id, "press": press, "action": action, "pressed_at": now.isoformat()}
         playlist_id = (device.get("assignment") or {}).get("playlist_id")

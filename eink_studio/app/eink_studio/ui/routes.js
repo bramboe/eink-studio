@@ -4,9 +4,9 @@ import { state, $, enc } from "./state.js";
    The part of the address after # says which page is open (#/library, #/screens/<id>/display), so the browser's
    back button, reloading and bookmarks work. A link from outside, such as the QR code on an empty screen, uses
    ?open=screens/<id>/choose instead: that also survives signing in to Home Assistant, where # can get lost. */
-const PAGES = { dash: "", home: "screens", library: "library", playlists: "playlists", add: "add", rules: "rules" };
+const PAGES = { dash: "", home: "screens", library: "library", playlists: "playlists", add: "add", rules: "rules", insights: "insights" };
 const pageOf = path => Object.keys(PAGES).find(page => PAGES[page] === path);
-const TITLES = { home: "Screens", library: "Library", playlists: "Playlists", add: "Add content", rules: "Rules" };
+const TITLES = { home: "Screens", library: "Library", playlists: "Playlists", add: "Add content", rules: "Rules", insights: "Insights" };
 
 function currentPath() {
   if (state.page !== "screen") return PAGES[state.page] || "";

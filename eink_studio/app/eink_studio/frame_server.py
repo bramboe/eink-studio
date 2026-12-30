@@ -16,10 +16,10 @@ import time
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 
-from . import __version__, battery_log, wifi_frames
+from . import __version__, battery_log, insights, wifi_frames
 from .bluetooth_visits import Visits
 from .config import Settings
-from .devices import checkin, get_device, get_device_state, image_path, update_device
+from .devices import checkin, count_delivery, get_device, get_device_state, image_path, update_device
 from .frame_updates import Updates
 from .render import FRAME_BYTES, render_flat
 from .render.identify import identify_image
@@ -117,11 +117,13 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
         # This firmware does not turn the image itself, so an upside-down frame gets it turned.
         return (upside_down(data) if device["settings"]["rotate_180"] else data), shown
 
-    def delivered(device_id: str, shown: str | None) -> None:
+    def delivered(device_id: str, shown: str | None, new: bool = True) -> None:
         got = {"sent_state": shown}
         if shown == "identify":
             got["identify"] = None  # once is enough; the next check-in brings its content back
         update_device(settings, device_id, got)
+        if new:
+            count_delivery(settings, device_id, shown)
 
     @app.get("/")
     async def hello() -> dict:
@@ -238,6 +240,7 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
             battery_log.record(
                 settings, device["id"], battery, seen["battery_mv"], seen["usb_host"], moves, pins
             )
+            insights.battery(settings, device["id"], battery, seen["charging"])
         version = payload.get("fw_version")
         if isinstance(version, str) and version:
             seen["firmware"] = {"mode": wifi_frames.MODE, "version": version[:20]}
@@ -277,16 +280,16 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
         now, image, remember = current_frame(device), b"", {}
         etag = None
         if now and len(now[0]) == FRAME_BYTES:
-            etag, remember = etag_of(now[0]), {"shown": now[1]}
+            etag, remember = etag_of(now[0]), {"shown": now[1], "new": False}
             if report.get("etag") != etag:
-                image = now[0]
+                image, remember["new"] = now[0], True
         answer = take_report(device, report, "bluetooth")
         return {**answer, **({"etag": etag} if image else {})}, image, remember
 
     def bluetooth_delivered(device_id: str, remember: dict) -> None:
         if "shown" in remember:
             try:
-                delivered(device_id, remember["shown"])
+                delivered(device_id, remember["shown"], remember["new"])
             except HTTPException:
                 pass  # removed in the meantime
 

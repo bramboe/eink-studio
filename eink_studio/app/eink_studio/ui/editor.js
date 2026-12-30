@@ -1,3 +1,4 @@
+import { showItemUse } from "./insights.js";
 import { ago, itemTrouble, state, plural, $, $$, esc, setField, typeInfo, enc, isPhoto, usualShape, panelOf, hasPicPak, hasOtherPanel, itemScreen, shapeOf } from "./state.js";
 import { api, json, toast, designById, photoFile } from "./api.js";
 import { openMenu, closeMenu, trackMenu } from "./menu.js";
@@ -374,6 +375,7 @@ async function openItemEditor(item = null, type = "photo", note = "") {
   if (spec.id !== "drawing") setPreviewShape(item ? shapeOf(itemScreen(item)) : usualShape());
   if (item && photo) setOriginal(true);
   if (item) showSaved();
+  showItemUse(item);
   $("#item-status").textContent = ""; editor.dirty = false; $("#editor").showModal(); $("#editor .sheet-body").scrollTop = 0;
   const feedKnown = spec.id === "agenda" ? checkFeed() : null;
   if (item) { showDesigns(); if (await feedKnown) syncEditorFields(); return; }

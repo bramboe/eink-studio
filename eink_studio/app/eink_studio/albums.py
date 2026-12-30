@@ -18,7 +18,7 @@ import shutil
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from eink_studio import icloud
+from eink_studio import icloud, insights
 from eink_studio.config import Settings
 from eink_studio.designs_store import _store_design, photo_pair
 from eink_studio.icloud import Album, AlbumError, Photo
@@ -257,6 +257,9 @@ async def next_photo(
     state["screens"] = {key: _next_state(own[key], album, shown) for key, (shown, _) in picked.items()}
     _save_state(folder, state)
     _write_metadata(folder, metadata)
+    insights.updated(settings, metadata["id"], "album", True)
+    new = [photo.key] if files and order != PER_SCREEN else []
+    insights.photos_picked(settings, metadata["id"], new + [picked[key][0].key for key in fresh])
     if files or fresh:
         show_again(settings, metadata)
     return metadata
@@ -278,6 +281,7 @@ async def _first_photos(settings: Settings, folder: Path, screens: list[str]) ->
         _keep_screen_photo(folder, key, data)
         latest["screens"][key] = _next_state(own[key], album, photo)
     _save_state(folder, latest)
+    insights.photos_picked(settings, metadata["id"], [photo.key for photo, _ in picked.values()])
     show_again(settings, metadata, set(picked))
 
 
@@ -320,4 +324,5 @@ async def refresh_albums(settings: Settings, now: datetime | None = None) -> Non
             metadata = _read_json(folder / "design.json", None)
             if isinstance(metadata, dict):
                 _note_failure(metadata, err, interval, current)
+                insights.updated(settings, metadata["id"], "album", False)
                 _write_metadata(folder, metadata)

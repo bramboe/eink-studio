@@ -4,6 +4,7 @@ from __future__ import annotations
 from fastapi import Body, HTTPException
 from fastapi.responses import Response
 
+from eink_studio import insights
 from eink_studio.config import Settings
 from eink_studio.render import render_flat
 from eink_studio.render.templates import create_template
@@ -42,6 +43,7 @@ def build_router(settings: Settings):
     @router.put("/api/playlists/{playlist_id}")
     async def update_playlist(playlist_id: str, payload: dict = Body(...)) -> dict:
         saved = save_playlist(settings, payload, playlist_id)
+        insights.edited(settings, "playlists", playlist_id)
         _sync_playlist_devices(settings, saved)
         return saved
 
@@ -71,7 +73,9 @@ def build_router(settings: Settings):
 
     @router.put("/api/rules/{rule_id}")
     async def update_rule(rule_id: str, payload: dict = Body(...)) -> dict:
-        return save_rule(settings, payload, rule_id)
+        saved = save_rule(settings, payload, rule_id)
+        insights.edited(settings, "rules", rule_id)
+        return saved
 
     @router.delete("/api/rules/{rule_id}", status_code=204)
     async def remove_rule(rule_id: str) -> Response:

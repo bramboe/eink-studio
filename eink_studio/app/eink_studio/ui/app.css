@@ -1261,3 +1261,55 @@ body[data-page=playlists] .content-head [data-upload],body[data-page=playlists] 
 .st .w{display:block;padding:5px 6px;font-size:11px;color:var(--mute);background:var(--fill);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .st:has(.w) .n{bottom:auto;top:0;height:90px;display:flex;align-items:flex-end}
 @media (max-width:600px){.pl-starters{grid-template-columns:1fr}.pl-days{gap:4px}.pl-days .tg{padding:0 7px;font-size:13px}}
+
+/* Insights. The four causes keep their colour everywhere; checked for colour blindness on both backgrounds. */
+:root{--c-playlist:#257de0;--c-data:#f47230;--c-rule:#00b894;--c-hand:#f2a600}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--c-playlist:#338ced;--c-data:#e76624;--c-rule:#00a888;--c-hand:#d28e05}}
+:root[data-theme="dark"]{--c-playlist:#338ced;--c-data:#e76624;--c-rule:#00a888;--c-hand:#d28e05}
+[data-cause=playlist]{background:var(--c-playlist)}
+[data-cause=data]{background:var(--c-data)}
+[data-cause=rule]{background:var(--c-rule)}
+[data-cause=hand]{background:var(--c-hand)}
+.insights{max-width:1120px;margin:0 auto;padding-block:28px 60px;display:grid;gap:18px}
+.ins-head{display:flex;align-items:flex-end;gap:16px;flex-wrap:wrap;margin:0}
+.ins-head h1{font-size:clamp(26px,3.6vw,36px);letter-spacing:-.02em;margin-bottom:6px}
+.ins-head .grow{flex-basis:260px}
+#insights-body,.ins-side{display:grid;gap:14px;align-content:start;min-width:0}
+.ins-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.ins-card{padding:16px;min-width:0;scroll-margin-top:70px}
+.ins-card h2{font-size:16px;margin-bottom:8px}
+.ins-card>.btn.text{padding-left:0;margin-top:4px}
+.ins-row{display:flex;align-items:center;gap:14px;width:100%;padding:10px 0;border:0;border-top:1px solid var(--line);background:none;text-align:left}
+button.ins-row:hover b{color:var(--link)}
+.ins-row .grow{min-width:0}
+.ins-row b{display:block;font-weight:600;overflow-wrap:anywhere}
+.ins-row small{display:block;color:var(--mute);font-size:13px;overflow-wrap:anywhere}
+.ins-value{flex:none;font-size:13.5px;font-variant-numeric:tabular-nums}
+.ins-bar{display:block;height:6px;border-radius:3px;background:var(--fill);margin:5px 0;overflow:hidden}
+.ins-bar i{display:block;height:100%;border-radius:3px;background:var(--c-playlist)}
+.ins-only{display:flex;align-items:center;color:var(--mute);font-size:13px}
+.ins-legend{display:flex;flex-wrap:wrap;gap:4px 16px;color:var(--mute);font-size:13px;margin-top:12px}
+.ins-legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
+.ins-plot{position:relative;margin-top:14px;display:flex;height:150px;border-bottom:1px solid var(--control)}
+.ins-col{flex:1;min-width:0;height:100%;display:flex;align-items:flex-end;justify-content:center;padding:0 1px}
+.ins-col:hover{background:var(--fill)}
+.ins-stack{display:flex;flex-direction:column-reverse;gap:1px;width:100%;max-width:24px;border-radius:4px 4px 0 0;overflow:hidden}
+.ins-stack i{flex-basis:0;min-height:0}
+.ins-pop{position:absolute;bottom:calc(100% - 26px);transform:translateX(-50%);z-index:2;display:grid;padding:8px 12px;border-radius:10px;background:var(--card);border:1px solid var(--line);box-shadow:var(--shadow);font-size:12.5px;white-space:nowrap;pointer-events:none}
+.ins-axis{display:flex;justify-content:space-between;gap:8px;color:var(--mute);font-size:12.5px;margin-top:6px}
+.ins-table{margin-top:10px;font-size:13px}
+.ins-table summary{cursor:pointer;color:var(--link)}
+.ins-table div{max-height:320px;overflow:auto;margin-top:8px}
+.ins-table table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.ins-table th,.ins-table td{padding:5px 8px;border-top:1px solid var(--line);text-align:right;font-weight:400}
+.ins-table th:first-child{text-align:left;white-space:nowrap}
+.ins-table thead th{color:var(--mute);border-top:0;vertical-align:bottom}
+.item-use{display:flex;align-items:flex-start;gap:8px}
+.item-use svg{width:16px;height:16px;margin-top:1px}
+.dash-insights{display:none}
+@media (max-width:880px){
+  .insights{padding-block:20px 24px}
+  .ins-grid{grid-template-columns:minmax(0,1fr)}
+  .ins-tip{flex-wrap:wrap}.ins-tip .grow{flex-basis:100%}.ins-tip .att-acts{margin-left:0}
+  .dash-insights{display:flex}
+}
