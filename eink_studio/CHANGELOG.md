@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.67
+
+### Added
+- *Insights* shows how much your content, playlists, rules, screens, sources and albums are used, over 7, 30 or 90 days: refreshes per day by cause, how often and how long every item was on a screen, check-ins, button presses and measured battery use. On a phone it opens from Home.
+- *Worth a look* on that page gives tips once there is enough to go on: a playlist that causes most refreshes of a frame, items not shown for 60 days, a rule that has not run yet, a frame that misses check-ins and a source that often fails.
+- The editor of an item says how often and where it was shown, and what uses it.
+
+### Changed
+- An item can be deleted while a rule or a combination uses it. The app first says that deleting is permanent and what goes with it: the item leaves its playlists, and rules, combinations and playlists that cannot do without it are deleted too.
+
+### Good to know
+- Counting starts with this version; there are no numbers from before. A refresh counts when a frame took the picture.
+- Only totals per day are kept, for a year, in the app's own data. They are sent nowhere, and nothing is changed or removed because of a tip.
+
 ## 0.1.66
 
 ### Added
