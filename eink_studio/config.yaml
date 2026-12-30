@@ -6,6 +6,8 @@ url: https://github.com/bramboe/eink-studio
 arch:
   - aarch64
   - amd64
+# Built by .github/workflows/publish.yml for every version tag, so Home Assistant only has to download it.
+image: ghcr.io/bramboe/{arch}-eink-studio
 init: false
 startup: application
 boot: auto

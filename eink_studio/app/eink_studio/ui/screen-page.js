@@ -173,7 +173,7 @@ function overview(d, body) {
   const facts = $(".sdp-facts3", show);
   const quiet = d.settings.quiet || {}, qs = quiet.from || pl?.quiet_start, qe = quiet.to || pl?.quiet_end;
   const fact = (label, value, sub) => { const f = el("div", "f3"); f.append(el("span", "l", label), el("strong", "", value), el("span", "s", sub || "")); facts.append(f); };
-  fact("Showing", d.current_item?.name || "Nothing", d.override ? (d.assignment?.rule_id === "manual" ? "for now" : "by a rule") + (d.override.expires_at ? " until " + time(d.override.expires_at) : "") : d.updated_at ? "since " + time(d.updated_at) : "");
+  fact("Showing", d.current_item?.name || "Nothing", d.override ? (d.assignment?.rule_id === "manual" ? "for now" : "by a rule") + (d.override.waits_until ? ", at the next check-in" : d.override.expires_at ? " until " + time(d.override.expires_at) : "") : d.updated_at ? "since " + time(d.updated_at) : "");
   const nextAt = pl && !d.paused && pl.enabled ? d.playback?.next_at : null;
   fact("Next change", nextAt ? time(nextAt) : pl ? (d.paused || !pl.enabled ? "Paused" : "—") : "None", qs && qe ? `quiet ${qs}–${qe}` : "");
   if (pl) fact("Playlist", pl.name, `${items.length} ${items.length === 1 ? "item" : "items"} · ${intervalLabel(pl.interval_seconds)}`);

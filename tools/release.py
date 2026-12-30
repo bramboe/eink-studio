@@ -33,6 +33,10 @@ def check():
         or re.search(r"^## (.+)$", CHANGELOG.read_text(), re.M)[1] != version
     ):
         raise SystemExit("Version copies or changelog disagree with config.yaml")
+    if not re.search(r"^image: ghcr\.io/bramboe/\{arch\}-eink-studio$", CONFIG.read_text(), re.M):
+        raise SystemExit(
+            "config.yaml does not name the published images, so Home Assistant would build the app"
+        )
     return version
 
 

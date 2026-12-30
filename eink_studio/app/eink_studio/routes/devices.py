@@ -996,6 +996,10 @@ def build_router(
         if not isinstance(item_id, str):
             raise HTTPException(422, "item_id is required")
         design = _read_design(_design_path(settings, item_id))
+        get_device(settings, device_id)
+        # As when you choose it in the app: it takes the place of the playlist, also when that is saved later.
+        _detach_devices_from_playlists(settings, [device_id])
+        forget_overrides([device_id])
         return display_item(
             settings, device_id, design, assignment={"type": "item", "item_id": item_id, "slice": None}
         )

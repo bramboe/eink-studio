@@ -139,6 +139,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 call.data.get("title", "PicPak"),
                 call.data["message"],
                 call.data.get("target_device_ids"),
+                call.data["minutes"],
             )
             await coordinator.async_request_refresh()
 
@@ -151,6 +152,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                     vol.Optional("title", default="PicPak"): vol.All(cv.string, vol.Length(min=1, max=80)),
                     vol.Required("message"): vol.All(cv.string, vol.Length(min=1, max=500)),
                     vol.Optional("target_device_ids"): vol.All(cv.ensure_list, [cv.string]),
+                    vol.Optional("minutes", default=60): vol.All(vol.Coerce(int), vol.Range(min=1, max=1440)),
                 }
             ),
         )

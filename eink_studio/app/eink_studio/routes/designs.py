@@ -30,7 +30,7 @@ from eink_studio.panels import (
     render_for,
 )
 from eink_studio.ics import load_url as load_ics_url
-from eink_studio.refresh import clear_failure, redraw_combinations
+from eink_studio.refresh import clear_failure, show_again
 from eink_studio.render import (
     HEIGHT,
     COLOUR_STYLES,
@@ -48,14 +48,9 @@ from eink_studio.schedule import (
     list_playlists,
     list_rules,
 )
-from eink_studio.devices import (
-    display_item,
-    get_device_state,
-    list_devices as get_devices,
-)
 
 from fastapi import APIRouter
-from eink_studio.storage import _read_json
+from eink_studio.storage import _read_json, file_lock, write_json
 from eink_studio.designs_store import (
     MAX_UPLOAD,
     _design_path,
@@ -358,6 +353,10 @@ def build_router(settings: Settings):
     @router.put("/api/designs/{design_id}")
     def update_design(design_id: str, payload: dict = Body(...)) -> dict:
         path = _design_path(settings, design_id)
+        with file_lock(path / "design.json"):  # its source may bring news at the same moment
+            return change_design(path, design_id, payload)
+
+    def change_design(path: Path, design_id: str, payload: dict) -> dict:
         metadata = _read_design(path)
         name = payload.get("name", metadata.get("name"))
         if not isinstance(name, str) or not name.strip() or len(name.strip()) > 80:
@@ -500,17 +499,9 @@ def build_router(settings: Settings):
         metadata["updated_at"] = datetime.now(timezone.utc).isoformat()
         (path / "frame.bin").write_bytes(result.frame)
         (path / "preview.png").write_bytes(result.preview_png())
-        (path / "design.json").write_text(
-            json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
+        write_json(path / "design.json", metadata)
         insights.edited(settings, "items", design_id)
-        for device in get_devices(settings):
-            state = get_device_state(settings, device["id"])
-            current = state.get("current_item") or state.get("current_design") or {}
-            assignment = device.get("assignment") or {}
-            if current.get("id") == design_id and assignment.get("type") != "playlist":
-                display_item(settings, device["id"], metadata, assignment=assignment, redraw=True)
-        redraw_combinations(settings, design_id)
+        show_again(settings, metadata)
         return metadata
 
     @router.post("/api/designs/{design_id}/duplicate", status_code=201)
@@ -569,7 +560,8 @@ def build_router(settings: Settings):
             delete_playlist(settings, playlist_id)
         # The item itself last: if something fails before this, deleting can be tried again.
         for value in sorted(gone, key=lambda value: value == design_id):
-            shutil.rmtree(path.parent / value)
+            with file_lock(path.parent / value / "design.json"):
+                shutil.rmtree(path.parent / value)
         return Response(status_code=204)
 
     return router

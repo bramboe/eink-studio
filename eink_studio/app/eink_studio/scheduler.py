@@ -22,7 +22,7 @@ from .devices import (
     set_assignment,
 )
 
-from eink_studio import ha_client, insights, playlist_turns, vault
+from eink_studio import ha_client, insights, playlist_turns, vault, wifi_frames
 from eink_studio.albums import refresh_albums
 from eink_studio.refresh import _refresh_dynamic_designs
 from eink_studio.storage import _read_json
@@ -68,20 +68,163 @@ def _holds(trigger: dict, states: dict, missing: dict, now: datetime) -> bool | 
     return False if known and not unsure else None
 
 
+# How long after its time a rule still runs, at least: the app was just updating, or a source answered slowly.
+_LATE = timedelta(minutes=10)
+# A frame may come a little later than it was told to.
+_GRACE = timedelta(minutes=10)
+
+
+def _due_since(rule: dict, now: datetime) -> datetime | None:
+    """When the time of this rule came, while it is not too late to run it. None: not now."""
+    hour, minute = map(int, rule["trigger"]["at"].split(":"))
+    due = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    if due > now:
+        due -= timedelta(days=1)
+    late = now - due
+    if late < timedelta(minutes=1):
+        return due
+    if late >= max(_LATE, timedelta(seconds=int(rule.get("duration", 600)))):
+        return None
+    try:  # saved after its time: it begins tomorrow
+        return due if datetime.fromisoformat(rule["updated_at"]) <= due else None
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _put_on_for_a_while(settings: Settings, runtime: dict, rule: dict, targets: list[str], now) -> bool:
+    """Show the item of a rule and remember what the screens go back to. False: the item is gone."""
+    design = _read_json(settings.data_dir / "designs" / rule["design_id"] / "design.json", None)
+    if not design:
+        return False
+    duration = rule.get("duration", 600)
+    seconds = None if duration == "until_change" else int(duration)
+    overrides = runtime.setdefault("overrides", {})
+    for device_id in targets:
+        try:
+            device = get_device(settings, device_id)
+        except HTTPException:
+            continue
+        previous = overrides.get(device_id, {}).get("assignment", device.get("assignment"))
+        display_item(
+            settings,
+            device_id,
+            design,
+            assignment={"type": "item", "item_id": design["id"], "rule_id": rule["id"]},
+        )
+        overrides[device_id] = {
+            "assignment": previous,
+            "expires_at": (now + timedelta(seconds=seconds)).isoformat() if seconds else None,
+            "rule_id": rule["id"],
+            "until_change": seconds is None,
+        }
+        if seconds and wifi_frames.is_wifi_frame(device):
+            # The frame is asleep. Its time starts when the frame shows it, if that is at its next visit.
+            visit = timedelta(minutes=device["settings"]["checkin_minutes"]) * wifi_frames.STRETCH
+            overrides[device_id].update(seconds=seconds, waits_until=(now + visit + _GRACE).isoformat())
+    return True
+
+
+def frame_has(settings: Settings, device_id: str, shown: str | None) -> None:
+    """A frame fetched this state of its screen: something temporary on it starts to count now."""
+    path = settings.data_dir / "rule-runtime.json"
+    runtime = _read_json(path, {})
+    state = (runtime.get("overrides") or {}).get(device_id) if isinstance(runtime, dict) else None
+    if not state or not state.get("waits_until"):
+        return
+    if shown is None or shown != get_device_state(settings, device_id).get("updated_at"):
+        return
+    del state["waits_until"]
+    now = datetime.now().astimezone()
+    state["expires_at"] = (now + timedelta(seconds=state.pop("seconds"))).isoformat()
+    _write_schedule(path, runtime)
+
+
+def _may_change_by_itself(settings: Settings, design_id: str | None) -> bool:
+    """The picture of this item can change at a moment the app does not know in advance."""
+    design = _read_json(settings.data_dir / "designs" / (design_id or "") / "design.json", None) or {}
+    live = (design.get("source_refresh") or {}).get("enabled") or design.get("album")
+    return bool(live) or design.get("template") == "combo"
+
+
+def next_change(settings: Settings, device_id: str, now: datetime) -> tuple[datetime | None, bool]:
+    """When this screen changes next, as far as is known, and whether nothing else can change it sooner."""
+    device = get_device(settings, device_id)
+    shown = (get_device_state(settings, device_id).get("current_item") or {}).get("id")
+    runtime = _read_json(settings.data_dir / "rule-runtime.json", {})
+    active = (runtime.get("overrides") or {}).get(device_id)
+    moments, sure = [], not _may_change_by_itself(settings, shown)
+    if active and active.get("waits_until"):
+        moments.append(now + timedelta(seconds=active["seconds"]))  # the frame gets it now
+    elif active and active.get("expires_at"):
+        moments.append(datetime.fromisoformat(active["expires_at"]))
+    for rule in list_rules(settings):
+        if not rule.get("enabled") or device_id not in rule.get("target_device_ids", ["simulator"]):
+            continue
+        if rule["trigger"]["type"] != "time":
+            sure = False  # a lamp or a door does not say when
+            continue
+        hour, minute = map(int, rule["trigger"]["at"].split(":"))
+        at = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        at += timedelta(days=at <= now)
+        if not _in_quiet_window(at, rule.get("quiet_start"), rule.get("quiet_end")):
+            moments.append(at)
+    assignment = device.get("assignment") or {}
+    playlist = next((p for p in list_playlists(settings) if p["id"] == assignment.get("playlist_id")), None)
+    if (
+        playlist
+        and playlist["enabled"]
+        and playlist["design_ids"]
+        and not active
+        and not device.get("paused")
+    ):
+        record = _read_json(settings.data_dir / "playback.json", {}).get("screens", {}).get(device_id, {})
+        if record.get("playlist_id") == playlist["id"]:
+
+            def read(design_id: str) -> dict | None:
+                return _read_json(settings.data_dir / "designs" / design_id / "design.json", None)
+
+            coming = playlist_turns.coming_up(playlist, read, record, shown, now)
+            quiet = device["settings"]["quiet"]
+            start, end = (
+                quiet["from"] or playlist.get("quiet_start"),
+                quiet["to"] or playlist.get("quiet_end"),
+            )
+            if coming and _in_quiet_window(coming[0], start, end):
+                hour, minute = map(int, end.split(":"))
+                after = coming[0].replace(hour=hour, minute=minute, second=0, microsecond=0)
+                coming = (after + timedelta(days=after <= coming[0]), coming[1])
+            if (
+                coming
+                and playlist_turns.item_seconds(playlist, shown) >= 60 * device["settings"]["checkin_minutes"]
+            ):
+                moments.append(coming[0])
+            elif coming:
+                sure = False  # it goes on faster than the frame looks, which is the choice of the user
+        else:
+            sure = False
+    return min(moments, default=None), sure
+
+
 async def _schedule_tick(settings: Settings) -> None:
-    """Advance each assigned playlist and apply/restore targeted rule overrides."""
+    """Get what comes from elsewhere, then let the screens go on."""
     now = datetime.now().astimezone()
     # A network folder can be slow or hang; the screens then go on with the copy.
     vault.sync_in_background(settings.data_dir, now)
     await _refresh_dynamic_designs(settings, now)
     await refresh_albums(settings, now)
-    rules = list_rules(settings)
-    # Fetch remote states before reading runtime files. All mutations below run in one event-loop turn.
     states = {}
-    for rule in rules:
+    for rule in list_rules(settings):
         for entity in trigger_entities(rule["trigger"]):
             if entity not in states:
                 states[entity] = await ha_client._ha_entity_state(settings, entity)
+    play(settings, datetime.now().astimezone(), states)
+
+
+def play(settings: Settings, now: datetime, states: dict | None = None) -> None:
+    """Advance each assigned playlist and apply/restore targeted rule overrides, in one event-loop turn.
+
+    Without `states` (a frame is waiting for its picture) the rules on Home Assistant stay as they were."""
+    rules = list_rules(settings)
     playlists = {item.get("id"): item for item in list_playlists(settings)}
     playback_file = settings.data_dir / "playback.json"
     playback = _read_json(playback_file, {})
@@ -93,14 +236,16 @@ async def _schedule_tick(settings: Settings) -> None:
         runtime = {}
     changed = False
 
-    missing = {
-        entity: runtime.get("missing", {}).get(entity) or now.isoformat()
-        for entity, observed in states.items()
-        if observed in _NO_STATE
-    }
-    if missing != runtime.get("missing", {}):
-        runtime["missing"] = missing
-        changed = True
+    missing = runtime.get("missing", {})
+    if states is not None:
+        missing = {
+            entity: missing.get(entity) or now.isoformat()
+            for entity, observed in states.items()
+            if observed in _NO_STATE
+        }
+        if missing != runtime.get("missing", {}):
+            runtime["missing"] = missing
+            changed = True
 
     # Which rules on a Home Assistant state apply now: switched on, within their hours and with that state.
     begun, applies = set(), {}
@@ -108,7 +253,7 @@ async def _schedule_tick(settings: Settings) -> None:
         if rule["trigger"]["type"] != "state":
             continue
         kept = runtime.setdefault("rules", {}).setdefault(rule["id"], {})
-        holds = _holds(rule["trigger"], states, missing, now)
+        holds = None if states is None else _holds(rule["trigger"], states, missing, now)
         if holds is None:
             holds = bool(kept.get("held"))
         active = (
@@ -131,7 +276,9 @@ async def _schedule_tick(settings: Settings) -> None:
             continue
         expires = state.get("expires_at")
         try:
-            expired = expires is not None and now >= datetime.fromisoformat(expires)
+            expired = expires is not None and now >= datetime.fromisoformat(
+                state.get("waits_until") or expires
+            )
         except (TypeError, ValueError):
             expired = True
         if expires is None and state.get("until_change"):
@@ -217,36 +364,6 @@ async def _schedule_tick(settings: Settings) -> None:
             playback.setdefault("screens", {})[key] = following
             changed = True
 
-    def apply_override(rule: dict, targets: list[str]) -> None:
-        design = _read_json(settings.data_dir / "designs" / rule["design_id"] / "design.json", None)
-        if not design:
-            return
-        expires_at = (
-            None
-            if rule.get("duration") == "until_change"
-            else (now + timedelta(seconds=int(rule.get("duration", 600)))).isoformat()
-        )
-        overrides = runtime.setdefault("overrides", {})
-        for device_id in targets:
-            try:
-                device = get_device(settings, device_id)
-            except HTTPException:
-                continue
-            previous = overrides.get(device_id, {}).get("assignment", device.get("assignment"))
-            display_item(
-                settings,
-                device_id,
-                design,
-                assignment={"type": "item", "item_id": design["id"], "rule_id": rule["id"]},
-            )
-            overrides[device_id] = {
-                "assignment": previous,
-                "expires_at": expires_at,
-                "rule_id": rule["id"],
-                "until_change": expires_at is None,
-            }
-        runtime.setdefault("rules", {}).setdefault(rule["id"], {})["fired"] = now.isoformat()
-
     for rule in rules:
         if not rule.get("enabled"):
             continue
@@ -254,10 +371,11 @@ async def _schedule_tick(settings: Settings) -> None:
         fire_key = None
         targets = rule.get("target_device_ids", ["simulator"])
         if trigger["type"] == "time":
-            fire_key = f"{now.date().isoformat()} {trigger['at']}"
+            due = _due_since(rule, now)
+            fire_key = due and f"{due.date().isoformat()} {trigger['at']}"
             previous = runtime.get("rules", {}).get(rule["id"], {}).get("fired")
             should_fire = (
-                now.strftime("%H:%M") == trigger["at"]
+                due is not None
                 and previous != fire_key
                 and not _in_quiet_window(now, rule.get("quiet_start"), rule.get("quiet_end"))
             )
@@ -268,11 +386,12 @@ async def _schedule_tick(settings: Settings) -> None:
             targets = [device_id for device_id in targets if device_id in freed]
             should_fire = rule.get("duration") == "until_change" and applies[rule["id"]]
         if should_fire and targets:
-            apply_override(rule, targets)
+            if _put_on_for_a_while(settings, runtime, rule, targets, now):
+                runtime.setdefault("rules", {}).setdefault(rule["id"], {})["fired"] = now.isoformat()
             if fire_key or rule["id"] in begun:  # not when it comes back after another rule
                 insights.rule_ran(settings, rule["id"])
             if fire_key:
-                runtime["rules"][rule["id"]]["fired"] = fire_key
+                runtime.setdefault("rules", {}).setdefault(rule["id"], {})["fired"] = fire_key
             changed = True
     if changed:
         _write_schedule(playback_file, playback)
@@ -281,32 +400,15 @@ async def _schedule_tick(settings: Settings) -> None:
 
 async def _test_rule(settings: Settings, rule: dict) -> None:
     """Run a saved rule immediately using the same temporary override path."""
-    now = datetime.now().astimezone()
     runtime_path = settings.data_dir / "rule-runtime.json"
     runtime = _read_json(runtime_path, {})
     if not isinstance(runtime, dict):
         runtime = {}
-    design = _read_json(settings.data_dir / "designs" / rule["design_id"] / "design.json", None)
-    if not design:
+    targets = rule.get("target_device_ids", ["simulator"])
+    for device_id in targets:
+        get_device(settings, device_id)
+    if not _put_on_for_a_while(settings, runtime, rule, targets, datetime.now().astimezone()):
         raise HTTPException(404, "Rule item not found")
-    overrides = runtime.setdefault("overrides", {})
-    for device_id in rule.get("target_device_ids", ["simulator"]):
-        device = get_device(settings, device_id)
-        previous = overrides.get(device_id, {}).get("assignment", device.get("assignment"))
-        display_item(
-            settings,
-            device_id,
-            design,
-            assignment={"type": "item", "item_id": design["id"], "rule_id": rule["id"]},
-        )
-        duration = rule.get("duration", 600)
-        expires = None if duration == "until_change" else (now + timedelta(seconds=int(duration))).isoformat()
-        overrides[device_id] = {
-            "assignment": previous,
-            "expires_at": expires,
-            "rule_id": rule["id"],
-            "until_change": expires is None,
-        }
     _write_schedule(runtime_path, runtime)
 
 

@@ -17,7 +17,7 @@ from .devices import (
 )
 
 from eink_studio import ha_client, insights
-from eink_studio.storage import _atomic_bytes, _read_json
+from eink_studio.storage import _atomic_bytes, _read_json, file_lock
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -167,29 +167,42 @@ async def _refresh_dynamic_designs(settings: Settings, now: datetime | None = No
             continue
         shown = dict(metadata.get("config") or metadata.get("template_values") or {})
         drawn_at = _moment(metadata.get("updated_at"))
+        values, failure = None, None
         try:
             values = await ha_client._live_values(settings, template_id, dict(shown), refresh, current)
-            new_day = drawn_at is None or drawn_at.date() != current.astimezone().date()
-            changed = values != shown or new_day or bool(metadata.get("stale_since"))
-            updated = dict(metadata)
-            clear_failure(updated)
-            updated["source_refresh_attempt_at"] = current.isoformat()
-            updated["source_refreshed_at"] = current.isoformat()
-            insights.updated(settings, folder.name, insights.source_of(refresh), True)
-            if changed:
-                _render_item(settings, folder, updated, values, current, None)
-            else:
-                _write_metadata(folder, updated)
         except Exception as err:  # noqa: BLE001 - preserve current design if one data source fails
-            _LOGGER.warning("Source refresh failed for design %s: %s", metadata.get("id"), err)
-            _note_failure(metadata, err, interval, current)
-            insights.updated(settings, folder.name, insights.source_of(refresh), False)
-            _write_metadata(folder, metadata)
-            failing_since = _moment(metadata["source_refresh_failing_since"]) or current
-            since = metadata.get("source_refreshed_at") or metadata.get("updated_at")
-            if metadata.get("stale_since") or not since or current - failing_since < STALE_AFTER:
-                continue
+            failure = err
+        with file_lock(folder / "design.json"):
+            if _read_json(folder / "design.json", None) != metadata:
+                continue  # changed or deleted while the source answered; the next round starts from that
             try:
-                _render_item(settings, folder, metadata, shown, current, since)
-            except Exception:  # noqa: BLE001 - the last good image stays
-                _LOGGER.exception("Could not mark design %s as not updated", metadata.get("id"))
+                if failure:
+                    raise failure
+                new_day = drawn_at is None or drawn_at.date() != current.astimezone().date()
+                changed = values != shown or new_day or bool(metadata.get("stale_since"))
+                updated = dict(metadata)
+                clear_failure(updated)
+                updated["source_refresh_attempt_at"] = current.isoformat()
+                updated["source_refreshed_at"] = current.isoformat()
+                insights.updated(settings, folder.name, insights.source_of(refresh), True)
+                if changed:
+                    _render_item(settings, folder, updated, values, current, None)
+                else:
+                    _write_metadata(folder, updated)
+            except Exception as err:  # noqa: BLE001 - preserve current design if one data source fails
+                _source_failed(settings, folder, metadata, shown, err, interval, current)
+
+
+def _source_failed(settings, folder: Path, metadata: dict, shown: dict, err, interval, current) -> None:
+    _LOGGER.warning("Source refresh failed for design %s: %s", metadata.get("id"), err)
+    _note_failure(metadata, err, interval, current)
+    insights.updated(settings, folder.name, insights.source_of(metadata["source_refresh"]), False)
+    _write_metadata(folder, metadata)
+    failing_since = _moment(metadata["source_refresh_failing_since"]) or current
+    since = metadata.get("source_refreshed_at") or metadata.get("updated_at")
+    if metadata.get("stale_since") or not since or current - failing_since < STALE_AFTER:
+        return
+    try:
+        _render_item(settings, folder, metadata, shown, current, since)
+    except Exception:  # noqa: BLE001 - the last good image stays
+        _LOGGER.exception("Could not mark design %s as not updated", metadata.get("id"))

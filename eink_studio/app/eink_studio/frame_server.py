@@ -11,11 +11,12 @@ import json
 import logging
 import secrets
 import time
+from datetime import datetime
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 
-from . import __version__, battery_log, insights, on_panel, wifi_frames
+from . import __version__, battery_log, insights, on_panel, scheduler, wifi_frames
 from .bluetooth_visits import Visits
 from .config import Settings
 from .devices import checkin, count_delivery, get_device, get_device_state, image_path, update_device
@@ -93,6 +94,13 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
             _LOGGER.warning("Button action on %s failed: %s", device["name"], err.detail)
         return get_device(settings, device["id"])
 
+    def up_to_date(device: dict) -> dict:
+        """The frame sleeps after this, so what is due now should not wait for the next round of the app."""
+        if device.get("removing"):
+            return device
+        scheduler.play(settings, datetime.now().astimezone())
+        return get_device(settings, device["id"])
+
     def current_frame(device: dict) -> tuple[bytes, str | None] | None:
         """What the frame should show, and which state of the screen that is."""
         if device.get("removing"):
@@ -119,6 +127,7 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
         if shown == "identify":
             got["identify"] = None  # once is enough; the next check-in brings its content back
         device = update_device(settings, device_id, got)
+        scheduler.frame_has(settings, device_id, shown)
         if image:
             on_panel.sent(settings, device_id, image, device["settings"]["rotate_180"], after_report)
             count_delivery(settings, device_id, shown)
@@ -159,7 +168,7 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
         device = await handle_press(
             device, query.get("button"), int(event) if event.isascii() and event.isdigit() else None
         )
-        now = current_frame(device)
+        now = current_frame(up_to_date(device))
         if now is None:
             return Response(status_code=204)
         data, shown = now
@@ -169,6 +178,7 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
         etag = etag_of(data)
         if request.headers.get("if-none-match") == etag:
             update_device(settings, device["id"], {"sent_state": shown})
+            scheduler.frame_has(settings, device["id"], shown)
             on_panel.has(settings, device["id"], data, device["settings"]["rotate_180"])
             return Response(status_code=304, headers={"ETag": etag})
         # The firmware downloads the image without its key, so the address itself is the secret.
@@ -252,7 +262,10 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
             wifi_frames.unlink(settings, device["id"])
             return {"next_poll_s": 86400, "server_time": int(time.time())}
         device = checkin(settings, device["id"])
-        seconds = wifi_frames.next_wake(device["settings"])
+        now = datetime.now().astimezone()
+        seconds = wifi_frames.next_wake(
+            device["settings"], now, *scheduler.next_change(settings, device["id"], now)
+        )
         remember, offer = updates.after_report(device, payload.get("update_error"))
         if labelled and not offer:
             seconds = min(seconds, 60)  # it stopped: come back soon for the image without the label
@@ -277,6 +290,7 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
         """Everything a visit over Wi-Fi does in several requests, at once."""
         device = get_device(settings, device_id)
         device = await handle_press(device, report.get("button"), report.get("button_event_id"))
+        device = up_to_date(device)
         now, image, remember = current_frame(device), b"", {}
         etag = None
         if now and len(now[0]) == FRAME_BYTES:

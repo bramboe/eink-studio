@@ -18,6 +18,13 @@ notify:
     title:
       selector:
         text:
+    minutes:
+      default: 60
+      selector:
+        number:
+          min: 1
+          max: 1440
+          unit_of_measurement: min
     target_device_ids:
       description: Screen IDs from E-Ink Studio. Leave empty to show on every screen.
       selector:

@@ -29,10 +29,11 @@
     },
     "notify": {
       "name": "Show notification",
-      "description": "Render a notification and display it through E-Ink Studio.",
+      "description": "Show a message on your screens for a while. Then they go back to what they had.",
       "fields": {
         "title": { "name": "Title", "description": "Optional notification title." },
-        "message": { "name": "Message", "description": "Notification text (up to 500 characters)." }
+        "message": { "name": "Message", "description": "Notification text (up to 500 characters)." },
+        "minutes": { "name": "Minutes", "description": "How long it stays. On a frame the time starts when the frame shows it." }
       }
     }
   }

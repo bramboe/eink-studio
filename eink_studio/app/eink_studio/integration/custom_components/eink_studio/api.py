@@ -98,10 +98,10 @@ class PicPakApi:
             raise HomeAssistantError(f"E-Ink Studio frame request failed: {err}") from err
 
     async def async_notify(
-        self, title: str, message: str, target_device_ids: list[str] | None = None
+        self, title: str, message: str, target_device_ids: list[str] | None = None, minutes: int = 60
     ) -> dict:
-        """Render and display a notification through E-Ink Studio."""
-        payload = {"title": title, "message": message}
+        """Show a notification through E-Ink Studio for a while."""
+        payload = {"title": title, "message": message, "minutes": minutes}
         if target_device_ids:
             payload["target_device_ids"] = target_device_ids
         return await self._request("POST", "/api/notify", json=payload)

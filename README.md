@@ -64,7 +64,7 @@ Content is made from items. Every item is rendered into the panel's four colours
 - Runs as a Home Assistant app in the sidebar (ingress), in Home Assistant's look and feel, on desktop, phone and in the companion app.
 - The bundled `eink_studio` integration adds sensors, a button event entity and actions:
   - `eink_studio.show` puts an item on one or more screens;
-  - `eink_studio.notify` shows a notification;
+  - `eink_studio.notify` shows a message for a while; then the screens go back to what they had;
   - `eink_studio.ble_scan` and `eink_studio.ble_probe` find a PicPak and read it, without changing anything.
 - Bluetooth goes through Home Assistant's own Bluetooth stack, so ESPHome Bluetooth proxies extend the range across the house.
 
