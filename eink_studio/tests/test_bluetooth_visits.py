@@ -281,10 +281,14 @@ class VisitTests(Paired, unittest.TestCase):
         update = {"version": "0.9.0", "size": 1, "sha256": "00", "signature": "00"}
         with patch("eink_studio.frame_updates.Updates.offer", return_value=update):
             update_device(self.settings, self.device_id, {"firmware_update": offer})
-            self.radio.report["fw_version"] = "0.1.12"  # knows only the old signing key, so it would refuse this
+            self.radio.report["fw_version"] = (
+                "0.1.12"  # knows only the old signing key, so it would refuse this
+            )
             self.wake()
             self.assertNotIn("update", self.radio.answer)
             self.assertEqual(self.screen()["update"]["how"], "again")
+            self.assertIsNone(self.screen()["update"]["state"])  # nothing keeps waiting for it
+            update_device(self.settings, self.device_id, {"firmware_update": offer})
             self.radio.report["fw_version"] = "0.1.13"
             self.wake()
             self.assertEqual(self.radio.answer["update"], update)
