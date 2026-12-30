@@ -1910,7 +1910,15 @@ def _use(tmp_path, page, app_url):
         on = {items[0]: {"shown": 6, "seconds": 40000}, items[1]: {"shown": 5, "seconds": 30000}}
         day = {
             "causes": {"playlist": 9 + ago % 5, "data": 4 + ago % 3, "rule": ago % 2, "hand": ago % 4 // 3},
-            "screens": {screens[0]: {"refreshes": 14, "items": on, "playlists": {playlist: 9}}},
+            "screens": {
+                screens[0]: {
+                    "refreshes": 14,
+                    "items": on,
+                    "playlists": {playlist: 9},
+                    "presses": 4,
+                    "buttons": {"single": {"next_item": 2}, "double": {"none": 1}},
+                }
+            },
             "items": {items[1]: {"updates": 24}},
             "playlists": {playlist: {"items": {key: {**row, "skipped": 1} for key, row in on.items()}}},
             "sources": {"weather": {"ok": 22, "failed": 2}},
@@ -1939,6 +1947,10 @@ def test_insights(page, app_url, tmp_path):
     page.locator("#insights-days [data-days='7']").click()
     expect(body.locator(".ins-col")).to_have_count(7)
     expect(page.locator("#insights-days [data-days='7']")).to_have_attribute("aria-pressed", "true")
+    presses = body.locator(".ins-card", has=page.get_by_role("heading", name="Button"))
+    expect(presses.locator(".ins-row")).to_have_count(3)
+    expect(presses.locator(".ins-row", has_text="single press")).to_contain_text("Next item")
+    expect(presses.locator(".ins-row", has_text="double press")).to_contain_text("Does nothing")
     # A tip opens what it is about, and nothing is removed.
     body.locator(".ins-tip", has_text="not shown for 60 days").get_by_role("button", name="Review").click()
     content = page.locator("#ins-content")
