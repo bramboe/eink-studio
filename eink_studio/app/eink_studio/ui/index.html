@@ -458,7 +458,7 @@
   <dialog id="settings-dialog" class="sheet-dialog" aria-labelledby="settings-heading">
     <div class="sheet settings-sheet"><header class="sheet-head"><div class="grow"><p class="eyebrow">E-Ink Studio</p><h2 id="settings-heading">Settings</h2></div><button class="hbtn close-settings" aria-label="Close settings"><svg class="i"><use href="#i-x"/></svg></button></header>
     <nav class="set-nav" aria-label="Settings sections">
-      <a href="#set-appearance">Appearance</a><a href="#set-photos" id="set-photos-link">PicPak colours</a><a href="#set-defaults">New screens</a><a href="#set-ha">Home Assistant</a><a href="#set-sources">Sources</a><a href="#set-library">Library</a><a href="#set-about">About</a>
+      <a href="#set-appearance">Appearance</a><a href="#set-photos" id="set-photos-link">PicPak colours</a><a href="#set-defaults">New screens</a><a href="#set-ha">Home Assistant</a><a href="#set-sources">Sources</a><a href="#set-ai">AI control</a><a href="#set-library">Library</a><a href="#set-about">About</a>
     </nav>
     <div class="sheet-body settings-body">
       <section class="set-card" id="set-appearance">
@@ -506,6 +506,26 @@
       <section class="set-card" id="set-sources">
         <header><h3>Sources</h3><p>Calendars and photo libraries outside Home Assistant.</p></header>
         <div id="source-settings" class="source-list"></div>
+      </section>
+      <section class="set-card" id="set-ai">
+        <header><h3>AI control</h3><p>Let an AI app such as Claude help with your screens. You decide what it may do. While this is off, AI can do nothing here.</p></header>
+        <label class="ai-row ai-main"><span class="grow"><strong>Allow AI control</strong></span><input type="checkbox" class="sw" id="ai-enabled"></label>
+        <div id="ai-options" class="ai-options" hidden>
+          <p class="hint">AI can now look at your library, playlists and rules, and at the screens you choose below, with what is on them. That goes to the AI app you connect. Everything else is off until you switch it on.</p>
+          <h4 class="set-sub">What AI may do</h4><div id="ai-parts" class="ai-list"></div>
+          <h4 class="set-sub">On which screens</h4><div id="ai-screens" class="ai-list"></div>
+          <p class="hint" id="ai-screens-hint"></p>
+          <p class="hint">An item or playlist that is also on another screen cannot be changed by AI. AI can never delete anything, install firmware, see passwords, connect sources, set the round button or change these settings.</p>
+          <div id="ai-assist-row" hidden><h4 class="set-sub">Assist in Home Assistant</h4>
+            <label class="ai-row"><span class="grow"><strong>Also for Assist</strong><small>Everyone who can talk to your assistant can then show things and send messages, if you allow those above. Also choose E-Ink Studio in the settings of your conversation agent, under what it may control.</small></span><input type="checkbox" class="sw" id="ai-assist"></label></div>
+          <h4 class="set-sub">Connect an AI app</h4>
+          <p class="hint">For Claude Code, run this once. Other apps ask for the same address (MCP, streamable HTTP).</p>
+          <div class="ai-command"><code id="ai-command"></code><button type="button" class="btn" id="ai-copy">Copy</button></div>
+          <p class="hint" id="ai-token-hint">Make the token in Home Assistant: your profile → Security → Long-lived access tokens, as an administrator. Such a token opens all of Home Assistant, not only this app, so give it only to an AI app you trust, and delete it there when you stop. After a change here, connect the AI app again to give it the new tools.</p>
+          <p class="hint" id="ai-open-hint">Without Home Assistant the app has no login: every program that can reach this address can use what you allow here.</p>
+          <h4 class="set-sub">What AI changed last</h4><ul id="ai-changes" class="ai-changes"></ul>
+        </div>
+        <p class="hint" id="ai-status" role="status"></p>
       </section>
       <section class="set-card" id="set-library">
         <header><h3>Library</h3><p id="examples-hint"></p></header>

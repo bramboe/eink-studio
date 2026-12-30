@@ -66,6 +66,26 @@ class PicPakApi:
             json={"device_ids": targets, "assignment": {"type": "item", "item_id": design_id}},
         )
 
+    async def async_mcp(self, body: bytes) -> tuple[int, bytes]:
+        """Pass one MCP request on to the app, which decides what AI may do."""
+        try:
+            async with self._session.post(
+                f"{self.base_url}/api/ai/mcp",
+                data=body,
+                headers={**HEADERS, "Content-Type": "application/json"},
+                timeout=aiohttp.ClientTimeout(total=60),
+            ) as response:
+                return response.status, await response.read()
+        except (aiohttp.ClientError, TimeoutError) as err:
+            raise HomeAssistantError(f"E-Ink Studio cannot be reached: {err}") from err
+
+    async def async_assist_tools(self) -> dict:
+        """The tools Assist may use now; none while the user has AI switched off."""
+        return await self._request("GET", "/api/ai/assist")
+
+    async def async_assist_call(self, name: str, arguments: dict) -> dict:
+        return await self._request("POST", "/api/ai/assist", json={"name": name, "arguments": arguments})
+
     async def async_simulator_frame(self) -> bytes:
         """Return the 30,000-byte framebuffer the software simulator currently shows."""
         try:

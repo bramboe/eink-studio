@@ -2048,3 +2048,39 @@ def test_save_what_is_on_the_panel(page, app_url):
     expect(there).to_contain_text("does not know what is on its panel")
     expect(save).to_have_count(0)
     assert not errors
+
+
+def test_ai_control_is_off_until_the_user_allows_it(page, app_url):
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+
+    def saved():
+        with urlopen(app_url + "/api/settings/ai", timeout=5) as answer:
+            return json.load(answer)
+
+    page.set_viewport_size({"width": 375, "height": 812})
+    page.goto(app_url)
+    expect(page.locator("#screen-list .device").first).to_be_attached()  # the app has loaded
+    page.evaluate("document.querySelector('#settings-toggle').click()")
+    card = page.locator("#set-ai")
+    expect(card.locator("#ai-enabled")).not_to_be_checked()
+    expect(card.locator("#ai-options")).to_be_hidden()
+    card.locator("#ai-enabled").check()
+    expect(card.locator("#ai-options")).to_be_visible()
+    expect(card.locator("#ai-parts input:checked")).to_have_count(0)
+    expect(card.locator("#ai-screens input:checked")).to_have_count(0)
+    expect(card.locator("#ai-screens-hint")).to_contain_text("Choose at least one screen")
+    expect(card.locator("#ai-assist-row")).to_be_hidden()  # there is no Home Assistant here
+    expect(card.locator("#ai-command")).to_contain_text(app_url + "/api/ai/mcp")
+    card.locator("[data-ai-part=show]").check()
+    card.locator("[data-ai-part=items]").check()
+    card.locator("[data-ai-screen]").first.check()
+    expect(card.locator("#ai-screens-hint")).to_contain_text("New screens start off")
+    now = saved()
+    assert [key for key, on in now["permissions"].items() if on] == ["show", "items"]
+    assert now["enabled"] and len(now["screens"]) == 1
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    card.locator("#ai-enabled").uncheck()
+    expect(card.locator("#ai-options")).to_be_hidden()
+    assert saved()["enabled"] is False
+    assert errors == []

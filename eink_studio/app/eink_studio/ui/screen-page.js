@@ -417,6 +417,7 @@ function activityTab(d, body) {
       const when = new Date(entry.at), label = dayLabel(when);
       if (label !== day) { day = label; list.append(el("h3", "act-day", label)); group = el("ol", "act-day-list"); list.append(group); }
       const info = describe(entry), row = el("li", "act-row");
+      if (entry.by === "ai") info.sub = info.sub && info.sub !== "Chosen by hand" ? info.sub + " · by AI" : "By AI";
       const thumb = info.item && designById(info.item.id) ? `<img class="act-thumb" alt="" loading="lazy" src="${itemPreview(designById(info.item.id), d)}">` : "";
       row.innerHTML = `<time class="act-time" datetime="${esc(entry.at)}">${esc(time(entry.at))}</time><span class="act-ic">${icon(info.ic)}</span>
         <div class="act-text"><strong>${esc(info.title)}</strong>${info.sub ? `<small>${esc(info.sub)}</small>` : ""}</div>${thumb}`;
