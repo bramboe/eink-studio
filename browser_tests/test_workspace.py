@@ -8,7 +8,7 @@ import subprocess
 import sys
 import threading
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -1969,4 +1969,62 @@ def test_insights(page, app_url, tmp_path):
     page.locator(".dash-insights").click()
     expect(body.locator(".stat")).to_have_count(4)
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    assert not errors
+
+
+def test_save_what_is_on_the_panel(page, app_url):
+    """A frame can have something else on its panel than the screen should show, and the page says so."""
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    now = datetime.now(timezone.utc).isoformat()
+    frame = {"on_panel": None, "waiting_for_checkin": False}
+
+    def devices(route):
+        rows = route.fetch().json()
+        row = next(d for d in rows if d["id"] == "simulator")
+        row |= frame | {"name": "Wall", "firmware": {"mode": "wifi", "version": "0.1.13"}}
+        route.fulfill(json=rows)
+
+    page.goto(app_url + "/#/screens/simulator-red")
+    detail = page.locator("#screen-detail")
+    save = detail.get_by_role("link", name="Save as PNG")
+    # A simulated panel shows everything at once, so there is nothing to tell.
+    detail.get_by_role("button", name="Change content").first.click()
+    picker = page.get_by_role("dialog").filter(has=page.get_by_role("heading", name="Change content"))
+    picker.locator(".choice-card:not(.choice-new)").first.click()
+    picker.get_by_role("button", name="Use", exact=True).click()
+    expect(save).to_be_visible()
+    expect(detail.locator(".sdp-there")).to_have_count(0)
+    with page.expect_download() as download:
+        save.click()
+    assert re.fullmatch(r"Office \d{4}-\d\d-\d\d \d\d\.\d\d\.png", download.value.suggested_filename)
+    assert Path(download.value.path()).read_bytes().startswith(b"\x89PNG")
+
+    page.route("**/api/devices", devices)
+    page.goto(app_url + "/#/screens/simulator")
+    page.reload()
+    there = detail.locator(".sdp-there")
+    expect(there).to_have_text("The app hears at the next check-in what is on the panel.")
+    expect(save).to_have_count(0)
+    image = {"screen": None, "etag": '"0"', "at": now, "confirmed": True}
+    for on_panel, waiting, text in (
+        (
+            image | {"confirmed": False},
+            False,
+            "On the panel: this image, sent just now. The frame confirms it",
+        ),
+        (image, False, "On the panel: this image, reported just now."),
+        (image, True, "On the panel: another image, reported just now."),
+        (image | {"screen": "charging"}, False, "the frame’s own screen “Charging”, reported just now."),
+    ):
+        frame.update(on_panel=on_panel, waiting_for_checkin=waiting)
+        page.reload()
+        expect(there).to_contain_text(text)
+        later = waiting or on_panel["screen"]
+        expect(detail.locator(".sdp-cap")).to_contain_text("Next on" if later else "As on")
+        expect(save).to_have_attribute("href", "api/devices/simulator/panel-image")
+    frame.update(on_panel=image | {"screen": "unknown"})
+    page.reload()
+    expect(there).to_contain_text("does not know what is on its panel")
+    expect(save).to_have_count(0)
     assert not errors

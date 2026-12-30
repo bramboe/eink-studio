@@ -7,7 +7,6 @@ that was added in the app.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 import secrets
@@ -16,11 +15,12 @@ import time
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 
-from . import __version__, battery_log, insights, wifi_frames
+from . import __version__, battery_log, insights, on_panel, wifi_frames
 from .bluetooth_visits import Visits
 from .config import Settings
 from .devices import checkin, count_delivery, get_device, get_device_state, image_path, update_device
 from .frame_updates import Updates
+from .on_panel import etag_of
 from .render import FRAME_BYTES, render_flat
 from .render.identify import identify_image
 from .render.updating import with_updating_label
@@ -58,10 +58,6 @@ def upside_down(frame: bytes) -> bytes:
 
 def _number(value, low: int, high: int) -> int | None:
     return value if type(value) is int and low <= value <= high else None
-
-
-def etag_of(data: bytes) -> str:
-    return f'"{hashlib.sha256(data).hexdigest()[:32]}"'
 
 
 def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, updates=None) -> FastAPI:
@@ -117,12 +113,14 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
         # This firmware does not turn the image itself, so an upside-down frame gets it turned.
         return (upside_down(data) if device["settings"]["rotate_180"] else data), shown
 
-    def delivered(device_id: str, shown: str | None, new: bool = True) -> None:
+    def delivered(device_id: str, shown: str | None, image: bytes | None, after_report: bool) -> None:
+        """`image`: what the frame draws now; None when it had it already."""
         got = {"sent_state": shown}
         if shown == "identify":
             got["identify"] = None  # once is enough; the next check-in brings its content back
-        update_device(settings, device_id, got)
-        if new:
+        device = update_device(settings, device_id, got)
+        if image:
+            on_panel.sent(settings, device_id, image, device["settings"]["rotate_180"], after_report)
             count_delivery(settings, device_id, shown)
 
     @app.get("/")
@@ -171,6 +169,7 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
         etag = etag_of(data)
         if request.headers.get("if-none-match") == etag:
             update_device(settings, device["id"], {"sent_state": shown})
+            on_panel.has(settings, device["id"], data, device["settings"]["rotate_180"])
             return Response(status_code=304, headers={"ETag": etag})
         # The firmware downloads the image without its key, so the address itself is the secret.
         for name in [
@@ -191,7 +190,7 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
         found = downloads.get(name)
         if found is None or found["until"] < time.monotonic():
             raise HTTPException(404, "This image is no longer available")
-        delivered(found["id"], found["shown"])
+        delivered(found["id"], found["shown"], found["data"], after_report=False)
         return Response(found["data"], media_type="application/octet-stream")
 
     @app.get("/api/v1/device/{frame_id}/firmware")
@@ -241,6 +240,7 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
                 settings, device["id"], battery, seen["battery_mv"], seen["usb_host"], moves, pins
             )
             insights.battery(settings, device["id"], battery, seen["charging"])
+        seen["on_panel"] = on_panel.reported(device.get("on_panel"), payload)
         version = payload.get("fw_version")
         if isinstance(version, str) and version:
             seen["firmware"] = {"mode": wifi_frames.MODE, "version": version[:20]}
@@ -280,16 +280,19 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
         now, image, remember = current_frame(device), b"", {}
         etag = None
         if now and len(now[0]) == FRAME_BYTES:
-            etag, remember = etag_of(now[0]), {"shown": now[1], "new": False}
+            etag, remember = etag_of(now[0]), {"shown": now[1], "image": None}
             if report.get("etag") != etag:
-                image, remember["new"] = now[0], True
+                image = remember["image"] = now[0]
+            else:
+                on_panel.has(settings, device_id, now[0], device["settings"]["rotate_180"])
+                device = get_device(settings, device_id)
         answer = take_report(device, report, "bluetooth")
         return {**answer, **({"etag": etag} if image else {})}, image, remember
 
     def bluetooth_delivered(device_id: str, remember: dict) -> None:
         if "shown" in remember:
             try:
-                delivered(device_id, remember["shown"], remember["new"])
+                delivered(device_id, remember["shown"], remember["image"], after_report=True)
             except HTTPException:
                 pass  # removed in the meantime
 

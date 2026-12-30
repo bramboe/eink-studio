@@ -13,7 +13,7 @@ import io
 
 from fastapi.responses import FileResponse, Response
 
-from eink_studio import activity, battery_log, insights, playlist_turns, wifi_frames
+from eink_studio import activity, battery_log, insights, on_panel, playlist_turns, wifi_frames
 from eink_studio.config import Settings
 from eink_studio.schedule import (
     _write as _write_schedule,
@@ -86,6 +86,7 @@ def build_router(
             active = overrides.get(screen["id"])
             screen["override"] = active
             screen["update"] = updates.for_screen(screen)
+            screen["on_panel"] = on_panel.now(screen)
             assignment = (active or {}).get("assignment") or screen.get("assignment") or {}
             playlist = playlists.get(assignment.get("playlist_id"))
             if playlist:
@@ -387,6 +388,7 @@ def build_router(
         if device.get("ble_address"):
             await send_to_device(device, frame)
             update_device(settings, device_id, {"sent_state": None})  # its own content is off the panel
+            on_panel.sent(settings, device_id, frame, turned=False, after_report=True)
             count_delivery(settings, device_id, None)
         return {"number": number, "colour": device.get("case_color"), "sent": bool(device.get("ble_address"))}
 
@@ -406,6 +408,7 @@ def build_router(
             frame = start.frame
         result = await send_to_device(device, frame)
         update_device(settings, device_id, {"sent_state": shown})
+        on_panel.sent(settings, device_id, frame, turned=False, after_report=True)
         count_delivery(settings, device_id, shown)
         return result
 
@@ -965,6 +968,17 @@ def build_router(
                 raise HTTPException(404, "This screen has no displayed item yet")
             return Response(start.preview, media_type="image/png")
         return FileResponse(path, media_type="image/png")
+
+    @router.get("/api/devices/{device_id}/panel-image")
+    async def panel_image(device_id: str) -> Response:
+        """What is on the panel of a frame (PNG), which can differ from what the screen should show."""
+        device = get_device(settings, device_id)
+        if not wifi_frames.is_wifi_frame(device) and not device.get("ble_address"):
+            return await device_preview(device_id)  # a simulated panel has everything at once
+        image = on_panel.picture(settings, device)
+        if image is None:
+            raise HTTPException(404, "The app does not know what is on this panel yet")
+        return Response(image, media_type="image/png", headers={"Cache-Control": "no-store"})
 
     @router.get("/api/devices/{device_id}/frame")
     async def device_frame(device_id: str) -> Response:

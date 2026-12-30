@@ -32,6 +32,8 @@ Service `8f3be200-6c1e-4d52-9a07-e1c55f2d10a0`, with `…e201` to read from and 
 | 4 | app | 4 bytes with the length, then sealed: 2 bytes with the length of the JSON, the JSON, and 30,000 bytes of image or nothing |
 | 5 | frame | `01` accepted, `00` refused |
 
+The report says what is on the panel: `etag` for an image from the app, or `screen` for one of the frame's own, with the `value` on it and `stays` when a new image will not replace it yet. Over Wi-Fi it is the same.
+
 Integers are big-endian. Only after step 5 does the app count the image as shown.
 
 ## Security
