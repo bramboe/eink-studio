@@ -111,7 +111,7 @@ function updateNote(d) {
     box.append(b);
   };
   const start = label => act(label, "POST", "The frame updates at its next check-in.");
-  if (u.how === "again") say(`Firmware ${u.version} is available.`, "This version cannot update itself yet. Install it once more; after that, updates arrive over Wi-Fi. Installed over Bluetooth? Hold the button for 20 seconds until the original firmware is back, then open Add screen. Installed over USB? The app cannot replace that version; it has to be installed from a computer.");
+  if (u.how === "again") say(`Firmware ${u.version} is available.`, "The version on this frame cannot take it over Wi-Fi. Install it once more by hand; after that, updates arrive over Wi-Fi again. Do not remove this screen, so it keeps its name and content. Installed over Bluetooth? Hold the button for 20 seconds until the original firmware is back, open Add screen and install the firmware. Then choose Change Wi-Fi there. Installed over USB? The app cannot replace that version; it has to be installed from a computer.");
   else if (u.state === "installing") say(`Installing firmware ${u.version}.`, "This takes a few minutes. The frame keeps showing its image and restarts by itself.");
   else if (u.state === "waiting") {
     say(`Firmware ${u.version} is ready.`, u.charge_first ? "The frame waits until its battery is at 40% or more. Charge it." : "The frame fetches it at its next check-in. Tap its button to start now.");

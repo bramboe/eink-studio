@@ -9,6 +9,7 @@
 #include "defaults.h"
 #include "framebuf.h"
 #include "power.h"
+#include "screens.h"
 #include "updater.h"
 #include "wifi_manager.h"
 
@@ -199,8 +200,21 @@ static bool read_offer(const cJSON *update) {
 static int s_charging_from = -1;
 void app_link_charging(int from_pct) { s_charging_from = from_pct; }
 
+static bool s_screen_stays;
+void app_link_screen_stays(bool stays) { s_screen_stays = stays; }
+
+// What is on the panel now. An image that comes with this visit is drawn after it, so the next report tells.
+static void add_panel(cJSON *body) {
+    char etag[CONFIG_ETAG_MAX];
+    config_get_etag(etag);
+    if (etag[0]) { cJSON_AddStringToObject(body, "etag", etag); return; }
+    cJSON_AddStringToObject(body, "screen", screen_name(config_get_splash()));
+    if (screen_value()[0]) cJSON_AddStringToObject(body, "value", screen_value());
+    if (s_screen_stays) cJSON_AddTrueToObject(body, "stays");
+}
+
 // How this frame is doing. free() the text.
-static char *make_report(press_t press, const char *problem, int rssi, const char *etag) {
+static char *make_report(press_t press, const char *problem, int rssi) {
     cJSON *body = cJSON_CreateObject();
     int mv = power_battery_mv();
     if (mv > 0) {
@@ -219,7 +233,7 @@ static char *make_report(press_t press, const char *problem, int rssi, const cha
         cJSON_AddItemToArray(pins, cJSON_CreateNumber(spare[i].level));
     }
     if (rssi < 0) cJSON_AddNumberToObject(body, "rssi", rssi);
-    if (etag && etag[0]) cJSON_AddStringToObject(body, "etag", etag);
+    add_panel(body);
     cJSON_AddStringToObject(body, "fw_version", FW_VERSION);
     cJSON_AddTrueToObject(body, "bluetooth");   // this version can also visit that way
     cJSON_AddTrueToObject(body, "double_press");   // and knows this press
@@ -254,7 +268,7 @@ static bool report(const char *server, const char *id, const char *token, press_
                    uint32_t *next_s) {
     char path[CONFIG_ID_MAX + 40];
     snprintf(path, sizeof path, "/api/v1/device/%s/status", id);
-    char *text = make_report(press, problem, wifi_rssi(), NULL);
+    char *text = make_report(press, problem, wifi_rssi());
     if (!text) return false;
     int status;
     cJSON *json = call_json(server, path, token, NULL, text, &status, NULL);
@@ -286,13 +300,12 @@ link_result_t app_link_visit(press_t press, uint32_t *next_s) {
 }
 
 link_result_t app_link_bluetooth(press_t press, const char *problem, uint32_t *next_s) {
-    char id[CONFIG_ID_MAX], token[CONFIG_TOKEN_MAX], etag[CONFIG_ETAG_MAX];
+    char id[CONFIG_ID_MAX], token[CONFIG_TOKEN_MAX];
     *next_s = 0;
     s_new_etag[0] = '\0';
     config_get_link(id, token);
     if (!token[0]) return LINK_FAILED;
-    config_get_etag(etag);
-    char *text = make_report(press, problem, 0, etag);
+    char *text = make_report(press, problem, 0);
     if (!text) return LINK_FAILED;
     uint8_t *answer = NULL;
     const uint8_t *image = NULL;

@@ -139,7 +139,7 @@ async function wifiNext() {
   }
   if (asking) { step.code = body.code; askNetwork(answer); return; }
   clearWifi();
-  if (step.row.already_added) { $("#screen-dialog").close(); toast(step.row.name + " is on Wi-Fi. It shows its content again within a minute or so."); return; }
+  if (step.row.already_added) { if (together) openSeveral(true); else $("#screen-dialog").close(); toast(step.row.name + " is on Wi-Fi. It shows its content again within a minute or so."); return; }
   waitForFrame(step.row);
 }
 // It restarts and then calls in over Wi-Fi, usually within ten seconds.
@@ -434,7 +434,9 @@ async function watchSeveral() {
 }
 function severalFrames() {
   const frames = new Map();
-  for (const row of several.rows) if (!row.already_added) frames.set(row.address, { address: row.address, name: row.name, row, ready: ["studio", "wifi"].includes(row.kind) ? row : null });
+  // A screen whose frame was just installed again only has to go back on Wi-Fi.
+  const back = row => row.kind === "studio" && several.jobs.some(j => j.address === row.address && j.state === "done");
+  for (const row of several.rows) if (!row.already_added || back(row)) frames.set(row.address, { address: row.address, name: row.name, row, ready: ["studio", "wifi"].includes(row.kind) ? row : null });
   for (const job of several.jobs) {
     const there = frames.get(job.address), ready = there?.ready;
     // A frame with our firmware asks for its code, whatever became of its installation.
