@@ -1050,6 +1050,7 @@ body[data-page=playlists] .content-head [data-upload],body[data-page=playlists] 
 .sdp-rules{margin:0;font-size:13px;color:var(--mute)}
 .sdp-rules b{color:var(--fg);font-weight:500}
 .sdp-row-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:2px}
+.sdp-row-actions a{text-decoration:none}
 .sdp-card{padding:16px 18px;display:flex;flex-direction:column;gap:8px}
 .sdp-card h2{margin:0;font-size:15px}
 .sdp-rows{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 14px;margin:4px 0 0;font-size:14px}

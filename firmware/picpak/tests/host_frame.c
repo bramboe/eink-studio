@@ -1,5 +1,6 @@
 // The frame's side of the encrypted setup, on a computer: the same ESP-IDF code, spoken to over stdin.
-//   "start CODE LIMIT", "raw" (without our guard), "open", "session HEX", "app HEX", "screen BASE CODE NAME OUT"
+//   "start CODE LIMIT", "raw" (without our guard), "open", "session HEX", "app HEX", "screen BASE CODE NAME OUT",
+//   "filled BASE NAME VALUE VERSION OUT" (_ in the value for a space), "splash NUMBER"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -42,7 +43,7 @@ int main(void) {
     protocomm_security_t security;
     protocomm_security_handle_t handle = NULL;
     while (fgets(line, sizeof line, stdin)) {
-        char a[64], b[64], c[1024], d[1024];
+        char a[64], b[64], c[1024], d[1024], version[20];
         unsigned limit;
         uint8_t *out = NULL;
         ssize_t out_len = 0;
@@ -163,6 +164,21 @@ int main(void) {
             if (security.decrypt(handle, 1, in, (ssize_t)n, &plain, &plain_len) ||
                 security.encrypt(handle, 1, plain, plain_len, &out, &out_len)) printf("refused\n"), fflush(stdout);
             else answer(out, out_len);
+        } else if (sscanf(line, "splash %u", &limit) == 1) {
+            printf("%s\n", screen_name((splash_t)limit)); fflush(stdout);
+        } else if (sscanf(line, "filled %1023s %63s %63s %19s %1023s", c, b, a, version, d) == 5) {
+            FILE *f = fopen(c, "rb");
+            if (!f || fread(base, 1, sizeof base, f) != sizeof base) return 2;
+            fclose(f);
+            char name[80];
+            snprintf(name, sizeof name, "PicPak %s", b);
+            for (char *s = a; *s; s++) if (*s == '_') *s = ' ';
+            screen_compose(fb, base, NULL, name);
+            screen_fill(fb, a, version);
+            f = fopen(d, "wb");
+            if (!f || fwrite(fb, 1, sizeof fb, f) != sizeof fb) return 3;
+            fclose(f);
+            printf("ok\n"); fflush(stdout);
         } else if (sscanf(line, "screen %1023s %63s %63s %1023s", c, a, b, d) == 4) {
             FILE *f = fopen(c, "rb");
             if (!f || fread(base, 1, sizeof base, f) != sizeof base) return 2;

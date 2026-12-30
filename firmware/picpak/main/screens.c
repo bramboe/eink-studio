@@ -7,9 +7,11 @@
 #include "defaults.h"
 #include "epd_driver.h"
 #include "framebuf.h"
+#include "esp_attr.h"
 #include "esp_log.h"
 #include "esp_mac.h"
 #include <stdio.h>
+#include <string.h>
 
 static const char *TAG = "screens";
 
@@ -21,10 +23,8 @@ extern const uint8_t _binary_screen_computer_bin_start[];
 extern const uint8_t _binary_screen_charging_bin_start[];
 extern const uint8_t _binary_screen_charged_bin_start[];
 
-// Keep in step with VALUES_AT in tools/make_screens.py.
-#define VALUE_X    130
-#define BATTERY_Y  116
-#define FIRMWARE_Y 142
+RTC_DATA_ATTR static char s_value[24];   // stays as long as the panel is left alone
+const char *screen_value(void) { return s_value; }
 
 void screen_frame_name(char out[16]) {
     uint8_t mac[6] = {0};
@@ -48,6 +48,7 @@ static esp_err_t paint(splash_t which) {
 }
 
 static esp_err_t show(splash_t which, const uint8_t *base, const char *code) {
+    s_value[0] = '\0';
     compose(base, code);
     return paint(which);
 }
@@ -60,9 +61,9 @@ esp_err_t screen_show_ready(void) { return show(SPLASH_READY, _binary_screen_rea
 esp_err_t screen_show_battery(void) { return show(SPLASH_LOW_BATTERY, _binary_screen_battery_bin_start, NULL); }
 
 static esp_err_t show_values(splash_t which, const uint8_t *base, const char *value) {
+    strlcpy(s_value, value, sizeof s_value);
     compose(base, NULL);
-    screen_put(framebuf(), VALUE_X, BATTERY_Y, value);
-    screen_put(framebuf(), VALUE_X, FIRMWARE_Y, FW_VERSION);
+    screen_fill(framebuf(), value, FW_VERSION);
     return paint(which);
 }
 

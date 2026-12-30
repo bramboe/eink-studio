@@ -5,12 +5,14 @@
 #pragma once
 
 #ifndef FW_VERSION
-#define FW_VERSION                 "0.1.12"
+#define FW_VERSION                 "0.1.13"
 #endif
 #define DEVICE_KIND                "picpak_studio"   // how the app recognises this firmware
 
 // Updates are only accepted with a signature from the owner of this key (tools/signing.py).
-#define UPDATE_KEY                 "043ff691f5d909f2d60f194f70c0296124c81f98d362beb8a5b0081b4315028d178663608d2825cfe62649b490b60b16d6eff2908ef1d75291a29709790de3456e"
+// New since 0.1.13: the one before it was lost, so older versions refuse what is signed now. When it changes, FIRST
+// in the app's frame_updates.py has to follow.
+#define UPDATE_KEY                 "04f0fb4680b90d53026245c78419e9e8c8fbf68088501123631a6d7ac012b401c442655a2d4d06fcb5ca6ef24466cce5c106ff0fa469fe8ea1f768a6a3f52655c9"
 #define UPDATE_MIN_BATTERY         40                // percent, as for an installation over Bluetooth
 #define TRIAL_VISITS               4                 // tries to reach the app before the previous version returns
 #define TRIAL_PAUSE_MS             5000

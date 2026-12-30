@@ -350,6 +350,8 @@ void app_main(void) {
         run_setup();
     }
 
+    app_link_screen_stays(s_charge_shown && !charge_screen_over(charge));
+
     bool trial = config_is_set_up() && updater_on_trial();
     if (s_update_next && gesture == BTN_GESTURE_NONE && !trial) update_wake();
 

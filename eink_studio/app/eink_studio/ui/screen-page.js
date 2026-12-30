@@ -1,4 +1,4 @@
-import { $, state, enc, esc, icon, HOUSINGS, panelOf, isPortrait, ORIENTATIONS, itemPreview, CONNECTIONS, INK_HEX, isFrame, isWifi, connectionOf } from "./state.js";
+import { $, state, ago, enc, esc, icon, HOUSINGS, panelOf, isPortrait, ORIENTATIONS, itemPreview, CONNECTIONS, INK_HEX, isFrame, isWifi, connectionOf } from "./state.js";
 import { checkinChoices, api, json, toast, designById, playlistById, intervalLabel } from "./api.js";
 import { settingsLabel } from "./playlist-times.js";
 import { renderAll, refresh, setPage } from "./navigation.js";
@@ -111,7 +111,7 @@ function updateNote(d) {
     box.append(b);
   };
   const start = label => act(label, "POST", "The frame updates at its next check-in.");
-  if (u.how === "again") say(`Firmware ${u.version} is available.`, "This version cannot update itself yet. Install it once more; after that, updates arrive over Wi-Fi. Installed over Bluetooth? Hold the button for 20 seconds until the original firmware is back, then open Add screen. Installed over USB? The app cannot replace that version; it has to be installed from a computer.");
+  if (u.how === "again") say(`Firmware ${u.version} is available.`, "The version on this frame cannot take it over Wi-Fi. Install it once more by hand; after that, updates arrive over Wi-Fi again. Do not remove this screen, so it keeps its name and content. Installed over Bluetooth? Hold the button for 20 seconds until the original firmware is back, open Add screen and install the firmware. Then choose Change Wi-Fi there. Installed over USB? The app cannot replace that version; it has to be installed from a computer.");
   else if (u.state === "installing") say(`Installing firmware ${u.version}.`, "This takes a few minutes. The frame keeps showing its image and restarts by itself.");
   else if (u.state === "waiting") {
     say(`Firmware ${u.version} is ready.`, u.charge_first ? "The frame waits until its battery is at 40% or more. Charge it." : "The frame fetches it at its next check-in. Tap its button to start now.");
@@ -122,6 +122,18 @@ function updateNote(d) {
     if (!u.charge_first) start("Update firmware");
   }
   return box;
+}
+
+/* What is on the panel can differ from what the screen should show: a frame still has the image before it, or a screen of its own. */
+const OWN_SCREENS = { setup: "Enter this code in the app", accepted: "Code accepted", ready: "Connected to Wi-Fi", battery: "Battery empty", computer: "Connected to a computer", charging: "Charging", charged: "Fully charged" };
+function onPanel(d) {
+  const p = d.on_panel;
+  if (!isFrame(d)) return { saves: !!screenView(d).src, line: "" };
+  if (!p) return { line: isWifi(d) ? "The app hears at the next check-in what is on the panel." : "The app knows what is on the panel once it has sent an image." };
+  if (p.screen === "unknown") return { line: `The frame does not know what is on its panel (reported ${ago(p.at)}). Its last refresh may have been interrupted.` };
+  const what = p.screen ? `the frame’s own screen “${OWN_SCREENS[p.screen]}”` : d.waiting_for_checkin || d.needs_send ? "another image" : "this image";
+  const when = p.confirmed ? `reported ${ago(p.at)}` : `sent ${ago(p.at)}`;
+  return { saves: true, line: `On the panel: ${what}, ${when}.${p.confirmed || !isWifi(d) ? "" : " The frame confirms it at its next check-in."}` };
 }
 
 /* ---------- Overview ---------- */
@@ -191,6 +203,14 @@ function overview(d, body) {
   const change = el("button", "btn tint", "Change content"); change.type = "button"; change.onclick = () => picker([d]);
   acts.append(change);
   if (pl) { const p = el("button", "btn text", d.paused ? "Resume" : "Pause"); p.type = "button"; p.onclick = () => command(d, { action: d.paused ? "resume" : "pause" }).catch(e => toast(e.message)); acts.append(p); }
+  const there = onPanel(d);
+  if (there.saves) {
+    const save = el("a", "btn text", "Save as PNG"), at = new Date(d.on_panel?.at || Date.now()), two = n => String(n).padStart(2, "0");
+    save.href = `api/devices/${enc(d.id)}/panel-image`;
+    save.download = `${d.name} ${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())} ${two(at.getHours())}.${two(at.getMinutes())}.png`;
+    save.title = "Save what is on the panel as a picture"; acts.append(save);
+  }
+  if (there.line) next.append(el("p", "sdp-rules sdp-there", there.line));
   next.append(acts);
 
   // Details and check-in, beside it.
@@ -230,7 +250,8 @@ function renderOverviewImage(d) {
   frame.style.setProperty("--h", hs.h); frame.classList.toggle("light", d.case_color === "white");
   frame.classList.toggle("portrait", isPortrait(d)); panel.classList.toggle("portrait", isPortrait(d));
   const shown = d.current_item && designById(d.current_item.id), orig = state.showOriginals && shown?.has_original;
-  $("#screen-detail .sdp-cap").textContent = orig ? "Original" : `As on the panel · ${panelOf(d).colour_label}, dithered`;
+  const later = isFrame(d) && (d.on_panel?.screen || d.waiting_for_checkin || d.needs_send);
+  $("#screen-detail .sdp-cap").textContent = orig ? "Original" : `${later ? "Next on the panel" : "As on the panel"} · ${panelOf(d).colour_label}, dithered`;
   const b = $("#screen-detail .sdp-orig"), label = state.showOriginals ? "Show as on the screen" : "Show originals";
   b.setAttribute("aria-pressed", String(!!state.showOriginals)); b.title = label; b.setAttribute("aria-label", label);
 }

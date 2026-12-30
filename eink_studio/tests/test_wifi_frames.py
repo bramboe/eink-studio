@@ -377,7 +377,7 @@ class UpdateTests(Paired, unittest.TestCase):
         self.image = bytes(range(256)) * 250  # two whole parts and a bit
         firmware = {
             "app": self.image,
-            "update": {"version": "0.1.9", "size": len(self.image), "sha256": "ab", "signature": "cd"},
+            "update": {"version": "0.1.14", "size": len(self.image), "sha256": "ab", "signature": "cd"},
         }
         patcher = patch("eink_studio.main.Updates", lambda: frame_updates.Updates(lambda: firmware))
         with patcher:
@@ -386,7 +386,7 @@ class UpdateTests(Paired, unittest.TestCase):
         self.frame.pair()  # it was added, so now it gets its key
         self.report()
 
-    def report(self, version="0.1.5", battery=80, **extra):
+    def report(self, version="0.1.13", battery=80, **extra):
         body = {"battery_pct": battery, "rssi": -50, "fw_version": version, **extra}
         path = f"/api/v1/device/{self.frame.id}/status"
         reply = self.lan.post(path, json=body, headers=self.frame.auth())
@@ -409,14 +409,14 @@ class UpdateTests(Paired, unittest.TestCase):
         self.assertEqual(self.update()["state"], None)
         self.assertEqual(self.part(0).status_code, 404)
         self.assertEqual(self.ask(), 200)
-        self.assertEqual(self.report()["version"], "0.1.9")
+        self.assertEqual(self.report()["version"], "0.1.14")
         self.assertEqual(self.part(0, Authorization="Bearer nope").status_code, 401)
         parts = [self.part(n) for n in range(3)]
         self.assertEqual(self.update()["state"], "installing")
         self.assertEqual(b"".join(p.content for p in parts), self.image)
         for wrong in (3, -1, "x", "", "99999", "²"):
             self.assertEqual(self.part(wrong).status_code, 404, wrong)
-        self.assertIsNone(self.report("0.1.9"))
+        self.assertIsNone(self.report("0.1.14"))
         self.assertIsNone(self.update())
         self.assertEqual(self.part(0).status_code, 404)
 
@@ -460,11 +460,11 @@ class UpdateTests(Paired, unittest.TestCase):
         self.assertEqual(everyone(), [self.id])
         self.assertEqual(self.update()["state"], "waiting")
         self.assertEqual(everyone(), [])  # asked already
-        self.assertEqual(self.report()["version"], "0.1.9")
+        self.assertEqual(self.report()["version"], "0.1.14")
         self.report(update_error="signature")
         self.assertEqual(everyone(), [])
         self.assertEqual(self.update()["state"], "failed")
-        self.report("0.1.4")
+        self.report("0.1.12")
         self.assertEqual(everyone(), [])
 
     def look(self):
@@ -474,7 +474,7 @@ class UpdateTests(Paired, unittest.TestCase):
         return Image.frombytes("L", (400, 300), bytes(unpack(frame)))
 
     def next_visit(self, **extra):
-        body = {"battery_pct": 80, "rssi": -50, "fw_version": "0.1.5", **extra}
+        body = {"battery_pct": 80, "rssi": -50, "fw_version": "0.1.13", **extra}
         path = f"/api/v1/device/{self.frame.id}/status"
         return self.lan.post(path, json=body, headers=self.frame.auth()).json()["next_poll_s"]
 
@@ -491,7 +491,7 @@ class UpdateTests(Paired, unittest.TestCase):
         for number in range(3):
             self.part(number)
         self.assertEqual(self.look(), plain)  # the first visit of the new version
-        self.report("0.1.9")
+        self.report("0.1.14")
         self.assertEqual(self.look(), plain)
 
     def test_the_label_leaves_when_the_update_stops(self):
@@ -517,10 +517,10 @@ class UpdateTests(Paired, unittest.TestCase):
         self.assertEqual(set(label.tobytes()), {0, 1})
 
     def test_versions_that_cannot_update_themselves(self):
-        self.report("0.1.4")
+        self.report("0.1.12")
         self.assertEqual(self.update()["how"], "again")
         self.assertEqual(self.ask(), 409)
-        for version in ("0.1.9", "0.2.0", "0.9.17", "odd"):
+        for version in ("0.1.14", "0.2.0", "0.9.17", "odd"):
             self.report(version)
             self.assertIsNone(self.update(), version)
             self.assertEqual(self.ask(), 409)

@@ -130,6 +130,25 @@ class InsightsTests(Paired, unittest.TestCase):
         # 61 to 58, then charged, then 88 to 87; the 62 was only noise.
         self.assertEqual(self.row("screens", device)["battery"], 4)
 
+    def test_presses_by_kind_and_what_they_did(self):
+        device = self.add()
+        self.frame.wake()
+        settings = self.device(device)["settings"]
+        settings["button"]["double"] = {"action": "none"}
+        self.client.put(f"/api/devices/{device}/settings", json=settings)
+        for press in ("right", "right", "double", "refresh"):
+            self.frame.tap(press)
+            self.frame.wake(lost_answer=True)  # told twice, counted once
+        self.client.post(
+            f"/api/devices/{device}/press", json={"press": "single", "try_action": {"action": "none"}}
+        )  # only tried out in the app
+        row = self.row("screens", device)
+        self.assertEqual(row["presses"], 4)
+        long = settings["button"]["long"]["action"]
+        self.assertEqual(
+            row["buttons"], {"single": {"next_item": 2}, "double": {"none": 1}, "long": {long: 1}}
+        )
+
     def test_the_period_and_the_one_before(self):
         insights.refreshed(self.settings, "gone", "x", {"cause": "rule", "rule": "r"})
         self.later(days=10)
@@ -143,7 +162,7 @@ class InsightsTests(Paired, unittest.TestCase):
         self.assertEqual(self.client.get("/api/insights?days=8").status_code, 422)
         self.later(days=400)
         self.assertEqual(self.seen(90)["totals"]["refreshes"], 0)
-        insights.pressed(self.settings, "gone")
+        insights.pressed(self.settings, "gone", "single", "next_item")
         kept = sorted(path.name for path in (self.settings.data_dir / "insights").glob("2026-*.json"))
         self.assertFalse([name for name in kept if name < "2026-03-20"], kept)
 

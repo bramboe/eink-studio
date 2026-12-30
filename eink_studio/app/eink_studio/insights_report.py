@@ -146,6 +146,7 @@ def report(settings: Settings, days: int) -> dict:
                 "name": row["name"],
                 "real": bool(row.get("ble_address")) or is_wifi_frame(row),
                 **{key: own.get(key, 0) for key in ("refreshes", "checkins", "missed", "presses", "battery")},
+                "buttons": own.get("buttons", {}),
                 "measured": row.get("battery_percent") is not None,
                 "most": max(on, key=on.get) if on else None,
                 "playlists": own.get("playlists", {}),

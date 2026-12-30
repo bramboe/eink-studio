@@ -7,6 +7,7 @@ import asyncio
 import base64
 import hashlib
 import importlib
+import io
 import json
 import logging
 import secrets
@@ -18,11 +19,14 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from cryptography.exceptions import InvalidTag
+from PIL import Image, ImageChops
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "app"), str(Path(__file__).resolve().parent)]
 from eink_studio import wifi_frames  # noqa: E402
 from eink_studio.bluetooth_visits import HELLO, keys_for  # noqa: E402
 from eink_studio.devices import update_device  # noqa: E402
+from eink_studio.render.frame_screens import own_screen  # noqa: E402
+from test_on_panel import seen_from_the_front  # noqa: E402
 from test_wifi_frames import MAC, Paired  # noqa: E402
 
 INTEGRATION = (
@@ -277,12 +281,67 @@ class VisitTests(Paired, unittest.TestCase):
         update = {"version": "0.9.0", "size": 1, "sha256": "00", "signature": "00"}
         with patch("eink_studio.frame_updates.Updates.offer", return_value=update):
             update_device(self.settings, self.device_id, {"firmware_update": offer})
+            self.radio.report["fw_version"] = (
+                "0.1.12"  # knows only the old signing key, so it would refuse this
+            )
+            self.wake()
+            self.assertNotIn("update", self.radio.answer)
+            self.assertEqual(self.screen()["update"]["how"], "again")
+            self.assertIsNone(self.screen()["update"]["state"])  # nothing keeps waiting for it
+            update_device(self.settings, self.device_id, {"firmware_update": offer})
+            self.radio.report["fw_version"] = "0.1.13"
             self.wake()
             self.assertEqual(self.radio.answer["update"], update)
             self.radio.report["update_error"] = "wifi"
             self.wake()
             self.assertNotIn("update", self.radio.answer)
             self.assertIn("only goes over Wi-Fi", self.screen()["update"]["problem"])
+
+    def test_the_frame_tells_what_is_on_its_panel(self):
+        def told():
+            there = self.screen()["on_panel"]
+            return there["screen"], there["confirmed"]
+
+        def picture():
+            reply = self.client.get(f"/api/devices/{self.device_id}/panel-image")
+            return Image.open(io.BytesIO(reply.content)).convert("RGB")
+
+        self.wake()
+        self.assertEqual(told(), (None, False))
+        self.wake()
+        self.assertEqual(told(), (None, True))
+        self.assertIsNone(ImageChops.difference(picture(), seen_from_the_front(self.radio.panel)).getbbox())
+        self.radio.report = {
+            "fw_version": "0.1.13",
+            "battery_pct": 61,
+            "screen": "charged",
+            "value": "1 h 5 min",
+            "stays": True,
+        }
+        self.wake()
+        self.assertEqual(told(), ("charged", True))
+        wanted = own_screen("charged", "PicPak 33:9E", "1 h 5 min", "0.1.13").preview_image()
+        self.assertIsNone(ImageChops.difference(picture(), wanted).getbbox())
+
+    def test_the_longest_report_fits(self):
+        report = {
+            "battery_pct": 100,
+            "charging": False,
+            "battery_mv": 4180,
+            "usb_host": False,
+            "moves": 999,
+            "pins": [3300, 1, 3300, 1],
+            "screen": "charging",
+            "value": "9999 h 59 min",
+            "stays": True,
+            "fw_version": "0.1.13",
+            "bluetooth": True,
+            "double_press": True,
+            "update_error": "signature",
+            "button": "refresh",
+            "button_event_id": 2**32 - 1,
+        }
+        self.assertLessEqual(len(json.dumps(report, separators=(",", ":"))), 460)  # BLE_REPORT_MAX
 
     def test_a_new_key_for_the_frame_ends_the_old_one(self):
         wifi_frames.allow_again(self.settings, self.device_id)

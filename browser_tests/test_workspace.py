@@ -8,7 +8,7 @@ import subprocess
 import sys
 import threading
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -1124,6 +1124,26 @@ def test_install_on_several_frames(page, app_url):
     expect(page.locator("#fw-unfinished")).to_contain_text("On 1 frame")
     page.locator("#fw-unfinished").get_by_role("button", name="View").click()
     expect(frames.nth(1)).to_contain_text("Hold its round button")
+
+    # Installed again, with its screen still in the app: it only has to go back on Wi-Fi.
+    def join(route):
+        code_only = set(route.request.post_data_json) == {"code"}
+        networks = {"networks": [{"ssid": "Home", "rssi": -50, "open": True}]}
+        route.fulfill(json=networks if code_only else {"connected": True})
+
+    page.route("**/api/devices/discovered/*/wifi", join)
+    rows[0]["already_added"] = True
+    page.locator("#screen-back").click()
+    page.locator("#fw-unfinished").get_by_role("button", name="View").click()
+    expect(frames.nth(0)).to_contain_text("Installed. Now connect it to your Wi-Fi.")
+    page.get_by_role("button", name="Set up picpak-00:01").click()
+    page.locator("#wifi-code").fill("123456")
+    go.click()
+    expect(page.locator("#wifi-ssid")).to_be_visible()
+    rows.pop(0)
+    go.click()
+    expect(page.locator("#toast")).to_contain_text("shows its content again")
+    expect(frames.nth(0)).to_contain_text("Hold its round button")
     assert not errors, errors
 
 
@@ -1910,7 +1930,15 @@ def _use(tmp_path, page, app_url):
         on = {items[0]: {"shown": 6, "seconds": 40000}, items[1]: {"shown": 5, "seconds": 30000}}
         day = {
             "causes": {"playlist": 9 + ago % 5, "data": 4 + ago % 3, "rule": ago % 2, "hand": ago % 4 // 3},
-            "screens": {screens[0]: {"refreshes": 14, "items": on, "playlists": {playlist: 9}}},
+            "screens": {
+                screens[0]: {
+                    "refreshes": 14,
+                    "items": on,
+                    "playlists": {playlist: 9},
+                    "presses": 4,
+                    "buttons": {"single": {"next_item": 2}, "double": {"none": 1}},
+                }
+            },
             "items": {items[1]: {"updates": 24}},
             "playlists": {playlist: {"items": {key: {**row, "skipped": 1} for key, row in on.items()}}},
             "sources": {"weather": {"ok": 22, "failed": 2}},
@@ -1939,6 +1967,10 @@ def test_insights(page, app_url, tmp_path):
     page.locator("#insights-days [data-days='7']").click()
     expect(body.locator(".ins-col")).to_have_count(7)
     expect(page.locator("#insights-days [data-days='7']")).to_have_attribute("aria-pressed", "true")
+    presses = body.locator(".ins-card", has=page.get_by_role("heading", name="Button"))
+    expect(presses.locator(".ins-row")).to_have_count(3)
+    expect(presses.locator(".ins-row", has_text="single press")).to_contain_text("Next item")
+    expect(presses.locator(".ins-row", has_text="double press")).to_contain_text("Does nothing")
     # A tip opens what it is about, and nothing is removed.
     body.locator(".ins-tip", has_text="not shown for 60 days").get_by_role("button", name="Review").click()
     content = page.locator("#ins-content")
@@ -1957,6 +1989,64 @@ def test_insights(page, app_url, tmp_path):
     page.locator(".dash-insights").click()
     expect(body.locator(".stat")).to_have_count(4)
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    assert not errors
+
+
+def test_save_what_is_on_the_panel(page, app_url):
+    """A frame can have something else on its panel than the screen should show, and the page says so."""
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    now = datetime.now(timezone.utc).isoformat()
+    frame = {"on_panel": None, "waiting_for_checkin": False}
+
+    def devices(route):
+        rows = route.fetch().json()
+        row = next(d for d in rows if d["id"] == "simulator")
+        row |= frame | {"name": "Wall", "firmware": {"mode": "wifi", "version": "0.1.13"}}
+        route.fulfill(json=rows)
+
+    page.goto(app_url + "/#/screens/simulator-red")
+    detail = page.locator("#screen-detail")
+    save = detail.get_by_role("link", name="Save as PNG")
+    # A simulated panel shows everything at once, so there is nothing to tell.
+    detail.get_by_role("button", name="Change content").first.click()
+    picker = page.get_by_role("dialog").filter(has=page.get_by_role("heading", name="Change content"))
+    picker.locator(".choice-card:not(.choice-new)").first.click()
+    picker.get_by_role("button", name="Use", exact=True).click()
+    expect(save).to_be_visible()
+    expect(detail.locator(".sdp-there")).to_have_count(0)
+    with page.expect_download() as download:
+        save.click()
+    assert re.fullmatch(r"Office \d{4}-\d\d-\d\d \d\d\.\d\d\.png", download.value.suggested_filename)
+    assert Path(download.value.path()).read_bytes().startswith(b"\x89PNG")
+
+    page.route("**/api/devices", devices)
+    page.goto(app_url + "/#/screens/simulator")
+    page.reload()
+    there = detail.locator(".sdp-there")
+    expect(there).to_have_text("The app hears at the next check-in what is on the panel.")
+    expect(save).to_have_count(0)
+    image = {"screen": None, "etag": '"0"', "at": now, "confirmed": True}
+    for on_panel, waiting, text in (
+        (
+            image | {"confirmed": False},
+            False,
+            "On the panel: this image, sent just now. The frame confirms it",
+        ),
+        (image, False, "On the panel: this image, reported just now."),
+        (image, True, "On the panel: another image, reported just now."),
+        (image | {"screen": "charging"}, False, "the frame’s own screen “Charging”, reported just now."),
+    ):
+        frame.update(on_panel=on_panel, waiting_for_checkin=waiting)
+        page.reload()
+        expect(there).to_contain_text(text)
+        later = waiting or on_panel["screen"]
+        expect(detail.locator(".sdp-cap")).to_contain_text("Next on" if later else "As on")
+        expect(save).to_have_attribute("href", "api/devices/simulator/panel-image")
+    frame.update(on_panel=image | {"screen": "unknown"})
+    page.reload()
+    expect(there).to_contain_text("does not know what is on its panel")
+    expect(save).to_have_count(0)
     assert not errors
 
 
