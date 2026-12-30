@@ -1830,3 +1830,61 @@ def test_obsidian_on_a_nas_or_with_an_account(page, app_url):
     expect(row.locator(".vault-line")).to_contain_text("the vault Work in Obsidian Sync")
     assert sent.count(("POST", "connect", {"type": "account", "vault": "b2", "password": "key"})) == 1
     assert not errors, errors
+
+
+def test_delete_warns_and_cleans_up(page, app_url):
+    """Deleting names what goes with the item; Cancel changes nothing, Delete removes all of it."""
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.set_viewport_size({"width": 375, "height": 667})
+    page.goto(app_url)
+    expect(page.locator("#greeting")).to_be_visible()
+    made = page.evaluate(
+        """async () => {
+          const { api, json } = await import('/ui/api.js');
+          const item = (name, template, values) => { const f = new FormData();
+            f.set('name', name); f.set('template_id', template); f.set('values', JSON.stringify(values));
+            return api('designs/template', { method: 'POST', body: f }); };
+          const a = await item('Going', 'text', { text: 'A' }), b = await item('Staying', 'text', { text: 'B' });
+          const c = await item('Pair', 'combo', { first: a.id, second: b.id });
+          const both = await api('playlists', json('POST', { name: 'Both of them', design_ids: [a.id, b.id] }));
+          const only = await api('playlists', json('POST', { name: 'Just one', design_ids: [a.id] }));
+          const [screen] = await api('devices');
+          const rule = await api('rules', json('POST', { name: 'Evening', design_id: a.id,
+            trigger: { type: 'time', at: '18:00' }, target_device_ids: [screen.id], enabled: false }));
+          return { a: a.id, b: b.id, c: c.id, both: both.id, only: only.id, rule: rule.id }; }"""
+    )
+    page.reload()
+    page.locator("[data-page=library]:visible").first.click()
+    dialog = page.locator("#delete-item-dialog")
+
+    def ask():
+        page.get_by_role("button", name="More actions for Going", exact=True).click()
+        page.get_by_role("menuitem", name="Delete").click()
+        expect(dialog).to_be_visible()
+
+    ask()
+    expect(dialog).to_contain_text("Deleting is permanent")
+    expect(dialog.locator("li")).to_have_text(
+        [
+            "It is also removed from playlist “Both of them”.",
+            "Playlist “Just one” has nothing else to show and is deleted too.",
+            "Rule “Evening” is deleted too.",
+            "Combination “Pair” is deleted too.",
+        ]
+    )
+    dialog.get_by_role("button", name="Cancel").click()
+    expect(dialog).not_to_be_visible()
+    left = """async () => { const { api } = await import('/ui/api.js');
+      return Object.fromEntries(await Promise.all(['designs', 'playlists', 'rules'].map(
+        async k => [k, (await api(k)).map(x => x.id)]))); }"""
+    assert made["a"] in page.evaluate(left)["designs"]
+    ask()
+    dialog.get_by_role("button", name="Delete", exact=True).click()
+    expect(dialog).not_to_be_visible()
+    expect(page.get_by_role("button", name="More actions for Going", exact=True)).to_have_count(0)
+    now = page.evaluate(left)
+    assert made["b"] in now["designs"] and not {made["a"], made["c"]} & set(now["designs"])
+    assert made["both"] in now["playlists"] and made["only"] not in now["playlists"]
+    assert made["rule"] not in now["rules"]
+    assert not errors, errors
