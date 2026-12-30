@@ -7,6 +7,7 @@ from datetime import date, datetime
 from typing import Any
 
 from . import templates as t
+from .dishes import draw_dish
 
 # The words the layouts add to a note, in the language the note asks for.
 _WORDS = {
@@ -15,6 +16,7 @@ _WORDS = {
         "months": "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec",
         "week": "week",
         "tomorrow": "Tomorrow",
+        "start": "Start at",
         "more": "more",
         "nothing": "Nothing planned",
         "missing": "No note yet",
@@ -25,6 +27,7 @@ _WORDS = {
         "months": "jan feb mrt apr mei jun jul aug sep okt nov dec",
         "week": "week",
         "tomorrow": "Morgen",
+        "start": "Begin om",
         "more": "meer",
         "nothing": "Niets gepland",
         "missing": "Nog geen notitie",
@@ -35,6 +38,7 @@ _WORDS = {
         "months": "Jan Feb Mär Apr Mai Jun Jul Aug Sep Okt Nov Dez",
         "week": "Woche",
         "tomorrow": "Morgen",
+        "start": "Beginn um",
         "more": "weitere",
         "nothing": "Nichts geplant",
         "missing": "Noch keine Notiz",
@@ -66,6 +70,9 @@ def draw_note(draw, values: dict[str, Any], ink, header, header_ink) -> None:
         day = date.fromisoformat(str(content.get("date")))
     except ValueError:
         day = now
+    if isinstance(content.get("poster"), dict):
+        _poster(draw, content, values, words, header, header_ink)
+        return
     draw.rectangle((0, 0, width, bar), fill=header)
     title = str(values.get("title") or "Obsidian")
     if layout == "week":
@@ -189,6 +196,61 @@ def _today(draw, content: dict, words: dict, ink, bar: int) -> None:
     if items:
         box = (side, y + 6, width - side, bottom - 4)
         _columns(draw, items, int(content.get("left") or 0), box, words["more"], ink)
+
+
+def _poster(draw, content: dict, values: dict, words: dict, band, band_ink) -> None:
+    """Today's dish as a drawing of its kind, with its name in a band below it."""
+    width, height = t._dims()
+    poster, background = content["poster"], t._colour(values.get("highlight_colour"), t._YELLOW)
+    what, detail = _pairs([content.get("today")], 1)[0]
+    ink, side, wide = t._text_on(background), 14 if width >= 280 else 8, width >= 300
+    top = height - max(40, round(height * 0.29))
+    draw.rectangle((0, 0, width, height), fill=background)
+    draw.rectangle((0, top, width, height), fill=band)
+
+    title = str(values.get("title") or "Obsidian")
+    end = t._fit(
+        draw,
+        title,
+        (side, 5, width // 2 - 4 if wide else width - side, 37),
+        size=28 if height >= t._LOW else 20,
+        min_size=13,
+        fill=ink,
+    )
+    # When to start, or how long it takes when the note does not say when dinner is; then the note for the day.
+    minutes, start = poster.get("minutes"), poster.get("start")
+    facts = [f"{words['start']} {start}" if start else f"{minutes} min" if minutes else "", detail]
+    y = 11 if wide else end + 2
+    for fact in filter(None, facts):
+        box = (width // 2 + 4 if wide else side, y, width - side, y + 20)
+        t._fit(draw, fact, box, size=16, min_size=11, fill=ink, align="right" if wide else "left")
+        y += 20
+    draw_dish(draw, poster.get("kind"), (0, y if detail or not wide else 0, width, top - 6), background)
+    _name(draw, what or words["nothing"], (side, top + 6, width - side, height - 6), band_ink)
+
+
+def _name(draw, text: str, box, ink) -> None:
+    """The name as large as the band allows, measured by what is really drawn: no letter leaves the screen."""
+    x0, y0, x1, y1 = box
+    text = " ".join(t._safe(text).split())
+    for size in range(72, 11, -1):
+        font, step = t._font(size), round(size * 1.04)
+        lines = t._wrap(draw, text, font, x1 - x0)
+        boxes = [draw.textbbox((0, 0), line, font=font) for line in lines]
+        upper, lower = boxes[0][1], step * (len(lines) - 1) + boxes[-1][3]
+        if lower - upper <= y1 - y0 and all(b[2] - b[0] <= x1 - x0 for b in boxes):
+            break
+    else:
+        room = max(1, (y1 - y0) // step)
+        if len(lines) > room:
+            lines = [*lines[: room - 1], " ".join(lines[room - 1 :])]
+        lines = [t._ellipsize(draw, line, font, x1 - x0) for line in lines]
+        boxes = [draw.textbbox((0, 0), line, font=font) for line in lines]
+        upper, lower = boxes[0][1], step * (len(lines) - 1) + boxes[-1][3]
+    y = y0 + (y1 - y0 - (lower - upper)) / 2 - upper
+    for line, (left, _, right, _) in zip(lines, boxes, strict=True):
+        t._put(draw, (round(x0 + (x1 - x0 - (right - left)) / 2 - left), round(y)), line, font, ink)
+        y += step
 
 
 def _columns(draw, items: list[str], left_out: int, box, more: str, ink) -> None:

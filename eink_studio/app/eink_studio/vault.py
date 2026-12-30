@@ -25,6 +25,7 @@ from pathlib import Path
 from threading import RLock, Thread
 
 from . import nas_search
+from .render.dishes import colours_of, kind_of
 from .storage import _atomic_bytes, _read_json, write_json
 from .vault_sources import MAX_NOTE, MAX_NOTES, Account, Nas, NeedsLogin, VaultError, safe_note
 
@@ -660,6 +661,47 @@ def _choice(properties: dict, name: str, allowed: tuple[str, ...], default: str)
     return value
 
 
+def minutes(text: str) -> int | None:
+    """How long a recipe takes: "45", "45 min", "1 hour 35", "1u35", "1:35" or "1,5 uur"."""
+    text = text.casefold().replace(",", ".")
+    hours = re.search(r"(\d+(?:\.\d+)?)\s*(?::|h|u|std|stunde)[a-z]*\.?\s*(?:and|en|und)?\s*(\d+)?", text)
+    if hours:
+        total = round(float(hours[1]) * 60) + int(hours[2] or 0)
+    else:
+        found = re.search(r"\d+", text)
+        total = int(found[0]) if found else 0
+    return total if 0 < total < 24 * 60 else None
+
+
+def _property(properties: dict, *names: str) -> str:
+    """The first of these properties that is filled in, as one text."""
+    for name in names:
+        value = properties.get(name)
+        if value:
+            return " ".join(value) if isinstance(value, list) else value
+    return ""
+
+
+def _poster(recipes: list[dict], dish: str, dinner: str) -> dict:
+    """What the poster needs beside the name: which drawing, and when to start cooking."""
+    kinds = [kind_of(_property(r, "category", "categorie", "kategorie")) for r in recipes]
+    kinds.append(kind_of(dish))
+    kinds += [kind_of(_property(r, "course", "gang", "tags")) for r in recipes]
+    times = [minutes(_property(r, "time", "tijd", "bereidingstijd", "zeit", "duration")) for r in recipes]
+    poster: dict = {
+        "kind": next(filter(None, kinds), None),
+        "minutes": max(filter(None, times), default=None),
+    }
+    if dinner:
+        clock = re.fullmatch(r"([01]?\d|2[0-3])[:.]([0-5]\d)", dinner)
+        if not clock:
+            raise VaultError(f"“dinner: {dinner}” is not possible. Write a time, such as 18:30")
+        if poster["minutes"]:
+            start = (int(clock[1]) * 60 + int(clock[2]) - poster["minutes"]) % (24 * 60)
+            poster["start"] = f"{start // 60}:{start % 60:02d}"
+    return poster
+
+
 def _monday(vault: Vault, properties: dict, sunday: datetime) -> list[str]:
     """What comes after a Sunday: it is in the note of the next week, when there is one already."""
     source, monday = properties.get("from"), sunday + timedelta(days=1)
@@ -689,14 +731,15 @@ def fill(vault: Vault, path: str, moment: datetime) -> dict:
     if not layout:
         raise VaultError("Give “eink” a value: week, today, list or note")
     colours = {field: _choice(properties, name, COLOURS, default) for name, (field, default) in _LOOK.items()}
+    poster = _choice(properties, "design", ("list", "poster"), "list") == "poster" and layout == "today"
     size = _choice(properties, "size", ("s", "m", "l"), "m").upper()
     values = {
         "obsidian_note": path,
         "title": fill_dates(_title(properties, path), moment),
         "layout": layout,
         **colours,
-        "typeface": _choice(properties, "font", ("sans", "serif", "mono"), "sans"),
-        "weight": _choice(properties, "weight", ("regular", "bold"), "regular"),
+        "typeface": _choice(properties, "font", ("sans", "serif", "mono"), "Outfit" if poster else "sans"),
+        "weight": _choice(properties, "weight", ("regular", "bold"), "bold" if poster else "regular"),
         "scale": size,
         "language": _choice(properties, "language", ("en", "nl", "de"), "en"),
     }
@@ -734,7 +777,16 @@ def fill(vault: Vault, path: str, moment: datetime) -> dict:
             content["next"] = shown[now + 1] if now < 6 else _monday(vault, properties, moment)
             content["items"] = []
             part = properties.get("show")
-            if isinstance(part, str) and part.strip():
+            if poster:
+                recipes = [vault.find(link) for link in links(_without_parts(days[now][0]))]
+                recipes = [split_note(vault.read(note))[0] for note in recipes if note]
+                content["poster"] = _poster(recipes, shown[now][0], _word(properties.get("dinner")))
+                values["highlight_colour"], values["header_colour"] = colours_of(
+                    content["poster"]["kind"],
+                    _word(properties.get("highlight")),
+                    _word(properties.get("header")),
+                )
+            elif isinstance(part, str) and part.strip():
                 for link in links(_without_parts(days[now][0])):
                     note = vault.find(link)
                     text = section(split_note(vault.read(note))[1], part) if note else None
@@ -793,6 +845,22 @@ show: Ingredients
 header: red
 ---
 Shows today's dish. The recipe it links to gives the list under "Ingredients".
+""",
+    },
+    {
+        "id": "poster",
+        "name": "Dinner poster",
+        "text": """---
+eink: today
+design: poster
+title: Tonight
+from: Recipes/Week menu/{{year}}-W{{week}}*
+section: Meals
+columns: [Day, Recipe, Note]
+dinner: 18:30
+---
+Shows today's dish with a drawing that suits it. In the recipe, "category: Soup" chooses the drawing and
+"time: 45 min" tells when to start.
 """,
     },
     {

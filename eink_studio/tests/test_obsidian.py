@@ -19,6 +19,7 @@ from eink_studio import vault
 from eink_studio.config import Settings
 from eink_studio.main import create_app
 from eink_studio.refresh import _refresh_dynamic_designs
+from eink_studio.render.dishes import _DRAWINGS, _LOOKS, _WORDS, colours_of, kind_of
 from eink_studio.render.templates import create_template
 
 WEDNESDAY = datetime(2026, 12, 30, 12).astimezone()  # ISO week 53
@@ -116,6 +117,83 @@ class Reading(Folder):
         self.assertEqual(content["today"], ["Green curry + Rice", "start early"])
         self.assertEqual(content["items"], ["1 onion, chopped", "lime", "300 g rice"])
 
+    def test_the_poster_takes_its_drawing_and_start_from_the_recipes(self):
+        screen = SCREEN.format(layout="today").replace("header: red", "design: poster\ndinner: 18:30")
+        self.note("Screens/Poster.md", screen)
+        self.note("Food/Green curry.md", "---\ncategorie: Curry en Dal\ntijd: 45 min\n---\n")
+        self.note("Food/Rice.md", "---\ncategorie: Rijst\ntijd: 20\n---\n")
+        values, content = self.fill("Screens/Poster.md")
+        self.assertEqual(content["poster"], {"kind": "curry", "minutes": 45, "start": "17:45"})
+        self.assertEqual((values["typeface"], values["weight"]), ("Outfit", "bold"))
+        # Without properties the name decides, and there is no time to work back from.
+        self.note("Food/Green curry.md", "# Green curry\n")
+        self.note("Food/Rice.md", "# Rice\n")
+        self.assertEqual(self.fill("Screens/Poster.md")[1]["poster"], {"kind": "curry", "minutes": None})
+        self.assertNotIn("poster", self.fill("Screens/Today.md")[1])
+        self.note("Screens/Poster.md", screen.replace("18:30", "late"))
+        with self.assertRaisesRegex(vault.VaultError, "dinner: late"):
+            self.fill("Screens/Poster.md")
+
+    def test_cooking_times(self):
+        for text, expected in {
+            "45": 45,
+            "± 30 minuten": 30,
+            "1 hour 35": 95,
+            "1u35": 95,
+            "1:35": 95,
+            "1 uur en 15 min": 75,
+            "1,5 uur": 90,
+            "2 Stunden": 120,
+            "": None,
+            "long": None,
+        }.items():
+            with self.subTest(text):
+                self.assertEqual(vault.minutes(text), expected)
+
+    def test_every_kind_has_its_colours_and_the_note_goes_first(self):
+        self.assertEqual(set(_DRAWINGS), set(_WORDS))
+        self.assertEqual(set(_LOOKS), set(_WORDS))
+        for kind in (*_LOOKS, None):
+            for background in ("", *vault.COLOURS):
+                for band in ("", *vault.COLOURS):
+                    with self.subTest(kind=kind, background=background, band=band):
+                        used = colours_of(kind, background, band)
+                        self.assertEqual((background or used[0], band or used[1]), used)
+                        if not (background and band):
+                            self.assertNotEqual(*used)
+        screen = SCREEN.format(layout="today")
+        for look, expected in {
+            "": ("yellow", "black"),
+            "\nhighlight: white": ("white", "black"),
+            "\nheader: red": ("yellow", "red"),
+        }.items():
+            self.note("Screens/Poster.md", screen.replace("header: red", "design: poster" + look))
+            values, _ = self.fill("Screens/Poster.md")
+            self.assertEqual((values["highlight_colour"], values["header_colour"]), expected)
+
+    def test_every_category_has_its_drawing(self):
+        for text, expected in {
+            "Pasta": "pasta",
+            "Rijst": "rice",
+            "Curry en Dal": "curry",
+            "Groente en Bonen": "beans",
+            "Tofu": "tofu",
+            "Wraps en Burgers": "wrap",
+            "Eieren en Pannenkoeken": "egg",
+            "Hartige Taarten": "pie",
+            "Salade": "salad",
+            "Soep": "soup",
+            "Vis": "fish",
+            "Desserts": "dessert",
+            "Rodelinzensoep": "soup",
+            "Vissoep": "soup",
+            "Fish-and-chips": "fish",
+            "Vegetarisch": None,
+            "Leftovers": None,
+        }.items():
+            with self.subTest(text):
+                self.assertEqual(kind_of(text), expected)
+
     def test_sunday_looks_ahead_into_the_next_week(self):
         sunday = datetime(2027, 1, 3, 12).astimezone()
         self.assertEqual(self.fill("Screens/Today.md", sunday)[1]["next"], ["", ""])
@@ -191,6 +269,31 @@ class Reading(Folder):
                     image = create_template("obsidian", values, **shape)
                     self.assertGreater(len(image.getcolors(1 << 20)), 1)
         create_template("obsidian", {})
+
+    def test_the_name_on_a_poster_stays_inside_its_band(self):
+        long = "Stew of roasted tomatoes and white beans with a very long name that never seems to end at all"
+        for dish in ("Soup", "Fish and chips", long, "W" * 60, ""):
+            for kind in (*_DRAWINGS, None):
+                content = {"today": [dish, "start early"], "poster": {"kind": kind, "start": "17:45"}}
+                values = {
+                    "layout": "today",
+                    "title": "Tonight",
+                    "typeface": "Outfit",
+                    "weight": "bold",
+                    "header_colour": "black",
+                    "highlight_colour": "yellow",
+                    "content": json.dumps(content),
+                }
+                for shape in ({}, {"portrait": True}, {"layout": (200, 300)}, {"layout": (400, 150)}):
+                    with self.subTest(dish=dish, kind=kind, **shape):
+                        image = create_template("obsidian", values, **shape)
+                        width, height = image.size
+                        band = image.crop((0, height - max(40, round(height * 0.29)) + 1, width, height))
+                        left, top, right, bottom = band.getbbox()  # what is not black: the name
+                        self.assertGreaterEqual(left, 6)
+                        self.assertGreater(top, 0)
+                        self.assertLessEqual(right, width - 6)
+                        self.assertLess(bottom, band.height)
 
 
 class App(Folder):
@@ -281,7 +384,8 @@ class App(Folder):
         for example in self.client.get("/api/sources/obsidian/examples").json():
             with self.subTest(example["id"]):
                 self.note("Example.md", example["text"])
-                self.assertEqual(self.fill("Example.md")[0]["layout"], example["id"])
+                layout = "today" if example["id"] == "poster" else example["id"]
+                self.assertEqual(self.fill("Example.md")[0]["layout"], layout)
 
     def test_item_follows_the_note(self):
         self.connect()
