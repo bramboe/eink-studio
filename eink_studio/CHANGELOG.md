@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.70
+
+### Added
+- An AI app such as Claude can help with E-Ink Studio: look at your library, make items, playlists and rules, and show them on screens. It is off until you switch it on under *Settings → AI control*.
+- You choose how far that goes: a switch for each part (showing, messages, items, playlists, rules, screen settings, looking up data) and one for every screen. They all start off, and the app checks them at every call.
+- *Also for Assist* lets a conversation agent in Home Assistant get an overview, show an item or playlist, pause or go on, and send a message, within the same switches.
+- The settings list what AI changed last, and the Activity of a screen says *By AI*.
+
+### Good to know
+- Restart Home Assistant once after this update: the integration has changed.
+- AI has no tools for deleting, firmware, Wi-Fi, passwords, connecting sources, button actions or these settings. A rule that AI saves stays off until you switch it on. An item or playlist that a screen outside its reach also uses cannot be changed.
+- What AI looks at goes to the AI app you connect and to the company behind it, including what your items show, such as the appointments in an agenda.
+- To connect through Home Assistant an AI app needs a long-lived access token of an administrator. That token opens all of Home Assistant, not only this app. Give it only to an app you trust, and delete it when you stop.
+- With *Also for Assist* on, everyone who can talk to that agent can use it, also through a voice device without a login.
+- Tried in a real Home Assistant with simulated screens. Assist and real frames have not been tried yet.
+
 ## 0.1.69
 
 ### Added
