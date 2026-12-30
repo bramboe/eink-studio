@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.68
+
+### Added
+- *Insights* shows how the button is used: per screen how often it got a single, double or long press, and what that press did. A press that is set to do nothing shows as *Does nothing*.
+
+### Fixed
+- *Check-ins on time* no longer says "No real frame yet" while there are frames that have not checked in since counting began.
+
+### Good to know
+- A frame cannot tell who pressed. Only totals per day are kept, not the time of a press. *Try* in the app does not count.
+- Presses that 0.1.67 counted show as *other presses*, because it did not keep the kind.
+
 ## 0.1.67
 
 ### Added
