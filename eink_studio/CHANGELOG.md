@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.1.69
+
+### Added
+- *Save as PNG* on the page of a screen saves what is on its panel as a picture.
+- That page says what is on the panel and when the frame reported it. This can differ from what the screen should show: a frame draws after its check-in, and has screens of its own, such as *Charging*.
+- Firmware 0.1.13 for the frames: at every check-in a frame tells what is on its panel.
+
+### Changed
+- Firmware 0.1.13 is signed with a new key, because the old one was lost. Frames with an older version cannot take it over Wi-Fi and need one more installation by hand; after that, updates arrive over Wi-Fi again. The page of the screen says how.
+
+### Fixed
+- *Install firmware on several frames* keeps showing a frame that already has a screen until it is back on Wi-Fi.
+
+### Good to know
+- Do not remove the screen before you install 0.1.13. It keeps its name and content, and the frame only has to go back on Wi-Fi.
+- Frames keep working on their current firmware. The app then knows only the images it sent, not the frame's own screens.
+- The picture is what the frame was told to draw. It does not show real ink colours or traces of an earlier image; those are only on a photo.
+- The code that a new frame shows for its setup is left out of the picture.
+- Firmware 0.1.13 has not been tried on a real frame yet. Install it on one frame first.
+
 ## 0.1.68
 
 ### Added
