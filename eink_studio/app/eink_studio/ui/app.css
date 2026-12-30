@@ -1313,3 +1313,18 @@ button.ins-row:hover b{color:var(--link)}
   .ins-tip{flex-wrap:wrap}.ins-tip .grow{flex-basis:100%}.ins-tip .att-acts{margin-left:0}
   .dash-insights{display:flex}
 }
+
+/* Settings: AI control */
+.ai-options,.ai-list{display:grid;gap:12px}
+.ai-list{gap:0}
+.ai-row{display:flex;align-items:center;gap:16px;padding:10px 0;cursor:pointer}
+.ai-list .ai-row+.ai-row{border-top:1px solid var(--line)}
+.ai-row strong{display:block;font-size:14px;font-weight:500}
+.ai-row small{display:block;margin-top:2px;font-size:12.5px;color:var(--mute)}
+.ai-row .grow{min-width:0}
+.ai-row .sw{flex:none}
+.ai-command{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border-radius:8px;background:var(--fill)}
+.ai-command code{flex:1;min-width:0;font-size:12.5px;overflow-wrap:anywhere;user-select:all}
+.ai-changes{margin:0;padding:0;list-style:none;display:grid;gap:6px;font-size:13.5px}
+.ai-changes li{display:flex;gap:12px}
+.ai-changes small{color:var(--mute);white-space:nowrap}

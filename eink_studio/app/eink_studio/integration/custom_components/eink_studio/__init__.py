@@ -6,6 +6,7 @@ import logging
 import base64
 import time
 
+from .ai_access import McpView, register_assist
 from .bluetooth_visits import listen_for_frames
 from .frame_install import FrameInstallView
 from .frame_setup import FrameSetupView
@@ -44,6 +45,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     hass.data.setdefault(DOMAIN, {})
     hass.http.register_view(FrameSetupView(hass))
     hass.http.register_view(FrameInstallView(hass))
+    hass.http.register_view(McpView(hass, DOMAIN))
     return True
 
 
@@ -53,6 +55,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await coordinator.async_config_entry_first_refresh()
     hass.data[DOMAIN][entry.entry_id] = coordinator
     entry.async_on_unload(listen_for_frames(hass, entry, coordinator))
+    if unregister := register_assist(hass, DOMAIN, coordinator.api):
+        entry.async_on_unload(unregister)
 
     if not hass.services.has_service(DOMAIN, "nearby"):
 

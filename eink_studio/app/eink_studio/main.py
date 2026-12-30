@@ -25,6 +25,7 @@ from eink_studio.scheduler import _run_scheduler
 
 
 from .routes import (
+    ai,
     albums,
     bluetooth_visits,
     designs,
@@ -106,7 +107,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     updates = Updates()
     screens = devices.build_router(settings, waiting, updates)
     app.include_router(screens)
-    for module in (designs, albums, firmware, playlists_rules, ha, sources, library, insights):
+    for module in (designs, albums, firmware, playlists_rules, ha, sources, library, insights, ai):
         app.include_router(module.build_router(settings))
     # Served on its own port, see __main__: the app itself must not be open to the network.
     app.state.frame_app = create_frame_app(settings, waiting, screens.press_button, updates)

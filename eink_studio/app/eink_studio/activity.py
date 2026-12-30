@@ -11,11 +11,14 @@ Every entry has `at` (UTC, ISO) and `kind`:
 - settings: settings were changed. `changes` maps each changed setting to its new value.
 - renamed: `name` is the new name.
 
+An entry that came from AI also has `by`: "ai".
+
 Only the last MAX_ENTRIES are kept.
 """
 
 from __future__ import annotations
 
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -23,6 +26,8 @@ from .config import Settings
 from .storage import _read_json, file_lock, write_json
 
 MAX_ENTRIES = 300
+# Who asks for what happens now; set around a tool call of AI (ai_tools.py).
+ACTOR: ContextVar[str | None] = ContextVar("eink_studio_actor", default=None)
 
 
 def _path(settings: Settings, device_id: str) -> Path:
@@ -37,6 +42,8 @@ def read(settings: Settings, device_id: str) -> list[dict]:
 def record(settings: Settings, device_id: str, kind: str, **data) -> None:
     path = _path(settings, device_id)
     now = datetime.now(timezone.utc).isoformat()
+    if kind != "checkin" and ACTOR.get():
+        data["by"] = ACTOR.get()
     with file_lock(path):
         entries = read(settings, device_id)
         last = entries[-1] if entries else None

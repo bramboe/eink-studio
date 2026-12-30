@@ -68,6 +68,11 @@ Content is made from items. Every item is rendered into the panel's four colours
   - `eink_studio.ble_scan` and `eink_studio.ble_probe` find a PicPak and read it, without changing anything.
 - Bluetooth goes through Home Assistant's own Bluetooth stack, so ESPHome Bluetooth proxies extend the range across the house.
 
+### AI control
+- Let Claude or another AI app make items, playlists and rules and show them on your screens, through a built-in MCP server. It sees a picture of what it made, so it can correct itself.
+- Off until you switch it on in Settings. You then choose what AI may do and on which screens. It can never delete anything, install firmware or change these settings.
+- In Home Assistant, Assist can show items and send messages too, with its own switch. See [AI control](docs/AI%20control.md).
+
 ## How it works
 
 ```

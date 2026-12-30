@@ -60,7 +60,7 @@ M0–M4 can progress without a physical PicPak. M5 requires frame 1.
 | M7 | Content and playback | HA calendar, to-do, sensor, Immich, folder, ICS, scheduling, quiet hours, rules, battery estimate | Three frames run their own content for a week | All frames |
 | M8 | Release | HA app repository, Docker image, web flasher, docs, compatibility list | Another user installs and flashes using only the docs | — |
 
-After M8: IMU events, local photo cache, triptych mode, MCP for dashboards, OpenDisplay output, and additional colours through custom waveforms.
+After M8: IMU events, local photo cache, triptych mode, OpenDisplay output, and additional colours through custom waveforms.
 
 ## Progress as of 1 December 2026
 
