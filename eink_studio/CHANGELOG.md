@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.66
+
+### Added
+- Obsidian: today's dish as a poster. Put `design: poster` in a screen note with `eink: today`, and the screen shows a drawing of the dish and its name in large letters instead of a list.
+- The drawing and the colours follow the `category` in the recipe note: soup, pasta, rice, curry and dal, beans and vegetables, tofu, wraps and burgers, eggs and pancakes, pies, salad, fish and dessert, also with Dutch and German names. Without a category the name of the dish decides.
+- With `time` in the recipe and `dinner: 18:30` in the screen note, the poster says when to start cooking.
+- The typeface Outfit, also for your other items.
+- Settings → Obsidian has an example to copy: *Dinner poster*.
+
+### Good to know
+- `highlight` and `header` in the screen note go before the colours of the category.
+- The poster does not show ingredients or tomorrow's dish. Screen notes without `design: poster` stay as they are.
+
 ## 0.1.65
 
 ### Added
