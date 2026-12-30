@@ -11,7 +11,7 @@ from pathlib import Path
 from fastapi import HTTPException
 from PIL import Image
 
-from . import activity, wifi_frames
+from . import activity, insights, wifi_frames
 from .config import Settings
 from .storage import _read_json as _read, write_json as _write, transaction
 from .panels import DEFAULT_PANEL, ORIENTATIONS, PANELS, design_render, design_slice, panel_for, screen_photo
@@ -139,6 +139,7 @@ def remember_frame_slot(settings: Settings, address: str, slot: int) -> None:
 def remove_device(settings: Settings, device_id: str) -> None:
     inventory = _load_inventory(settings)
     _write(_device_file(settings), [item for item in inventory if item["id"] != device_id])
+    insights.forget_screen(settings, device_id)
 
 
 @transaction("devices.json")
@@ -183,6 +184,7 @@ def update_settings(settings: Settings, device_id: str, values: dict) -> dict:
             key: value for key, value in values.items() if key != "version" and current.get(key) != value
         },
     )
+    insights.edited(settings, "screens", device_id)
     values = {**values, "version": current["version"] + 1}
     now = datetime.now(timezone.utc)
     due = device.get("next_checkin") or (now + timedelta(minutes=current["checkin_minutes"])).isoformat()
@@ -198,6 +200,17 @@ def update_settings(settings: Settings, device_id: str, values: dict) -> dict:
     )
 
 
+def _count_checkin(settings: Settings, device: dict) -> None:
+    on_panel = None
+    if wifi_frames.is_wifi_frame(device):
+        state = _read(_state_dir(settings, device["id"]) / "state.json", None) or {}
+        has_it = state.get("updated_at") is not None and state["updated_at"] == device.get("sent_state")
+        item = state.get("current_item") or {}
+        on_panel = {"item": item.get("id"), "reason": state.get("reason")} if has_it else {}
+    interval = timedelta(minutes=(device.get("applied_settings") or device["settings"])["checkin_minutes"])
+    insights.checked_in(settings, device, interval, on_panel)
+
+
 @transaction("devices.json")
 def checkin(settings: Settings, device_id: str) -> dict:
     device = get_device(settings, device_id)
@@ -208,6 +221,7 @@ def checkin(settings: Settings, device_id: str) -> dict:
         shutil.rmtree(_state_dir(settings, device_id), ignore_errors=True)
         return {**device, "removed": True}
     activity.record(settings, device_id, "checkin")
+    _count_checkin(settings, device)
     return update_device(
         settings,
         device_id,
@@ -408,10 +422,12 @@ def display_item(
     assignment: dict | None = None,
     slice_info: dict | None = None,
     via: dict | None = None,
+    redraw: bool = False,
 ) -> dict:
     """Render a fixed item (or one of its vertical slices) onto one screen, for that screen's panel.
 
-    `via` says why, for the screen's activity; without it, it follows from the assignment."""
+    `via` says why, for the screen's activity; without it, it follows from the assignment. With `redraw` the item
+    was there already and only looks different, so it stays there for the reason it came."""
     device = get_device(settings, device_id)
     panel = panel_for(device)
     orientation = device["settings"].get("orientation", "landscape")
@@ -457,20 +473,30 @@ def display_item(
     (folder / "frame.bin").write_bytes(frame)
     (folder / "preview.png").write_bytes(preview)
     item = {"id": design["id"], "name": design["name"], "type": design.get("type", "photo")}
+    if via is None:
+        via = {
+            key: (assignment or {})[key] for key in ("rule_id", "playlist_id") if (assignment or {}).get(key)
+        }
+        via = {"rule_id": via["rule_id"]} if "rule_id" in via else via
+    before = _read(folder / "state.json", None) or {}
+    was = (before.get("current_item") or {}).get("id")
+    reason = insights.reason_for(via, assignment or device.get("assignment"))
+    if redraw and was == item["id"] and before.get("reason"):
+        reason = before["reason"]
     state = {
         "state": "displaying",
         "current_item": item,
         "current_design": {"id": item["id"], "name": item["name"]},
         "shown_item": item,
         "slice": slice_info,
+        "reason": reason,
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
     _write(folder / "state.json", state)
-    if via is None:
-        via = {
-            key: (assignment or {})[key] for key in ("rule_id", "playlist_id") if (assignment or {}).get(key)
-        }
-        via = {"rule_id": via["rule_id"]} if "rule_id" in via else via
+    if was and was != item["id"]:
+        insights.passed(settings, device_id, was, before.get("reason") or {})
+    if not device.get("ble_address") and not wifi_frames.is_wifi_frame(device):
+        insights.refreshed(settings, device_id, item["id"], reason)  # a simulated panel has it at once
     activity.record(
         settings,
         device_id,
@@ -490,9 +516,17 @@ def display_item(
     return {**get_device(settings, device_id), **state, "available": True, "status": "ok"}
 
 
+def count_delivery(settings: Settings, device_id: str, shown: str | None) -> None:
+    """A real frame has a new picture; `shown` is the state of the screen it belongs to (see `sent_state`)."""
+    state = _read(_state_dir(settings, device_id) / "state.json", None) or {}
+    mine = shown is not None and shown == state.get("updated_at")
+    item = (state.get("current_item") or {}).get("id") if mine else None
+    insights.refreshed(settings, device_id, item, state.get("reason") if item else None)
+
+
 def clear_display(settings: Settings, device_id: str) -> None:
     """Restore the blank local display, including the legacy simulator view."""
-    get_device(settings, device_id)
+    device = get_device(settings, device_id)
     paths = [_state_dir(settings, device_id)]
     if device_id == "simulator":
         paths.append(settings.data_dir / "simulator")
@@ -501,6 +535,8 @@ def clear_display(settings: Settings, device_id: str) -> None:
             (folder / name).unlink(missing_ok=True)
         _write(folder / "state.json", {"current_item": None, "state": "idle"})
     activity.record(settings, device_id, "cleared")
+    if not device.get("ble_address") and not wifi_frames.is_wifi_frame(device):
+        insights.refreshed(settings, device_id, None, None)
 
 
 def image_path(settings: Settings, device_id: str, filename: str) -> Path:

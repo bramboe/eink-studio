@@ -1,5 +1,6 @@
 """Exercise the shipped JavaScript modules against an isolated running app."""
 
+import json
 import os
 import re
 import socket
@@ -1888,3 +1889,72 @@ def test_delete_warns_and_cleans_up(page, app_url):
     assert made["both"] in now["playlists"] and made["only"] not in now["playlists"]
     assert made["rule"] not in now["rules"]
     assert not errors, errors
+
+
+def _use(tmp_path, page, app_url):
+    """Two months of use, as the app would have counted it."""
+    text = {"template_id": "text", "values": "{}"}
+    names = ("Family photo", "Weather today", "Chores", "Old poster", "Opening hours", "Train times")
+    made = [
+        page.request.post(f"{app_url}/api/designs/template", form={"name": n, **text}).json() for n in names
+    ]
+    items = [item["id"] for item in made]
+    screens = [device["id"] for device in page.request.get(f"{app_url}/api/devices").json()]
+    playlist = page.request.post(
+        f"{app_url}/api/playlists",
+        data={"name": "Kitchen loop", "design_ids": items[:3], "target_device_ids": screens[:1]},
+    ).json()["id"]
+    now, folder = datetime.now().astimezone(), tmp_path / "insights"
+    folder.mkdir(exist_ok=True)
+    for ago in range(1, 70):
+        on = {items[0]: {"shown": 6, "seconds": 40000}, items[1]: {"shown": 5, "seconds": 30000}}
+        day = {
+            "causes": {"playlist": 9 + ago % 5, "data": 4 + ago % 3, "rule": ago % 2, "hand": ago % 4 // 3},
+            "screens": {screens[0]: {"refreshes": 14, "items": on, "playlists": {playlist: 9}}},
+            "items": {items[1]: {"updates": 24}},
+            "playlists": {playlist: {"items": {key: {**row, "skipped": 1} for key, row in on.items()}}},
+            "sources": {"weather": {"ok": 22, "failed": 2}},
+        }
+        (folder / f"{(now - timedelta(days=ago)).date()}.json").write_text(json.dumps(day))
+    since = (now - timedelta(days=70)).isoformat()
+    seen = {items[0]: 1, items[1]: 1, items[2]: 9}
+    last = {
+        "items": {key: [(now - timedelta(days=ago)).isoformat(), screens[0]] for key, ago in seen.items()}
+    }
+    last["failures"] = {"weather": [(now - timedelta(days=1)).isoformat()]}
+    state = {"since": since, "first": {"items": dict.fromkeys(items, since), "rules": {}}, "last": last}
+    (folder / "state.json").write_text(json.dumps(state))
+    return dict(zip(names, items, strict=True))
+
+
+def test_insights(page, app_url, tmp_path):
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    items = _use(tmp_path, page, app_url)
+    page.goto(app_url)
+    page.locator(".side-nav [data-page=insights]").click()
+    body = page.locator("#insights-body")
+    expect(body.locator(".stat").first).to_contain_text("Screen refreshes")
+    expect(body.locator(".ins-col")).to_have_count(30)
+    page.locator("#insights-days [data-days='7']").click()
+    expect(body.locator(".ins-col")).to_have_count(7)
+    expect(page.locator("#insights-days [data-days='7']")).to_have_attribute("aria-pressed", "true")
+    # A tip opens what it is about, and nothing is removed.
+    body.locator(".ins-tip", has_text="not shown for 60 days").get_by_role("button", name="Review").click()
+    content = page.locator("#ins-content")
+    expect(content.locator(".ins-row")).to_have_count(3)
+    expect(content).to_contain_text("Old poster")
+    content.get_by_role("button", name="Show everything").click()
+    expect(content.locator(".ins-row").first).to_contain_text("Family photo")
+    # The same item tells it in its editor.
+    content.locator(".ins-row", has_text="Family photo").click()
+    expect(page.locator("#item-use")).to_contain_text("In 1 playlist")
+    page.locator("#editor").evaluate("dialog => dialog.close()")
+    assert len(page.request.get(f"{app_url}/api/designs").json()) >= len(items)
+    # On a phone it is reached from Home, and fits.
+    page.set_viewport_size({"width": 375, "height": 812})
+    page.goto(app_url)
+    page.locator(".dash-insights").click()
+    expect(body.locator(".stat")).to_have_count(4)
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    assert not errors

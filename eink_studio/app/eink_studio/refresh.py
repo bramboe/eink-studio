@@ -16,7 +16,7 @@ from .devices import (
     list_devices as get_devices,
 )
 
-from eink_studio import ha_client
+from eink_studio import ha_client, insights
 from eink_studio.storage import _atomic_bytes, _read_json
 
 _LOGGER = logging.getLogger(__name__)
@@ -119,6 +119,7 @@ def show_again(settings: Settings, metadata: dict, only: set[str] | None = None)
                 metadata,
                 assignment=assignment,
                 slice_info=assignment.get("slice"),
+                redraw=True,
             )
     if metadata["template"] != "combo" and only is None:
         redraw_combinations(settings, metadata["id"])
@@ -174,6 +175,7 @@ async def _refresh_dynamic_designs(settings: Settings, now: datetime | None = No
             clear_failure(updated)
             updated["source_refresh_attempt_at"] = current.isoformat()
             updated["source_refreshed_at"] = current.isoformat()
+            insights.updated(settings, folder.name, insights.source_of(refresh), True)
             if changed:
                 _render_item(settings, folder, updated, values, current, None)
             else:
@@ -181,6 +183,7 @@ async def _refresh_dynamic_designs(settings: Settings, now: datetime | None = No
         except Exception as err:  # noqa: BLE001 - preserve current design if one data source fails
             _LOGGER.warning("Source refresh failed for design %s: %s", metadata.get("id"), err)
             _note_failure(metadata, err, interval, current)
+            insights.updated(settings, folder.name, insights.source_of(refresh), False)
             _write_metadata(folder, metadata)
             failing_since = _moment(metadata["source_refresh_failing_since"]) or current
             since = metadata.get("source_refreshed_at") or metadata.get("updated_at")

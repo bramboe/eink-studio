@@ -41,6 +41,7 @@
     <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/></symbol>
     <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></symbol>
     <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M5 20v-7M12 20V5M19 20v-11"/></symbol>
     <symbol id="i-sidebar" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
     <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 9h2M11 9h2M15 9h2M9 12h2M13 12h2M7 15h2M11 15h2M15 15h2"/></symbol>
   </svg>
@@ -57,6 +58,7 @@
       <button data-page="library"><svg class="i"><use href="#i-grid"/></svg><span class="grow side-text">Library</span><span class="n" id="nav-library"></span></button>
       <button data-page="playlists"><svg class="i"><use href="#i-play"/></svg><span class="grow side-text">Playlists</span><span class="n" id="nav-playlists"></span></button>
       <button data-page="rules"><svg class="i"><use href="#i-bolt"/></svg><span class="grow side-text">Rules</span><span class="n" id="rule-count"></span></button>
+      <button data-page="insights"><svg class="i"><use href="#i-chart"/></svg><span class="grow side-text">Insights</span></button>
     </nav>
     <div class="side-sources" id="side-sources" aria-label="Sources"></div>
     <div class="side-foot">
@@ -76,6 +78,7 @@
         <section class="card welcome" id="dash-welcome" aria-labelledby="h-welcome" hidden></section>
         <div class="card nearby-found" role="region" aria-label="New frames nearby" hidden></div>
         <div class="stats" id="dash-stats"></div>
+        <button class="btn dash-insights" type="button" data-page-link="insights"><svg class="i"><use href="#i-chart"/></svg>Insights: how much everything is used</button>
         <section class="dash-sec" aria-labelledby="h-dash-screens">
           <div class="section-head"><h2 id="h-dash-screens">Your screens</h2><span class="grow"></span><button class="btn text" type="button" data-page-link="home">All screens</button><button class="hbtn view-toggle" type="button" data-view-toggle aria-pressed="false" title="Show originals" aria-label="Show originals"><svg class="i"><use href="#i-panel"/></svg></button></div>
           <div class="mini-screens" id="dash-screens"></div>
@@ -153,6 +156,16 @@
     </div>
 
     <div id="page-screen" class="page" hidden><div class="sdp" id="screen-detail"></div></div>
+
+    <div id="page-insights" class="page" hidden>
+      <div class="insights">
+        <div class="page-head ins-head">
+          <div class="grow"><h1>Insights</h1><p>How much your content, playlists, rules and screens are used. Counted here and sent nowhere.</p></div>
+          <div class="seg" id="insights-days" role="group" aria-label="Period"><button type="button" data-days="7">7 days</button><button type="button" data-days="30">30 days</button><button type="button" data-days="90">90 days</button></div>
+        </div>
+        <div id="insights-body"></div>
+      </div>
+    </div>
 
     <div id="page-rules" class="page" hidden>
       <div class="rules-wrap">
@@ -295,6 +308,7 @@
         </div>
         <input id="item-id" type="hidden">
         <label class="fld"><span class="lbl">Name</span><input class="in" id="item-name" maxlength="80" required placeholder="Give this item a name"></label>
+        <p class="hint item-use" id="item-use" hidden></p>
         <label id="photo-field" class="group" hidden><span class="lbl">Photo</span><input id="item-photo" type="file" accept="image/*"><small class="hint">Photos fill every screen, landscape or portrait, in its own colours. Once saved, open the photo to move and zoom it per shape.</small></label>
         <div id="item-fields" class="item-fields"></div>
         <p class="hint" id="combo-hint" hidden>When one of the two items changes, this one changes with it. On a portrait screen they always go above each other.</p>

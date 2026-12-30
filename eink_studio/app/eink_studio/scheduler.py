@@ -22,7 +22,7 @@ from .devices import (
     set_assignment,
 )
 
-from eink_studio import ha_client, playlist_turns, vault
+from eink_studio import ha_client, insights, playlist_turns, vault
 from eink_studio.albums import refresh_albums
 from eink_studio.refresh import _refresh_dynamic_designs
 from eink_studio.storage import _read_json
@@ -269,6 +269,8 @@ async def _schedule_tick(settings: Settings) -> None:
             should_fire = rule.get("duration") == "until_change" and applies[rule["id"]]
         if should_fire and targets:
             apply_override(rule, targets)
+            if fire_key or rule["id"] in begun:  # not when it comes back after another rule
+                insights.rule_ran(settings, rule["id"])
             if fire_key:
                 runtime["rules"][rule["id"]]["fired"] = fire_key
             changed = True

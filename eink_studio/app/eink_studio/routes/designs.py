@@ -13,6 +13,7 @@ from fastapi import Body, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 from PIL import Image, ImageEnhance
 
+from eink_studio import insights
 from eink_studio.config import Settings
 from eink_studio.panels import (
     PANELS,
@@ -502,12 +503,13 @@ def build_router(settings: Settings):
         (path / "design.json").write_text(
             json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8"
         )
+        insights.edited(settings, "items", design_id)
         for device in get_devices(settings):
             state = get_device_state(settings, device["id"])
             current = state.get("current_item") or state.get("current_design") or {}
             assignment = device.get("assignment") or {}
             if current.get("id") == design_id and assignment.get("type") != "playlist":
-                display_item(settings, device["id"], metadata, assignment=assignment)
+                display_item(settings, device["id"], metadata, assignment=assignment, redraw=True)
         redraw_combinations(settings, design_id)
         return metadata
 
