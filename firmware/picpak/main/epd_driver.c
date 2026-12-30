@@ -6,6 +6,7 @@
 #include "epd_lut_5s.h"
 #include "epd_lut_10s.h"
 #include "config_store.h"
+#include "epd_photo.h"
 #include "defaults.h"
 #include "board.h"
 #include "driver/spi_master.h"
@@ -68,10 +69,14 @@ static esp_err_t epd_reset(void) {
     return ESP_OK;
 }
 
-static esp_err_t epd_send(uint8_t cmd, const uint8_t *data, int n) {
+esp_err_t epd_send(uint8_t cmd, const uint8_t *data, int n) {
     EPD_TRY(epd_cmd(cmd));
     return epd_data(data, n);
 }
+
+esp_err_t epd_send_more(const uint8_t *data, int n) { return epd_data(data, n); }
+
+bool epd_awake(void) { return s_spi_ready; }
 
 // 528 waveform bytes plus seven timing bytes. Upload the timing bytes first,
 // then transpose the 11 x 48 source matrix into 48 groups of 11 bytes.
@@ -119,14 +124,29 @@ static esp_err_t epd_init_native(void) {
     return ESP_OK;
 }
 
-esp_err_t epd_init(void) {
-    s_initialized = false;
+static esp_err_t epd_pins(uint64_t also) {
     gpio_config_t out = { .mode = GPIO_MODE_OUTPUT,
-        .pin_bit_mask = (1ULL << PIN_EPD_DC) | (1ULL << PIN_EPD_RST) };
+        .pin_bit_mask = (1ULL << PIN_EPD_DC) | (1ULL << PIN_EPD_RST) | also };
     EPD_TRY(gpio_config(&out));
     gpio_config_t in = { .mode = GPIO_MODE_INPUT,
         .pin_bit_mask = (1ULL << PIN_EPD_BUSY) };
-    EPD_TRY(gpio_config(&in));
+    return gpio_config(&in);
+}
+
+esp_err_t epd_wake_by_hand(void) {
+    if (s_spi_ready) return ESP_ERR_INVALID_STATE;
+    // Nobody else on these lines may listen along: both are off while their pin is high.
+    EPD_TRY(gpio_set_level(PIN_EPD_CS, 1));
+    EPD_TRY(gpio_set_level(PIN_MOTION_CS, 1));
+    EPD_TRY(gpio_set_level(PIN_EPD_SCLK, 0));
+    EPD_TRY(epd_pins(1ULL << PIN_EPD_CS | 1ULL << PIN_MOTION_CS | 1ULL << PIN_EPD_SCLK | 1ULL << PIN_EPD_MOSI));
+    EPD_TRY(epd_reset());
+    return epd_wait_busy(EPD_INIT_TIMEOUT_MS);
+}
+
+static esp_err_t epd_begin(void) {
+    s_initialized = false;
+    EPD_TRY(epd_pins(0));
     if (!s_spi_ready) {
         spi_bus_config_t bus = {
             .mosi_io_num = PIN_EPD_MOSI, .miso_io_num = PIN_EPD_MISO,
@@ -146,7 +166,18 @@ esp_err_t epd_init(void) {
         s_spi_ready = true;
     }
     EPD_TRY(epd_reset());
-    EPD_TRY(epd_wait_busy(EPD_INIT_TIMEOUT_MS));
+    return epd_wait_busy(EPD_INIT_TIMEOUT_MS);
+}
+
+esp_err_t epd_start_native(void) {
+    EPD_TRY(epd_begin());
+    EPD_TRY(epd_init_native());
+    s_initialized = true;
+    return ESP_OK;
+}
+
+esp_err_t epd_init(void) {
+    EPD_TRY(epd_begin());
     // Preserve the selected NVS waveform and compile-time fallback.
     switch (config_get_waveform(DEFAULT_WAVEFORM)) {
     case EPD_WAVE_5S: EPD_TRY(epd_init_vendor_lut(EPD_LUT5S)); break;
@@ -161,6 +192,11 @@ esp_err_t epd_display(const uint8_t *fb) {
     if (!fb) return ESP_ERR_INVALID_ARG;
     if (!s_initialized) return ESP_ERR_INVALID_STATE;
     EPD_TRY(epd_send(0x10, fb, EPD_FB_BYTES));
+    return epd_refresh();
+}
+
+esp_err_t epd_refresh(void) {
+    if (!s_initialized) return ESP_ERR_INVALID_STATE;
     EPD_TRY(epd_cmd(0x04));
     epd_delay_ms(20);
     EPD_TRY(epd_wait_busy(EPD_POWER_TIMEOUT_MS));
@@ -184,6 +220,17 @@ esp_err_t epd_sleep(void) {
     return ESP_OK;
 }
 
+// One bounded recovery attempt. Reset/reinitialize before shutdown rather
+// than sending commands into a timed-out refresh or a partial SPI payload.
+// Never redraw or turn a failed presentation into a successful result.
+void epd_recover(void) {
+    if (!s_spi_ready) return;
+    esp_err_t cleanup = epd_init();
+    if (cleanup == ESP_OK) cleanup = epd_sleep();
+    if (cleanup != ESP_OK)
+        ESP_LOGW(TAG, "panel cleanup failed: %s", esp_err_to_name(cleanup));
+}
+
 esp_err_t epd_present(const uint8_t *fb) {
     if (!fb) return ESP_ERR_INVALID_ARG;
     s_refresh_timed_out = false;
@@ -194,15 +241,7 @@ esp_err_t epd_present(const uint8_t *fb) {
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "display cycle failed%s: %s", init_failed ? " at start" : s_refresh_timed_out ? " (timeout)" : "",
                  esp_err_to_name(err));
-        // One bounded recovery attempt. Reset/reinitialize before shutdown rather
-        // than sending commands into a timed-out refresh or a partial SPI payload.
-        // Never redraw or turn a failed presentation into a successful result.
-        if (s_spi_ready) {
-            esp_err_t cleanup = epd_init();
-            if (cleanup == ESP_OK) cleanup = epd_sleep();
-            if (cleanup != ESP_OK)
-                ESP_LOGW(TAG, "panel cleanup failed: %s", esp_err_to_name(cleanup));
-        }
-    }
+        epd_recover();
+    } else epd_photo_refreshed();
     return err;
 }

@@ -1,0 +1,166 @@
+{
+"drawn": "2026-12-30 21:46",
+"note": "horse, palette v2, kind A; one photo by lamplight on the same evening; light balanced on the white ink",
+"shades": [
+{
+"ink": "black",
+"pulse": null,
+"dots": 37661,
+"lab": [
+5,
+9,
+2
+],
+"even": [
+5,
+8,
+2
+]
+},
+{
+"ink": "black",
+"pulse": "K4 W4",
+"dots": 16468,
+"lab": [
+35,
+6,
+8
+],
+"even": [
+34,
+5,
+6
+]
+},
+{
+"ink": "black",
+"pulse": "(W4 L8)x4",
+"dots": 1871,
+"lab": [
+30,
+17,
+21
+],
+"even": [
+30,
+19,
+19
+]
+},
+{
+"ink": "black",
+"pulse": "K8 60 W8",
+"dots": 1882,
+"lab": [
+52,
+6,
+14
+],
+"even": [
+56,
+6,
+9
+]
+},
+{
+"ink": "white",
+"pulse": null,
+"dots": 7316,
+"lab": [
+62,
+-1,
+1
+],
+"even": [
+60,
+-3,
+1
+]
+},
+{
+"ink": "white",
+"pulse": "W6 K6",
+"dots": 649,
+"lab": [
+35,
+4,
+3
+],
+"even": null
+},
+{
+"ink": "white",
+"pulse": "W3 24 W3 24 K3 24 K3",
+"dots": 13694,
+"lab": [
+40,
+0,
+3
+],
+"even": [
+39,
+0,
+2
+]
+},
+{
+"ink": "yellow",
+"pulse": null,
+"dots": 123,
+"lab": [
+54,
+5,
+46
+],
+"even": null
+},
+{
+"ink": "yellow",
+"pulse": "W18 K18",
+"dots": 14372,
+"lab": [
+23,
+13,
+17
+],
+"even": [
+18,
+16,
+16
+]
+},
+{
+"ink": "yellow",
+"pulse": "W10 60 K10",
+"dots": 7479,
+"lab": [
+43,
+6,
+23
+],
+"even": null
+},
+{
+"ink": "red",
+"pulse": "W18 K18",
+"dots": 90,
+"lab": [
+21,
+20,
+20
+],
+"even": null
+},
+{
+"ink": "red",
+"pulse": "(W4 L8)x4",
+"dots": 218,
+"lab": [
+46,
+21,
+50
+],
+"even": null
+}
+]
+}

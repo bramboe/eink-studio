@@ -54,6 +54,10 @@ void config_forget(void);         // everything this firmware saved
 
 uint8_t config_get_waveform(uint8_t fallback);
 
+// How drawing photos in 16 shades went, see photo16.h.
+uint8_t config_get_photo16(void);
+esp_err_t config_set_photo16(uint8_t past);
+
 // The last access point, to join it without scanning.
 bool config_get_ap_hint(uint8_t bssid[6], uint8_t *chan);
 void config_set_ap_hint(const uint8_t bssid[6], uint8_t chan);

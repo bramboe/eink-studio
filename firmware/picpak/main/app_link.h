@@ -9,7 +9,7 @@ typedef enum {
     LINK_FAILED,     // no usable answer
     LINK_UNKNOWN,    // the app answered, but this frame is not added there (any more)
     LINK_SAME,       // nothing new to show
-    LINK_NEW_IMAGE,  // framebuf() holds a new image; call app_link_painted() once it is on the panel
+    LINK_NEW_IMAGE,  // there is a new image, see picture.h; call app_link_painted() once it is on the panel
 } link_result_t;
 
 typedef struct { const char *name; uint32_t event; } press_t;   // name NULL: no press

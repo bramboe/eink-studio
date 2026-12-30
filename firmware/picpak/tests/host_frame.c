@@ -20,6 +20,7 @@
 
 int try_vault(void);   // host_vault.c
 int try_images(void);  // host_image.c
+int try_photo(const char *path), try_photo_panel(const char *path);   // host_photo.c
 
 static void answer(const uint8_t *data, ssize_t len) {
     for (ssize_t i = 0; i < len; i++) printf("%02x", data[i]);
@@ -62,6 +63,10 @@ int main(void) {
             printf("%s\n", name); fflush(stdout);
         } else if (!strncmp(line, "vault", 5)) {
             printf("%d\n", try_vault()); fflush(stdout);
+        } else if (sscanf(line, "photo %1023s", c) == 1) {   // both ask the panel who it is, so each needs a new process
+            printf("%d\n", try_photo_panel(c)); fflush(stdout);
+        } else if (sscanf(line, "other %1023s", c) == 1) {
+            printf("%d\n", try_photo(c)); fflush(stdout);
         } else if (!strncmp(line, "images", 6)) {
             printf("%d\n", try_images()); fflush(stdout);
         } else if (sscanf(line, "moves %1023s", c) == 1) {   // SLEPT:AWAKE, both in seconds, for every look in vain

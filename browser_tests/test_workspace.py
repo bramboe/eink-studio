@@ -1272,6 +1272,61 @@ def test_update_firmware_over_wifi(page, app_url):
     assert not errors
 
 
+def test_photos_in_16_shades(page, app_url):
+    """Only a frame that can draw them gets the setting, and its page tells which of the two images it shows."""
+    errors, saved, previews = [], [], []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("request", lambda r: previews.append(r.url) if "/preview?updated=" in r.url else None)
+    frame = {"photo16": False, "photo16_stopped": False, "photo16_shown": False}
+
+    def devices(route):
+        rows = route.fetch().json()
+        rows[0] |= {"firmware": {"mode": "wifi", "version": "0.1.14"}, **frame}
+        rows[0] |= {"updated_at": "2026-12-30T12:00:00+00:00"}
+        route.fulfill(json=rows)
+
+    def settings(route):
+        saved.append(route.request.post_data_json["photo16"])
+        route.fallback()
+
+    page.route("**/api/devices", devices)
+    page.route("**/api/devices/*/settings", settings)
+    page.goto(app_url)
+    screen = page.evaluate("fetch('api/devices').then(r => r.json()).then(d => d[0].id)")
+
+    def open_display():
+        page.goto(f"{app_url}/#/screens/{screen}/display")
+        page.reload()
+        expect(page.locator("#screen-detail [name=rotate_180]")).to_be_visible()
+
+    choice = page.locator("#screen-detail").get_by_label("Photos in 16 shades (experimental)")
+    open_display()
+    expect(choice).to_have_count(0)
+    frame["photo16"] = True
+    open_display()
+    expect(choice).not_to_be_checked()
+    choice.check()
+    page.locator("#screen-detail").get_by_role("button", name="Save").click()
+    expect(page.locator("#toast")).to_contain_text("aved")
+    assert saved == [True]
+    open_display()
+    expect(choice).to_be_checked()
+    frame["photo16_stopped"] = True
+    open_display()
+    expect(page.locator("#screen-detail")).to_contain_text("uses four colours again")
+
+    page.goto(f"{app_url}/#/screens/{screen}")
+    page.reload()
+    caption = page.locator("#screen-detail .sdp-cap")
+    expect(caption).to_have_text("As on the panel · 4 colours, dithered")
+    assert not any("photo16" in url for url in previews)
+    frame["photo16_shown"] = True
+    page.reload()
+    expect(caption).to_have_text("As on the panel · 16 shades, dithered")
+    page.wait_for_function("performance.getEntriesByType('resource').some(e => e.name.includes('photo16=1'))")
+    assert not errors
+
+
 def test_update_all_frames(page, app_url):
     """One button for every frame that can update now, on Home and on Screens; the others say what they need."""
     errors, asked = [], []

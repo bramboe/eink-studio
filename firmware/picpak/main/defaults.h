@@ -5,7 +5,7 @@
 #pragma once
 
 #ifndef FW_VERSION
-#define FW_VERSION                 "0.1.13"
+#define FW_VERSION                 "0.1.14"
 #endif
 #define DEVICE_KIND                "picpak_studio"   // how the app recognises this firmware
 
@@ -18,6 +18,7 @@
 #define TRIAL_PAUSE_MS             5000
 #define NAP_S                      2                 // an update, or a screen during the setup, gets a start of its own
 
+#define PHOTO16_MIN_BATTERY        40                // percent; below it photos are drawn in four inks
 #define DEFAULT_WAVEFORM           2                 // the panel's own full-colour refresh
 
 #define SLEEP_INTERVAL_DEFAULT_S   1800

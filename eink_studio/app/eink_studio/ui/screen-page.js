@@ -251,7 +251,7 @@ function renderOverviewImage(d) {
   frame.classList.toggle("portrait", isPortrait(d)); panel.classList.toggle("portrait", isPortrait(d));
   const shown = d.current_item && designById(d.current_item.id), orig = state.showOriginals && shown?.has_original;
   const later = isFrame(d) && (d.on_panel?.screen || d.waiting_for_checkin || d.needs_send);
-  $("#screen-detail .sdp-cap").textContent = orig ? "Original" : `${later ? "Next on the panel" : "As on the panel"} · ${panelOf(d).colour_label}, dithered`;
+  $("#screen-detail .sdp-cap").textContent = orig ? "Original" : `${later ? "Next on the panel" : "As on the panel"} · ${d.photo16_shown ? "16 shades" : panelOf(d).colour_label}, dithered`;
   const b = $("#screen-detail .sdp-orig"), label = state.showOriginals ? "Show as on the screen" : "Show originals";
   b.setAttribute("aria-pressed", String(!!state.showOriginals)); b.title = label; b.setAttribute("aria-label", label);
 }
@@ -300,6 +300,10 @@ function settingsForm(d, body, title, sub, fill, collect) {
 }
 const fld = (label, control, hint = "") => `<label class="fld"><span class="lbl">${esc(label)}</span>${control}</label>${hint ? `<small class="hint">${hint}</small>` : ""}`;
 const sel = (name, pairs, value) => `<select class="in" name="${name}">${options(pairs, value)}</select>`;
+/* Only for a frame that says it can. */
+const photosPart = d => !isWifi(d) || !d.photo16 ? "" : `<h3>Photos</h3><label class="check"><input type="checkbox" class="sw" name="photo16" ${d.settings.photo16 ? "checked" : ""}> Photos in 16 shades (experimental)</label>
+      <small class="hint">${d.photo16_stopped ? "Drawing in 16 shades went wrong three times, so this frame uses four colours again. To try once more, turn this off and save, wait for the next check-in, and turn it on again."
+    : "Adds greys, browns and softer reds. A photo takes a few seconds longer to draw and has to come over Wi-Fi. Everything else, and a photo split over screens, stays in four colours."}</small>`;
 const timeIn = (name, value) => `<input class="in" type="time" name="${name}" value="${esc(value || "")}">`;
 
 function display(d, body) {
@@ -308,6 +312,7 @@ function display(d, body) {
   settingsForm(d, body, "Display", `How and when this screen updates. Images are made for this panel: ${isPortrait(d) ? `${panel.height} × ${panel.width} upright` : `${panel.width} × ${panel.height}`}, ${panel.colour_label.replace(/^\d+/, n => ["", "one", "two", "three", "four", "five", "six"][n] || n)}.`, (box, form) => {
     box.innerHTML = `<div class="sdp-split"><div><span class="lbl-plain">Colours</span><div class="sdp-inks">${inksOf(d).map(([n, h]) => `<span><i style="background:${h}"></i>${n}</span>`).join("")}</div></div>
       <div><span class="lbl-plain">Orientation</span><div class="toggles sdp-orient">${ORIENTATIONS.map(([v, l]) => `<label class="tg"><input type="radio" name="orientation" value="${v}" ${(s.orientation || "landscape") === v ? "checked" : ""}>${l}</label>`).join("")}</div><label class="check"><input type="checkbox" class="sw" name="rotate_180" ${s.rotate_180 ? "checked" : ""}> Mounted upside down</label></div></div>
+      ${photosPart(d)}
       <h3>Updates</h3><div class="form-grid">${fld("Check in every", sel("minutes", checkinChoices, String(s.checkin_minutes)))}
       ${fld("Connect over", sel("connection", connectionChoices(d).pairs, s.connection))}</div><small class="hint">${esc(connectionChoices(d).hint)}</small><small class="hint" data-impact></small>
       <h3>Quiet hours</h3><p class="hint">No changes reach the screen between these times. Leave empty to use the playlist's.</p><div class="form-grid">${fld("From", timeIn("quietFrom", s.quiet?.from))}${fld("To", timeIn("quietTo", s.quiet?.to))}</div>
@@ -318,6 +323,7 @@ function display(d, body) {
     est(); box.addEventListener("change", est);
   }, (cfg, c) => {
     cfg.orientation = c.orientation.value; cfg.rotate_180 = c.rotate_180.checked; if (c.wake_on_motion) cfg.wake_on_motion = c.wake_on_motion.checked;
+    if (c.photo16) cfg.photo16 = c.photo16.checked;
     cfg.checkin_minutes = Number(c.minutes.value); cfg.connection = c.connection.value; cfg.led = c.led.value;
     cfg.quiet = { from: c.quietFrom.value || null, to: c.quietTo.value || null };
     const nf = c.nightFrom.value || null, nt = c.nightTo.value || null; cfg.night = nf || nt ? { from: nf, to: nt } : null;
@@ -365,6 +371,7 @@ const SETTING_LABELS = {
   led: v => v === "off" ? "Status light off" : "Status light on press",
   wake_on_motion: v => v ? "Wakes on motion" : "No longer wakes on motion",
   rotate_180: v => v ? "Mounted upside down" : "Mounted the right way up",
+  photo16: v => v ? "Photos in 16 shades" : "Photos in four colours",
   quiet: v => v?.from ? `Quiet hours ${v.from}–${v.to}` : "No quiet hours",
   night: v => v?.from ? `Night mode ${v.from}–${v.to}` : "Night mode off",
   button: () => "Button actions changed",

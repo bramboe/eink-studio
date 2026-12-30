@@ -1,5 +1,5 @@
 import { readyToUpdate, updateAll } from "./updates.js";
-import { startImage, itemTrouble, upToDate, $, $$, state, esc, enc, plural, icon, HOUSINGS, panelOf, isPortrait, itemOriginal, previewV, isFrame, isWifi } from "./state.js";
+import { startImage, panelImage, itemTrouble, upToDate, $, $$, state, esc, enc, plural, icon, HOUSINGS, panelOf, isPortrait, itemOriginal, previewV, isFrame, isWifi } from "./state.js";
 import { api, toast, designById } from "./api.js";
 import { openSources, setPage, refresh, renderAll } from "./navigation.js";
 import { screenStatus, picker } from "./on-screen.js";
@@ -28,7 +28,7 @@ function screenSrc(d) {
   if (state.showOriginals && item?.has_original) return itemOriginal(item, d);
   if (!d.current_item && d.start_image) return startImage(d);
   if (!d.current_item && !d.updated_at) return "";
-  return `api/devices/${enc(d.id)}/preview?updated=${enc(d.updated_at || "")}`;
+  return panelImage(d);
 }
 
 function dots(n, filled, tone = "") {

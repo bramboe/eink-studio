@@ -4,8 +4,10 @@
 #include <string.h>
 #include "board.h"
 #include "image_store.h"
+#include "photo16.h"
 
-static uint8_t s_area[IMAGE_STORE_SIZE], s_before[IMAGE_STORE_SIZE], s_image[EPD_FB_BYTES], s_back[EPD_FB_BYTES];
+static uint8_t s_area[IMAGE_STORE_SIZE], s_before[IMAGE_STORE_SIZE], s_image[PHOTO16_BYTES], s_back[PHOTO16_BYTES];
+static int s_mix;   // 0: four inks, 1: photos in 16 shades, 2 and more: in turn
 static int s_steps, s_from_the_end;   // left until the power fails; below 0: never
 
 static int step(size_t *size) {
@@ -37,13 +39,26 @@ static const char *make(int number) {
     snprintf(tag, sizeof tag, "\"image %d\"", number);
     return tag;
 }
-static bool saved(int number) { const char *tag = make(number); return image_store_save(&FLASH, tag, s_image); }
+static size_t size_of(int number) {
+    return s_mix == 1 || (s_mix > 1 && number / (s_mix - 1) % 2) ? PHOTO16_BYTES : EPD_FB_BYTES;
+}
+static bool saved(int number) {
+    const char *tag = make(number);
+    return image_store_save(&FLASH, tag, s_image, size_of(number));
+}
 static bool there(int number) {
     const char *tag = make(number);
-    return image_store_load(&FLASH, tag, s_back) && !memcmp(s_back, s_image, sizeof s_image);
+    size_t size = size_of(number), other = size == PHOTO16_BYTES ? EPD_FB_BYTES : PHOTO16_BYTES;
+    if (image_store_load(&FLASH, tag, s_back, other)) return false;   // never half of it
+    return image_store_size(&FLASH, tag) == size && image_store_load(&FLASH, tag, s_back, size) &&
+           !memcmp(s_back, s_image, size);
+}
+static bool all(size_t from, size_t to, uint8_t value) {
+    for (size_t i = from; i < to; i++) if (s_area[i] != value) return false;
+    return true;
 }
 
-int try_images(void) {
+static int try_mix(void) {
     memset(s_area, 0xFF, sizeof s_area);
     s_steps = -1;
     if (there(1)) return 1;
@@ -51,7 +66,7 @@ int try_images(void) {
         if (!saved(n) || !there(n) || there(n - 1)) return 2;
     memcpy(s_before, s_area, sizeof s_area);
     if (!saved(19) || memcmp(s_before, s_area, sizeof s_area)) return 3;   // nothing is written twice
-    if (image_store_load(&FLASH, "", s_back)) return 4;
+    if (image_store_load(&FLASH, "", s_back, EPD_FB_BYTES)) return 4;
 
     for (s_from_the_end = 0; s_from_the_end < 2; s_from_the_end++)
         for (int cut = 0; cut < 6; cut++) {
@@ -85,4 +100,28 @@ int try_images(void) {
     saved(1);
     s_area[0x1000 + 9000] ^= 1;
     return there(1) ? 12 : 0;
+}
+
+int try_images(void) {
+    for (s_mix = 0; s_mix < 5; s_mix++) {
+        int bad = try_mix();
+        if (bad) return 100 * s_mix + bad;
+    }
+
+    // Behind a place that a version without photos used, there can be something of the owner.
+    const size_t behind = 0x9000;
+    memset(s_area, 0xFF, sizeof s_area);
+    s_mix = 0;
+    for (int n = 1; n <= (int)IMAGE_PLACES; n++) if (!saved(n)) return 501;
+    for (size_t at = behind; at < sizeof s_area; at += 2 * IMAGE_PLACE) memset(s_area + at, 0x1B, IMAGE_PLACE - behind);
+    s_mix = 1;
+    for (int n = 10; n < 30; n++) if (!saved(n) || !there(n)) return 502;
+    s_mix = 0;
+    for (int n = 30; n < 50; n++) if (!saved(n) || !there(n)) return 503;
+    image_store_clear(&FLASH);
+    for (size_t at = 0; at < sizeof s_area; at += IMAGE_PLACE) {
+        bool owned = at / IMAGE_PLACE % 2 == 0;
+        if (!all(at, at + behind, 0xFF) || !all(at + behind, at + IMAGE_PLACE, owned ? 0x1B : 0xFF)) return 504;
+    }
+    return 0;
 }

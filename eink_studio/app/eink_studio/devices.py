@@ -11,7 +11,7 @@ from pathlib import Path
 from fastapi import HTTPException
 from PIL import Image
 
-from . import activity, insights, wifi_frames
+from . import activity, insights, photo16, wifi_frames
 from .config import Settings
 from .storage import _read_json as _read, write_json as _write, transaction
 from .panels import DEFAULT_PANEL, ORIENTATIONS, PANELS, design_render, design_slice, panel_for, screen_photo
@@ -43,6 +43,7 @@ def initial_settings(settings: Settings) -> dict:
         "led": "on_press",
         "rotate_180": False,
         "orientation": "landscape",
+        "photo16": False,
         "button": {
             "single": {"action": "next_item"},
             "double": {"action": "show_status"},
@@ -154,7 +155,7 @@ def update_settings(settings: Settings, device_id: str, values: dict) -> dict:
         or values["checkin_minutes"] not in CHECKIN_MINUTES
         or values["connection"] not in panel_for(device)["connections"]
         or values["led"] not in ("on_press", "off")
-        or any(type(values[key]) is not bool for key in ("wake_on_motion", "rotate_180"))
+        or any(type(values[key]) is not bool for key in ("wake_on_motion", "rotate_180", "photo16"))
         or values["orientation"] not in ORIENTATIONS
     ):
         raise HTTPException(422, "Invalid screen settings")
@@ -257,6 +258,7 @@ def _load_inventory(settings: Settings) -> list[dict]:
     for item in devices:
         item.setdefault("settings", initial_settings(settings))
         item["settings"].setdefault("orientation", "landscape")
+        item["settings"].setdefault("photo16", False)
         item.setdefault("applied_settings_version", item["settings"]["version"])
         item.setdefault("firmware", {"mode": "simulator", "version": None})
         item.setdefault("area_id", None)
@@ -323,6 +325,7 @@ def list_devices(settings: Settings) -> list[dict]:
                 and state.get("updated_at") is not None
                 and state["updated_at"] != device.get("sent_state"),
                 "charging": device.get("charging"),
+                "photo16_shown": photo16.on_preview(settings, device),
                 "last_seen": device.get("last_seen") or state.get("updated_at"),
                 "expected_checkin_seconds": device["settings"]["checkin_minutes"] * 60,
                 "pending": device.get("pending", []),
@@ -493,6 +496,7 @@ def display_item(
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
     _write(folder / "state.json", state)
+    photo16.prepare(settings, device)
     if was and was != item["id"]:
         insights.passed(settings, device_id, was, before.get("reason") or {})
     if not device.get("ble_address") and not wifi_frames.is_wifi_frame(device):
@@ -534,6 +538,7 @@ def clear_display(settings: Settings, device_id: str) -> None:
         for name in ("frame.bin", "preview.png"):
             (folder / name).unlink(missing_ok=True)
         _write(folder / "state.json", {"current_item": None, "state": "idle"})
+    photo16.forget(settings, device)
     activity.record(settings, device_id, "cleared")
     if not device.get("ble_address") and not wifi_frames.is_wifi_frame(device):
         insights.refreshed(settings, device_id, None, None)

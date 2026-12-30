@@ -38,18 +38,24 @@ static bool find(vault_flash_t *flash, place_t *place) {
     return true;
 }
 
-bool own_image_save(const char *etag, const uint8_t *image) {
+bool own_image_save(const char *etag, const uint8_t *image, size_t size) {
     vault_flash_t flash;
     place_t place;
-    bool ok = find(&flash, &place) && image_store_save(&flash, etag, image);
+    bool ok = find(&flash, &place) && image_store_save(&flash, etag, image, size);
     if (!ok) ESP_LOGW("image", "not kept on the frame");
     return ok;
 }
 
-bool own_image_load(const char *etag, uint8_t *image) {
+size_t own_image_size(const char *etag) {
     vault_flash_t flash;
     place_t place;
-    return find(&flash, &place) && image_store_load(&flash, etag, image);
+    return find(&flash, &place) ? image_store_size(&flash, etag) : 0;
+}
+
+bool own_image_load(const char *etag, uint8_t *image, size_t size) {
+    vault_flash_t flash;
+    place_t place;
+    return find(&flash, &place) && image_store_load(&flash, etag, image, size);
 }
 
 void own_image_forget(void) {
