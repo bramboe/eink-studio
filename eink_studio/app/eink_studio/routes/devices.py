@@ -841,7 +841,7 @@ def build_router(
         action = choice["action"]
         if "try_action" not in payload:
             activity.record(settings, device_id, "press", press=press, action=action)
-            insights.pressed(settings, device_id)
+            insights.pressed(settings, device_id, press, action)
         now = datetime.now(timezone.utc)
         event = {"screen_id": device_id, "press": press, "action": action, "pressed_at": now.isoformat()}
         playlist_id = (device.get("assignment") or {}).get("playlist_id")

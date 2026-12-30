@@ -3,8 +3,8 @@
 `insights/<date>.json` holds one day, in the local time of the app. Numbers only, so days are simply added up:
 
 - causes: panel refreshes by what caused them: playlist, data (the item changed), rule, or hand (also the button).
-- screens: per screen refreshes, checkins, missed, presses, battery (percentage points used), `playlists`
-  (refreshes a playlist caused) and `items` (shown: times it came on, seconds: how long it was on).
+- screens: per screen refreshes, checkins, missed, presses, battery (percentage points used), `buttons` (presses
+  by kind and by what they were set to do), `playlists` (refreshes a playlist caused) and `items` (shown: times it came on, seconds: how long it was on).
 - items: edits, updates and failed updates per item.
 - playlists: edits, and per item shown, seconds and skipped (its turn passed before the frame came for it).
 - rules: runs and edits. sources: ok and failed updates. albums: per item how often each photo was picked.
@@ -205,9 +205,11 @@ def battery(settings: Settings, device_id: str, percent: int, charging: bool | N
 
 
 @_counts
-def pressed(settings: Settings, device_id: str) -> None:
+def pressed(settings: Settings, device_id: str, press: str, action: str) -> None:
+    """Someone pressed the button: single, double or long, and what that was set to do."""
     with _open(settings) as book:
         book.add("screens", device_id, "presses")
+        book.add("screens", device_id, "buttons", press, action)
 
 
 @_counts

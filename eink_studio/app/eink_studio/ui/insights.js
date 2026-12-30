@@ -5,6 +5,7 @@ import { openPlaylist } from "./playlists.js";
 import { openItemEditor } from "./editor.js";
 import { openScreenPage } from "./screen-page.js";
 import { later, isLater } from "./home.js";
+import { actionLabels, gestureLabels } from "./screen-settings.js";
 
 /* ---------- Insights: how much everything is used ----------
    The numbers come added up from the server (insights_report.py). A refresh counts when a frame took the picture. */
@@ -60,7 +61,7 @@ function totals(data) {
   const tiles = [
     ["Screen refreshes", num(t.refreshes), change == null ? `In ${data.days} days` : change ? `${Math.abs(change)}% ${change > 0 ? "more" : "fewer"} than before` : "As many as before"],
     ["Items shown", `${t.items_shown} of ${t.items}`, t.items > t.items_shown ? `${t.items - t.items_shown} not used` : "All of them"],
-    ["Check-ins on time", calls ? `${Math.floor(t.checkins / calls * 100)}%` : "—", !calls ? "No real frame yet" : t.missed ? `${num(t.missed)} missed` : "None missed"],
+    ["Check-ins on time", calls ? `${Math.floor(t.checkins / calls * 100)}%` : "—", !calls ? (data.screens.some(s => s.real) ? "None yet" : "No real frame yet") : t.missed ? `${num(t.missed)} missed` : "None missed"],
     ["Edits", num(t.edits), edited.join(", ") || "Nothing changed"],
   ];
   const box = el("div", "stats");
@@ -182,6 +183,26 @@ function screenCard(data) {
   if (!data.screens.length) box.append(el("p", "hint", "No screens yet."));
   return box;
 }
+/* Which presses are used, per screen, and what they did. Who pressed is not known to a frame. */
+function buttonCard(data) {
+  const box = card("Button"), rows = [];
+  data.screens.filter(s => s.presses).sort((a, b) => b.presses - a.presses).forEach(s => {
+    const run = () => { const d = state.devices.find(x => x.id === s.id); if (d) openScreenPage(d); };
+    let known = 0;
+    Object.entries(gestureLabels).forEach(([press, label]) => {
+      const did = Object.entries(s.buttons[press] || {}).sort((a, b) => b[1] - a[1]), count = did.reduce((n, [, one]) => n + one, 0);
+      if (!count) return;
+      known += count;
+      const what = ([action, n]) => `${action === "none" ? "Does nothing" : actionLabels[action] || action}${did.length > 1 ? ` (${num(n)})` : ""}`;
+      rows.push([`${s.name}: ${label.toLowerCase()}`, did.map(what).join(", "), count, run]);
+    });
+    if (s.presses > known) rows.push([`${s.name}: other presses`, "From before the kind of press was counted", s.presses - known, run]);
+  });
+  const most = Math.max(...rows.map(([, , count]) => count), 1);
+  rows.forEach(([name, sub, count, run]) => box.append(row(name, sub, times(count), { run, bar: count / most * 100 })));
+  if (!rows.length) box.append(el("p", "hint", "Nobody pressed a button in this period."));
+  return box;
+}
 function sourceCard(data) {
   if (!data.sources.length && !data.albums.length) return null;
   const box = card("Sources and albums");
@@ -195,7 +216,7 @@ function render() {
   if (!data) return;
   const pair = el("div", "ins-grid"), left = el("div", "ins-side"), right = el("div", "ins-side");
   left.append(...[contentCard(data), sourceCard(data)].filter(Boolean));
-  right.append(playlistCard(data), ruleCard(data), screenCard(data));
+  right.append(playlistCard(data), ruleCard(data), screenCard(data), buttonCard(data));
   pair.append(left, right);
   const days = (Date.now() - Date.parse(data.since)) / 864e5;
   const young = days < data.days ? el("p", "hint ins-since", `Counting began on ${sinceName(data.since)}, so these numbers are not over the whole period yet.`) : null;
