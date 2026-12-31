@@ -18,6 +18,8 @@ To put a backup back by hand, write the first part without flash options: `--fla
 | 10 seconds | Set up again, for example for another network |
 | 20 seconds | Back to the original program, if this firmware was installed over Bluetooth. The light stops blinking and stays on |
 
+With the *child lock* on, from 0.1.16 (`main/child_lock.h`), holding does nothing and the light stays off. A short press works once a minute; the others cost no radio and no refresh. The app turns the lock on and off at a visit, and then draws a thin yellow border on the image. Holding works again on a computer (USB), after a day without the app, and after a restart until the next visit. **This has not been on a real frame yet.**
+
 ## On a computer
 
 Put a data cable in and the frame shows *Connected to a computer* within half a minute, with its battery, firmware and how to open the setup. The motion sensor wakes it; if it did not notice, press the button once. The own image returns when you unplug, press the button, or after five minutes, also without the app. A frame that is moved for a long time without a computer stops feeling for a while, to spare the battery; a press ends that. On a plain charger it shows *Charging* and then *Fully charged*, also without the app; the button brings the own image back.
@@ -46,7 +48,7 @@ The pulses are in `main/photo16_tables.h`, made by `tools/make_photo_tables.py`.
 pio run -e picpak
 ```
 
-`tools/make_screens.py` prepares the frame's own screens; the app has the code that draws them, in `render/frame_screens.py`. `tests/build_host.sh OUT` builds the encryption, the order of Wi-Fi and Bluetooth, a new network, restarts, the images it keeps, the next turns of a playlist, photos in 16 shades and the screens for a computer, and `tests/check_host.py OUT/host_frame` runs the app's side against it.
+`tools/make_screens.py` prepares the frame's own screens; the app has the code that draws them, in `render/frame_screens.py`. `tests/build_host.sh OUT` builds the encryption, the order of Wi-Fi and Bluetooth, a new network, restarts, the child lock, the images it keeps, the next turns of a playlist, photos in 16 shades and the screens for a computer, and `tests/check_host.py OUT/host_frame` runs the app's side against it.
 
 ## Origin and licence
 

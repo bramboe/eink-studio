@@ -57,7 +57,7 @@ function screenView(device) {
   if (!device.current_item && !device.updated_at) return { src: "", key: "" };
   const shown = device.current_item && designById(device.current_item.id);
   if (state.showOriginals && shown?.has_original) return { src: itemOriginal(shown, device), key: `o${shown.id}${shown.updated_at || ""}` };
-  return { src: panelImage(device), key: `d${device.updated_at || ""}${device.photo16_shown ? "+" : ""}` };
+  return { src: panelImage(device), key: `d${device.updated_at || ""}${device.photo16_shown ? "+" : ""}${device.child_lock_shown ? "l" : ""}` };
 }
 function renderScreens() {
   renderUpdates();

@@ -72,7 +72,7 @@ const usualShape = () => state.devices.filter(isPortrait).length * 2 > state.dev
 const itemScreen = item => state.devices.find(d => d.current_item?.id === item?.id || (d.assignment?.type === "item" && d.assignment.item_id === item?.id))
   || { panel: "picpak_42", settings: { orientation: usualShape() } };
 /* What a screen shows, in the shades its frame draws. The second image of a photo comes a little later, at its own address. */
-const panelImage = d => `api/devices/${enc(d.id)}/preview?updated=${enc(d.updated_at || "")}${d.photo16_shown ? "&photo16=1" : ""}`;
+const panelImage = d => `api/devices/${enc(d.id)}/preview?updated=${enc(d.updated_at || "")}${d.photo16_shown ? "&photo16=1" : ""}${d.child_lock_shown ? "&lock=1" : ""}`;
 /* A screen without content shows a code that opens it here. */
 const startImage = d => `api/devices/${enc(d.id)}/preview?start=${enc(d.start_image)}`;
 /* "just now", "11 min ago", "14:32 yesterday": short enough for a chip. */

@@ -12,6 +12,7 @@
 
 #include <stdlib.h>   // qsort
 #include "driver/gpio.h"
+#include "driver/usb_serial_jtag.h"
 #include "esp_adc/adc_oneshot.h"
 #include "esp_adc/adc_cali.h"
 #include "esp_adc/adc_cali_scheme.h"
@@ -167,6 +168,9 @@ static btn_gesture_t double_press(void) {
     return BTN_GESTURE_DOUBLE;
 }
 
+static bool s_locked;
+void power_lock_button(bool locked) { s_locked = locked; }
+
 static btn_gesture_t first_press(bool has_original, bool pressed_before) {
     power_prepare_button();
     // A quick tap is over before the frame has started: the wake-up itself tells it was pressed.
@@ -180,7 +184,8 @@ static btn_gesture_t first_press(bool has_original, bool pressed_before) {
         vTaskDelay(pdMS_TO_TICKS(100));
         waited = (int)((esp_timer_get_time() - started) / 1000);
         if (waited >= longest) break;   // clearly meant, or a stuck button
-        if (has_original && waited >= BTN_ORIGINAL_HOLD_MS) led_set(true);
+        if (s_locked && !usb_serial_jtag_is_connected()) led_set(false);
+        else if (has_original && waited >= BTN_ORIGINAL_HOLD_MS) led_set(true);
         else if (waited >= BTN_SETUP_HOLD_MS) led_set((waited / 100) % 2 == 0);
         else led_set(waited >= BTN_LONG_HOLD_MS);
     }

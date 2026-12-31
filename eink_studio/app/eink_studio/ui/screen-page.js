@@ -333,6 +333,11 @@ const sel = (name, pairs, value) => `<select class="in" name="${name}">${options
 const photosPart = d => !isWifi(d) || !d.photo16 ? "" : `<h3>Photos</h3><label class="check"><input type="checkbox" class="sw" name="photo16" ${d.settings.photo16 ? "checked" : ""}> Photos in 16 shades (experimental)</label>
       <small class="hint">${d.photo16_stopped ? "Drawing in 16 shades went wrong three times, so this frame uses four colours again. To try once more, turn this off and save, wait for the next check-in, and turn it on again."
     : "Adds greys, browns and softer reds. A photo takes a few seconds longer to draw and has to come over Wi-Fi. Everything else, and a photo split over screens, stays in four colours."}</small>`;
+/* The frame does this by itself, so its firmware has to know it. One that is on can always be turned off. */
+const lockPart = d => !isWifi(d) ? "" : `<h3>Child lock</h3><label class="check"><input type="checkbox" class="sw" name="child_lock" ${d.settings.child_lock ? "checked" : ""} ${d.child_lock || d.settings.child_lock ? "" : "disabled"}> Lock this button for children</label>
+      <small class="hint">${d.child_lock ? "Holding the button does nothing, so nobody starts setup by accident. A short press works once a minute. A thin yellow border on the screen shows that the lock is on."
+    : "Needs newer firmware on this frame."}</small>
+      ${d.child_lock ? '<small class="hint">To get in without the app, connect the frame to a computer with a USB cable. The lock also opens after a day without the app.</small>' : ""}`;
 const timeIn = (name, value) => `<input class="in" type="time" name="${name}" value="${esc(value || "")}">`;
 
 function display(d, body) {
@@ -365,7 +370,7 @@ function buttonTab(d, body) {
   const pairs = Object.entries(actionLabels).filter(([a]) => haMode() || !["send_to_ha", "run_script"].includes(a));
   settingsForm(d, body, "Button", isWifi(d) ? "What a press on the round button does. For a long press, hold it until the light stays on, after about 5 seconds, and let go." + (d.double_press ? " For a double press, press twice. If that counts as a single press, wait for the light to flash before you press again." : " A double press needs newer firmware on this frame.") : isFrame(d) ? "What a press on the round button does." : "What a press does. This screen is simulated, so Try presses it here.", (box, form) => {
     box.innerHTML = Object.entries(gestureLabels).map(([g, label]) => `<div class="sdp-gesture"${isWifi(d) && !d.double_press && g === "double" ? " hidden" : ""}><div class="grow">${fld(label, sel(g, actionPairs(g, pairs), s.button[g].action))}<div data-target="${g}"></div></div><button type="button" class="btn outline" data-try="${g}">Try</button></div>`).join("") +
-      `<small class="hint">Hold 10 seconds: setup mode (always).` + (haMode() ? " Every press is also sent to Home Assistant." : "") + "</small>";
+      `<small class="hint">Hold 10 seconds: setup mode (${isWifi(d) && d.child_lock ? "always, except with the child lock on" : "always"}).` + (haMode() ? " Every press is also sent to Home Assistant." : "") + "</small>" + lockPart(d);
     const target = async g => {
       const action = form.elements[g].value, t = $(`[data-target="${g}"]`, box); t.replaceChildren();
       let values, key;
@@ -388,6 +393,7 @@ function buttonTab(d, body) {
       const t = c[g + "Target"]; cfg.button[g] = { action: c[g].value };
       if (t) cfg.button[g][t.dataset.key] = t.value;
     }
+    if (c.child_lock) cfg.child_lock = c.child_lock.checked;
     return cfg;
   });
 }
@@ -401,6 +407,7 @@ const SETTING_LABELS = {
   wake_on_motion: v => v ? "Wakes on motion" : "No longer wakes on motion",
   rotate_180: v => v ? "Mounted upside down" : "Mounted the right way up",
   photo16: v => v ? "Photos in 16 shades" : "Photos in four colours",
+  child_lock: v => v ? "Child lock on" : "Child lock off",
   quiet: v => v?.from ? `Quiet hours ${v.from}–${v.to}` : "No quiet hours",
   night: v => v?.from ? `Night mode ${v.from}–${v.to}` : "Night mode off",
   button: () => "Button actions changed",

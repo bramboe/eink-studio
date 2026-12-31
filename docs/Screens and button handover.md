@@ -184,7 +184,7 @@ Button                                                    [Test ▸]
 │ ● Single press      [ Next item                       ▾ ]    │
 │ ●● Double press     [ Show status                     ▾ ]    │
 │ ━ Long press        [ Send to Home Assistant          ▾ ]    │
-│ Hold 10 seconds     Setup mode (always)                       │
+│ Hold 10 seconds     Setup mode (not with the child lock on)   │
 └──────────────────────────────────────────────────────────────┘
 Every press is also sent to Home Assistant as an event.
 ```

@@ -19,6 +19,7 @@ bool app_link_reachable(const char *server);     // is it E-Ink Studio that answ
 // One visit. Sets *next_s to when the app wants to see the frame again, 0 when it did not say.
 link_result_t app_link_visit(press_t press, uint32_t *next_s);
 bool app_link_wants_double(void);   // false: a single press need not wait for a second one
+bool app_link_wants_lock(void);     // the button is for children, see child_lock.h
 void app_link_charging(int from_pct);   // on a charger, and what the battery was before it; -1: not charging
 void app_link_screen_stays(bool stays);   // the frame's own screen is on the panel, and a new image will not replace it
 void app_link_moved(void);          // someone moved the frame; counted for the next report

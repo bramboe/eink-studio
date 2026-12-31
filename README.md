@@ -31,6 +31,7 @@ Everything lives in one app. There is no separate server, firmware download or H
 ### The round button
 - Single, double and long press each do what you choose: next item, show status, send an event to Home Assistant, or nothing.
 - App-wide defaults, overridable per screen. Turn double press off and a single press acts at once.
+- **Child lock:** for a screen in a child's room, with firmware 0.1.16. Holding the button does nothing, so nobody starts setup by accident, and a short press works once a minute. A thin yellow border on the screen shows that it is on. Turn it on or off on the *Button* tab of the screen.
 - Presses arrive in Home Assistant as an `eink_studio_button` event and an event entity, ready for automations.
 
 ### Library

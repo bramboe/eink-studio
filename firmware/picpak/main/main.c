@@ -8,6 +8,7 @@
 #include "app_link.h"
 #include "button_event.h"
 #include "charge.h"
+#include "child_lock.h"
 #include "config_store.h"
 #include "crash.h"
 #include "defaults.h"
@@ -47,6 +48,7 @@ RTC_DATA_ATTR static uint8_t s_wifi_misses, s_bluetooth_misses;
 RTC_DATA_ATTR static uint32_t s_wakes;
 RTC_DATA_ATTR static bool s_computer_seen;   // its screen was shown, and the cable has not been out since
 RTC_DATA_ATTR static move_budget_t s_moving;
+RTC_DATA_ATTR static child_lock_t s_lock;
 RTC_DATA_ATTR static uint32_t s_visit_due_s;     // when the app expects the frame, on the clock that goes on in sleep
 RTC_DATA_ATTR static bool s_short_sleep;         // it only sleeps until something else than the visit
 RTC_DATA_ATTR static charge_t s_charge;
@@ -149,6 +151,7 @@ static link_result_t visit(press_t press, uint32_t *next_s, bool just_set_up, bo
     link_result_t result = visit_one(plan.first, press, next_s, just_set_up, trial);
     if (result == LINK_FAILED && plan.second != VIA_NONE)
         result = visit_one(plan.second, press, next_s, just_set_up, trial);
+    child_lock_visited(&s_lock, result != LINK_FAILED, result != LINK_UNKNOWN && app_link_wants_lock(), power_clock_s());
     return result;
 }
 
@@ -367,9 +370,14 @@ void app_main(void) {
     bool just_set_up = reason == ESP_RST_SW && s_just_set_up == JUST_SET_UP;
     s_just_set_up = 0;
 
+    power_lock_button(child_lock_holds(&s_lock, power_clock_s(), false));
     btn_gesture_t gesture = power_boot_gesture(origin_present(), app_link_wants_double());
     if (gesture == BTN_GESTURE_NONE && between && follow_charge(measure_charge(false)) && take_turn()) sleep_on();
     if (gesture == BTN_GESTURE_MOVED) gesture = after_moving();
+    btn_gesture_t press_made = gesture;
+    gesture = child_lock_lets(&s_lock, gesture, power_clock_s(), usb_serial_jtag_is_connected());
+    // As if nobody pressed. A turn of the playlist is not left waiting, or pressing on and on would keep it away.
+    if (gesture != press_made && take_turn()) sleep_on();
     if (gesture == BTN_GESTURE_ORIGINAL) go_back();
     if (s_charge_shown && (gesture == BTN_GESTURE_SINGLE || gesture == BTN_GESTURE_DOUBLE || gesture == BTN_GESTURE_LONG)) {
         // A press only takes the charging screen away, like the one of the computer.

@@ -21,11 +21,12 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import photo16, scheduler
+from . import child_lock, photo16, scheduler
 from .config import Settings
 from .devices import get_device
 from .panels import design_render, design_shades, panel_for, screen_photo
 from .render import FRAME_BYTES, shades, upside_down
+from .render.lock_border import with_border
 from .storage import _atomic_bytes, _read_json, file_lock, write_json
 from .wifi_frames import later
 
@@ -52,11 +53,17 @@ def _source(settings: Settings, device: dict, design: dict, in_shades: bool) -> 
             rows.append(None)
     wanted = device["settings"]
     look = [wanted.get("orientation", "landscape"), wanted["rotate_180"], shades.VERSION if in_shades else 0]
+    look += ["child lock"] if child_lock.shown(device) else []
     return hashlib.sha256(json.dumps([design["id"], rows, look]).encode()).hexdigest()[:32]
 
 
 def _draw(settings: Settings, device: dict, design: dict, in_shades: bool) -> bytes | None:
     """The image as display_item and the frame server would make it, to the byte: the frame knows it by that."""
+    image = _plain(settings, device, design, in_shades)
+    return with_border(image) if image and child_lock.shown(device) else image
+
+
+def _plain(settings: Settings, device: dict, design: dict, in_shades: bool) -> bytes | None:
     root = settings.data_dir / "designs" / design["id"]
     orientation = device["settings"].get("orientation", "landscape")
     if screen_photo(root, design, device["id"]) or not (root / "frame.bin").is_file():

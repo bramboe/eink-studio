@@ -302,6 +302,42 @@ def check_photos(path):
     print("a photo gets exactly the pulses that were tried, and after any failure four inks come first")
 
 
+def check_lock(host):
+    """The button of a frame in a child's room."""
+    none, single, double, long, setup, original, moved = "0", 2, 3, 4, 5, 6, 1
+    header = (ROOT / "firmware/picpak/main/button_gesture.h").read_text()
+    names = re.findall(r"BTN_GESTURE_(\w+)", re.search(r"typedef enum \{(.*?)\} btn_gesture_t;", header, re.S)[1])
+    assert names == ["NONE", "MOVED", "SINGLE", "DOUBLE", "LONG", "SETUP", "ORIGINAL"]
+    day = 86400
+
+    def press(gesture, now, cable=0):
+        return host.ask(f"lock p {gesture} {cable} {now}")
+
+    def visit(now, reached=1, wanted=1):
+        return host.ask(f"lock v {reached} {wanted} {now}")
+
+    host.ask("lock h 0 0 0")  # just started: the app has not asked for a lock yet
+    for gesture in (single, double, long, setup, original):
+        assert press(gesture, 100) == str(gesture), "without a lock every press counts"
+    assert visit(200) == "1"
+    for gesture in (long, setup, original):
+        assert press(gesture, 300) == none, "holding does nothing"
+        assert press(gesture, 300, cable=1) == str(gesture), "but it does on a computer"
+    assert press(moved, 300) == str(moved), "moving the frame is not a press"
+    assert press(single, 300) == str(single)
+    assert [press(g, t) for g, t in ((single, 301), (double, 330), (single, 359))] == [none] * 3
+    assert press(double, 360) == str(double), "a minute after the last one that counted, not the last one"
+    assert press(single, 365, cable=1) == str(single)
+    # The app is away. Every visit fails, and the lock has to open at some time.
+    assert visit(1000, reached=0) == "1"
+    assert visit(1000 + day - 1, reached=0) == "1" and press(setup, 1000 + day - 1) == none
+    assert press(setup, 1000 + day) == str(setup) and press(original, 1000 + day) == str(original)
+    assert visit(2000 + day) == "1" and press(setup, 2001 + day) == none, "it is back"
+    assert visit(9000 + 3 * day) == "1" and press(setup, 9001 + 3 * day) == none, "a long sleep is not being away"
+    assert visit(9100 + 3 * day, wanted=0) == "0" and press(setup, 9101 + 3 * day) == str(setup)
+    print("the child lock stops holding and quick presses, and never locks anyone out")
+
+
 def check_restarts(host):
     for story, end in {
         "": "- start 0 0",
@@ -455,6 +491,7 @@ def main():
     check_photos(sys.argv[1])
     check_presses(host)
     check_visits(host)
+    check_lock(host)
     check_restarts(host)
     check_clock(host)
     check_ahead(host)

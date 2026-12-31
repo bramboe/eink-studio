@@ -9,6 +9,7 @@
 #include "board.h"
 #include "button_gesture.h"
 #include "charge.h"
+#include "child_lock.h"
 #include "crash_core.h"
 #include "frame_name.h"
 #include "link_plan.h"
@@ -49,7 +50,7 @@ int main(void) {
     protocomm_security_t security;
     protocomm_security_handle_t handle = NULL;
     while (fgets(line, sizeof line, stdin)) {
-        char a[64], b[64], c[1024], d[1024], version[20];
+        char a[64], b[64], c[1024], d[1024], version[20], sign;
         unsigned limit;
         unsigned long long counts;
         uint8_t *out = NULL;
@@ -128,6 +129,14 @@ int main(void) {
             static slow_clock_t clock;
             if (!counts) clock = (slow_clock_t){0};
             printf("%llu\n", (unsigned long long)slow_clock_us(&clock, counts, limit)); fflush(stdout);
+        } else if (sscanf(line, "lock %c %u %u %u", &sign, &plan[0], &plan[1], &plan[2]) == 4) {
+            // "v REACHED WANTED NOW": a visit; "p GESTURE CABLE NOW": what is left of a press; "h 0 CABLE NOW": does it hold
+            static child_lock_t lock;
+            if (!plan[2]) lock = (child_lock_t){0};   // a frame that was just started
+            if (sign == 'v') child_lock_visited(&lock, plan[0], plan[1], plan[2]);
+            printf("%d\n", sign == 'p' ? (int)child_lock_lets(&lock, (btn_gesture_t)plan[0], plan[2], plan[1])
+                                        : child_lock_holds(&lock, plan[2], plan[1] && sign == 'h'));
+            fflush(stdout);
         } else if (sscanf(line, "minutes %u", &limit) == 1) {
             char text[24];
             screen_minutes(text, sizeof text, limit);
