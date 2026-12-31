@@ -41,6 +41,7 @@
     <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/></symbol>
     <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></symbol>
     <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></symbol>
+    <symbol id="i-gift" viewBox="0 0 24 24"><path d="M4 11h16v9H4zM3 7h18v4H3zM12 7v13M12 7C10 7 7 6.5 7 4.5S10.5 2.5 12 7c1.5-4.5 5-4.5 5-2.5S14 7 12 7"/></symbol>
     <symbol id="i-chart" viewBox="0 0 24 24"><path d="M5 20v-7M12 20V5M19 20v-11"/></symbol>
     <symbol id="i-sidebar" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
     <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 9h2M11 9h2M15 9h2M9 12h2M13 12h2M7 15h2M11 15h2M15 15h2"/></symbol>
@@ -150,6 +151,7 @@
         <div id="view-items"><div id="playlist-context" class="panel-actions"></div>
           <div class="filters" id="filters" role="toolbar" aria-label="Filter by type"></div>
           <div class="gallery" id="library-items"></div>
+          <div class="set-row bin-row"><span class="grow"></span><button type="button" class="btn text" data-bin hidden></button></div>
         </div>
         <div id="view-playlists" hidden><div class="pl-list" id="library-playlists"></div></div>
       </section>
@@ -189,7 +191,7 @@
             <h3 class="set-sub form-span">2 · Show</h3>
             <label class="fld"><span class="lbl">Item</span><select class="in" id="rule-item" required></select></label>
             <label class="fld"><span class="lbl">Show it for</span><select class="in" id="rule-duration"><option value="60">1 minute</option><option value="120">2 minutes</option><option value="600" selected>10 minutes</option><option value="1800">30 minutes</option><option value="until_change">Until it changes back</option></select></label>
-            <div class="group form-span"><span class="lbl">On these screens</span><div id="rule-targets" class="toggles"></div></div>
+            <div class="group form-span"><span class="lbl">On these screens</span><div id="rule-targets" class="toggles"></div><p class="hint" id="rule-frames" hidden></p></div>
             <h3 class="set-sub form-span">3 · Then</h3>
             <p class="hint form-span">Afterwards each screen goes back to its playlist or photo by itself.</p>
             <details class="form-span"><summary>Quiet hours</summary><p class="hint">The rule does nothing between these times, for example at night. What it shows until it changes back leaves when they begin.</p><div class="quiet-hours"><label class="fld"><span class="lbl">From</span><input class="in" id="rule-quiet-start" type="time"></label><label class="fld"><span class="lbl">To</span><input class="in" id="rule-quiet-end" type="time"></label></div></details>
@@ -320,7 +322,7 @@
           <button type="button" class="btn" id="item-album-next">Show the next photo now</button>
           <small class="hint" id="item-album-hint"></small>
         </section>
-        <section id="feed-missing" class="feed-missing" hidden><span class="grow"><b>No calendar feed yet</b><small>Connect a calendar link from Google, Outlook or iCloud once. <span id="feed-until"></span></small></span><button type="button" class="btn pri" id="feed-connect">Connect a feed</button></section>
+        <section id="feed-missing" class="feed-missing" hidden><span class="grow"><b>No calendar feed yet</b><small>Connect a calendar link from Google, Outlook or iCloud, or of your waste collector, once. <span id="feed-until"></span></small></span><button type="button" class="btn pri" id="feed-connect">Connect a feed</button></section>
         <section id="live-options" class="live-options" hidden>
           <label class="check"><input id="live-refresh" type="checkbox" class="sw"> Keep this item up to date</label>
 
@@ -452,13 +454,16 @@
     <p class="hint remove-hint"><b>Keep the last image:</b> removed now; the frame keeps showing what it shows. <b>Clear the screen:</b> the frame gets a blank image at its next check-in and is removed then. Until that you can keep it after all.</p>
     <div class="form-actions"><button class="btn text" onclick="this.closest('dialog').close()">Cancel</button><button class="btn pri" id="confirm-remove">Remove screen</button></div></div></dialog>
   <dialog id="delete-item-dialog" class="small-dialog" aria-labelledby="delete-item-title" aria-describedby="delete-item-warning delete-item-effects"><div class="small-sheet"><h2 id="delete-item-title">Delete item?</h2>
-    <p id="delete-item-warning">Deleting is permanent. You cannot undo it.</p>
+    <p id="delete-item-warning">It goes to the bin. For 30 days you can bring it back, with everything listed here.</p>
     <ul id="delete-item-effects"></ul>
     <div class="form-actions end"><button type="button" class="btn text" autofocus onclick="this.closest('dialog').close()">Cancel</button><button type="button" class="btn danger" id="confirm-delete-item">Delete</button></div></div></dialog>
+  <dialog id="bin-dialog" class="sheet-dialog" aria-labelledby="bin-title"><div class="sheet"><header class="sheet-head"><div class="grow"><p class="eyebrow">Library</p><h2 id="bin-title">Bin</h2></div><button class="hbtn" type="button" aria-label="Close the bin" onclick="this.closest('dialog').close()"><svg class="i"><use href="#i-x"/></svg></button></header>
+    <div class="sheet-body"><p class="hint">Deleted items stay here for 30 days. Bringing one back also brings back its rules, its combinations and its places in playlists.</p>
+    <p id="bin-empty">The bin is empty.</p><ul id="bin-list" class="bin-list"></ul><div class="set-row"><span class="grow"></span><button type="button" class="btn text warn" id="empty-bin">Empty the bin</button></div></div></div></dialog>
   <dialog id="settings-dialog" class="sheet-dialog" aria-labelledby="settings-heading">
     <div class="sheet settings-sheet"><header class="sheet-head"><div class="grow"><p class="eyebrow">E-Ink Studio</p><h2 id="settings-heading">Settings</h2></div><button class="hbtn close-settings" aria-label="Close settings"><svg class="i"><use href="#i-x"/></svg></button></header>
     <nav class="set-nav" aria-label="Settings sections">
-      <a href="#set-appearance">Appearance</a><a href="#set-photos" id="set-photos-link">PicPak colours</a><a href="#set-defaults">New screens</a><a href="#set-ha">Home Assistant</a><a href="#set-sources">Sources</a><a href="#set-ai">AI control</a><a href="#set-library">Library</a><a href="#set-about">About</a>
+      <a href="#set-appearance">Appearance</a><a href="#set-language">Language</a><a href="#set-photos" id="set-photos-link">PicPak colours</a><a href="#set-defaults">New screens</a><a href="#set-network" id="set-network-link">Wi-Fi of your frames</a><a href="#set-ha">Home Assistant</a><a href="#set-sources">Sources</a><a href="#set-ai">AI control</a><a href="#set-library">Library</a><a href="#set-about">About</a>
     </nav>
     <div class="sheet-body settings-body">
       <section class="set-card" id="set-appearance">
@@ -472,6 +477,11 @@
           <button type="button" role="radio" data-side-choice="full">Full</button><button type="button" role="radio" data-side-choice="icons">Icons only</button>
         </div>
         <p class="hint">On wide screens. You can also switch with the menu button at the top of the sidebar.</p>
+      </section>
+      <section class="set-card" id="set-language">
+        <header><h3>Language on the screens</h3><p>For the words that items add themselves, such as the days, the weather and <b>Weekly menu</b>. What you write yourself stays as it is, and so does this app.</p></header>
+        <div class="seg theme-seg" role="radiogroup" aria-label="Language on the screens"></div>
+        <p class="hint" id="language-status" role="status"></p>
       </section>
       <section class="set-card" id="set-photos">
         <header><h3>PicPak colours</h3><p>How new items are turned into the four colours of a PicPak panel. Each item can have its own: open it and choose under the preview. Text and graphics stay crisp either way. Other kinds of screen are not affected: their colours have not been measured.</p></header>
@@ -496,6 +506,14 @@
           <div class="set-address" id="app-address" hidden><h4 class="set-sub">Code on empty screens</h4><p class="hint">A screen without content shows a QR code that opens it on your phone, at <b id="app-address-now"></b>.</p><button type="button" class="btn" id="app-address-use" hidden></button></div>
           <div class="set-foot"><span id="defaults-status" class="hint grow" role="status"></span><button class="btn pri" type="submit" disabled>Save defaults</button></div>
         </form>
+      </section>
+      <section class="set-card" id="set-network" hidden>
+        <header><h3>New Wi-Fi for your frames</h3><p>Another router or password? Enter it here while the old network still works. Each frame gets it at its next check-in, and changes over by itself when the old network is gone. With a Bluetooth proxy nearby this also works afterwards.</p></header>
+        <form id="network-form">
+          <div class="form-grid"><label class="fld"><span class="lbl">Network name</span><input class="in" name="ssid" maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false" required></label><label class="fld"><span class="lbl">Password</span><input class="in" name="password" type="password" maxlength="64" autocomplete="new-password"></label></div>
+          <div class="set-foot"><span id="network-status" class="hint grow" role="status"></span><button class="btn pri" type="submit">Give to my frames</button></div>
+        </form>
+        <div id="network-given" hidden></div>
       </section>
       <section class="set-card" id="set-ha">
         <header><h3>Home Assistant</h3><p>The connection E-Ink Studio uses for sensors, calendars, lists and the E-Ink Studio integration.</p></header>
@@ -529,7 +547,7 @@
       </section>
       <section class="set-card" id="set-library">
         <header><h3>Library</h3><p id="examples-hint"></p></header>
-        <div class="set-row"><span class="grow"></span><button class="btn tint" id="add-examples" type="button">Add examples</button></div>
+        <div class="set-row"><span class="grow"></span><button type="button" class="btn text" data-bin hidden></button><button class="btn tint" id="add-examples" type="button">Add examples</button></div>
       </section>
       <section class="set-card" id="set-about">
         <header><h3>About</h3><p id="about-version"></p></header>

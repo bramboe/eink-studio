@@ -39,6 +39,7 @@ static uint8_t s_fail_reason;
 // the handler fired esp_wifi_connect() at the stored (bad) creds during that
 // scan and the portal's network picker came up empty (hardware-observed).
 static bool s_autoconnect;
+static bool s_on_spare;   // connected to the network the app gave for later
 
 void wifi_set_name(esp_netif_t *netif) {
     uint8_t mac[6] = {0};
@@ -71,7 +72,7 @@ static void on_evt(void *arg, esp_event_base_t base, int32_t id, void *data) {
 // so a stale hint fails quickly). Assumes the radio is inited + STA mode is set
 // and the driver is stopped. Returns ESP_OK on IP acquired, else ESP_FAIL.
 static esp_err_t attempt_connect(const char *ssid, const char *pass,
-                                 const uint8_t *bssid, uint8_t chan, int max_retries) {
+                                 const uint8_t *bssid, uint8_t chan, int max_retries, uint32_t timeout_ms) {
     wifi_config_t wc = {0};
     if (!wifi_credentials_copy(wc.sta.ssid, wc.sta.password, ssid, pass))
         return ESP_ERR_INVALID_ARG;
@@ -97,7 +98,7 @@ static esp_err_t attempt_connect(const char *ssid, const char *pass,
 
     ESP_LOGI(TAG, "connecting to '%s'%s", ssid, bssid ? " (fast)" : "");
     EventBits_t b = xEventGroupWaitBits(s_eg, BIT_CONN | BIT_FAIL, pdFALSE, pdFALSE,
-                                        pdMS_TO_TICKS(WIFI_CONNECT_TIMEOUT_MS));
+                                        pdMS_TO_TICKS(timeout_ms));
     return (b & BIT_CONN) ? ESP_OK : ESP_FAIL;
 }
 
@@ -136,7 +137,7 @@ esp_err_t wifi_start_sta(void) {
     // benefit: this runs before the REST/MQTT split in main.c.
     uint8_t bssid[6], chan;
     if (config_get_ap_hint(bssid, &chan)) {
-        if (attempt_connect(ssid, pass, bssid, chan, WIFI_FAST_CONNECT_RETRIES) == ESP_OK) {
+        if (attempt_connect(ssid, pass, bssid, chan, WIFI_FAST_CONNECT_RETRIES, WIFI_FAST_TIMEOUT_MS) == ESP_OK) {
             ESP_LOGI(TAG, "connected (fast)");
             s_fail_reason = 0;
             save_current_ap_hint();   // re-cache (no-op write if unchanged)
@@ -152,7 +153,7 @@ esp_err_t wifi_start_sta(void) {
         esp_wifi_stop();   // tear down before the fallback attempt
     }
 
-    if (attempt_connect(ssid, pass, NULL, 0, WIFI_CONNECT_RETRIES) == ESP_OK) {
+    if (attempt_connect(ssid, pass, NULL, 0, WIFI_CONNECT_RETRIES, WIFI_CONNECT_TIMEOUT_MS) == ESP_OK) {
         ESP_LOGI(TAG, "connected");
         s_fail_reason = 0;
         save_current_ap_hint();
@@ -160,10 +161,21 @@ esp_err_t wifi_start_sta(void) {
     }
     s_fail_reason = s_last_disc_reason;   // latch before wifi_stop() can clobber it
     ESP_LOGW(TAG, "connect failed/timeout (last disconnect reason=%d)", s_fail_reason);
-    return ESP_FAIL;
+
+    if (!config_get_spare_wifi(ssid, sizeof ssid, pass, sizeof pass)) return ESP_FAIL;
+    s_autoconnect = false;
+    esp_wifi_stop();
+    s_on_spare = attempt_connect(ssid, pass, NULL, 0, WIFI_SPARE_RETRIES, WIFI_SPARE_TIMEOUT_MS) == ESP_OK;
+    ESP_LOGI(TAG, "the other network: %s", s_on_spare ? "connected" : "no");
+    return s_on_spare ? ESP_OK : ESP_FAIL;
 }
 
-
+void wifi_worked(void) {
+    if (!s_on_spare) return;
+    s_on_spare = false;
+    config_use_spare_wifi();
+    save_current_ap_hint();
+}
 
 void wifi_stop(void) {
     s_autoconnect = false;   // teardown events must not retry the connect

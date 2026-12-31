@@ -6,6 +6,7 @@ import re
 from contextlib import suppress
 
 from . import templates as t
+from .words import word
 
 _WET = {"rainy", "pouring", "lightning-rainy", "snowy", "snowy-rainy", "hail"}
 _MIDDLE = {"valign": "middle"}
@@ -73,18 +74,18 @@ def summary(rows: list[list[str]]) -> list[str]:
     """What matters in one glance: when it gets wet, and the warmest moment."""
 
     def moment(when: str) -> str:
-        return "today" if when == "Today" else f"around {when}" if ":" in when else f"on {when}"
+        return word("today") if when == word("Today") else word("around {}" if ":" in when else "on {}", when)
 
     if not rows:
-        return ["No forecast yet"]
+        return [word("No forecast yet")]
     wet = next((row for row in rows if _is_wet(row)), None)
-    lines = ["No rain expected"]
+    lines = [word("No rain expected")]
     if wet:
-        lines = [f"{'Snow' if wet[1].lower().startswith('snowy') else 'Rain'} {moment(wet[0])}"]
+        lines = [word("Snow {}" if wet[1].lower().startswith("snowy") else "Rain {}", moment(wet[0]))]
     known = [(value, row) for row in rows if (value := _number(row[2])) is not None]
     if len({value for value, _ in known}) > 1:
         warmest = max(known, key=lambda pair: pair[0])[1]
-        lines.append(f"Warmest {warmest[2]} {moment(warmest[0])}")
+        lines.append(word("Warmest {}", f"{warmest[2]} {moment(warmest[0])}"))
     return lines
 
 
@@ -97,7 +98,7 @@ def draw_weather(draw, design: str, values: dict, rows, ink, paper, header, head
     if layout in (_curve, _bars) and (len(rows) < 2 or any(_number(row[2]) is None for row in rows)):
         layout = _now
     now = {
-        "place": t._safe(values.get("location") or "Weather", 80),
+        "place": t._safe(word(values.get("location") or "Weather"), 80),
         "warm": t._safe(values.get("temperature"), 12),
         "sky": t._sky(values.get("condition")),
         "words": t._condition(values.get("condition")),

@@ -10,6 +10,7 @@ Every entry has `at` (UTC, ISO) and `kind`:
 - press: the button was pressed. `press` single/double/long and `action`.
 - settings: settings were changed. `changes` maps each changed setting to its new value.
 - renamed: `name` is the new name.
+- restarted: the frame started again by itself. `why`, `doing` and `times`, see frame_restarts.py.
 
 An entry that came from AI also has `by`: "ai".
 

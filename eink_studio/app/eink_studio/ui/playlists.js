@@ -77,12 +77,12 @@ function renderStarters(show) {
     return b;
   }));
 }
-/* A frame changes when it checks in, so a shorter time than that does nothing. */
+/* A frame sleeps between its check-ins, so a shorter time than that does nothing. */
 function renderCheckin(pl) {
   const own = state.devices.filter(d => (pl?.target_device_ids || []).includes(d.id) && isFrame(d)), frames = own.length ? own : state.devices.filter(isFrame);
   const most = Math.max(0, ...frames.map(d => d.settings?.checkin_minutes || 0)), note = $("#playlist-checkin");
   note.hidden = !most; note.dataset.seconds = most * 60;
-  note.textContent = `${frames.length === 1 ? "Your frame checks" : "Your frames check"} in every ${spell(most * 60)}, so a change can show up to ${spell(most * 60)} later. A shorter time per item has no use.`;
+  note.textContent = `${frames.length === 1 ? "Your frame checks" : "Your frames check"} in every ${spell(most * 60)}, and just after a change of the playlist. A time per item shorter than ${spell(most * 60)} has no use.`;
 }
 function renderDraft(focus) {
   const box = $("#playlist-items"); box.replaceChildren(...draft.ids.map(itemRow));

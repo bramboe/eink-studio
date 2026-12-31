@@ -18,6 +18,9 @@ Everything lives in one app. There is no separate server, firmware download or H
 - **Screen profiles:** besides the PicPak 4.2″ there is a simulated XIAO 13.3″ with an E Ink Spectra 6 panel (1600 × 1200, six colours, Wi-Fi, no button). Every item is drawn again for each screen's own panel: templates sharp at its resolution, photos from the whole original (longest side up to 2400).
 - **Portrait:** a screen can hang in landscape or portrait (set it when adding the screen, or in its Display tab). In portrait, templates are laid out upright at 3:4; text that the app draws is sized to fit the screen in either orientation. Previews in the app show each item the way that screen shows it.
 - **Photo framing:** in a photo's editor, drag the photo to choose what shows and zoom to cut closer, separately for landscape and portrait screens. Centre puts it back.
+- **Playlists without Wi-Fi:** a frame with firmware 0.1.15 keeps the next images of its playlist and [shows them by itself](docs/Playlists%20without%20Wi-Fi.md), also when the Wi-Fi is down (not yet tried on a real frame).
+- **A new router or address:** type a new Wi-Fi network once in Settings and every frame with firmware 0.1.15 gets it, sealed. When Home Assistant gets another address, frames [find it again by themselves](docs/New%20address%20or%20Wi-Fi.md) (not yet tried on a real frame).
+- **Photos in 16 shades (experimental):** a PicPak on Wi-Fi with firmware 0.1.14 can draw photos with real greys, browns and softer reds instead of only four inks. Off by default, per screen, in its Display tab.
 - **Passe-partout:** turn on a mat around a photo in white, black, yellow or red (blue and green with a six-colour screen). Choose the photo's shape (as the photo, square, or a fixed ratio such as 4:5 or 16:9), how large it is, and whether it has an edge line; shape and size are set separately for landscape and portrait screens.
 - **Drawings:** draw on a landscape or portrait sheet. Drawings are kept at full size, so the 13.3″ screen gets them sharp; a sheet of the other shape is shown whole, centred on its own background. With a six-colour screen, the drawing palette also has blue and green (four-colour screens show them in black).
 - **Activity:** each screen has an Activity tab with what happened on it, newest first: what it showed and why (playlist, rule, button, chosen by hand), check-ins, button presses, changed settings. The last 300 events per screen are kept.
@@ -40,10 +43,16 @@ Content is made from items. Every item is rendered into the panel's four colours
 | Agenda | Upcoming events from a Home Assistant calendar or a direct ICS feed, recurring events included. |
 | Reminders | Open items from a to-do list, such as the shopping list. |
 | Weekly menu | Seven days of meals from a to-do list, a calendar, a note in Obsidian or your own text. |
+| Countdown | The nights or days until a date, such as a holiday. |
+| Birthdays | Who is next, and the age when the year is known. |
+| Waste collection | Which bin goes out, from a calendar, an ICS feed or dates you type. The day before it says *Put it out tonight*. |
+| Electricity prices | The price through the day with the cheapest hours in a row, from a Home Assistant sensor of Nord Pool, ENTSO-e, EPEX Spot, Frank Energie or Zonneplan. |
 | Sensor | A live Home Assistant value with its name and area, red for alerts such as a leak. |
 | Notification | A short notice for rules and automations. |
 | Text | A note in your own words. |
 
+- **A bin:** a deleted item can come back for 30 days, with its rules and its places in playlists.
+- **In your language:** the words that items add themselves, such as the days and the weather, can be English or Dutch (*Settings → Language*).
 - **Never an empty canvas:** new items open already filled in from your own Home Assistant data, such as your outdoor temperature, first calendar or shopping list. A new install starts with example items and an Examples playlist.
 - **Styling:** colours per element from the four panel colours, a choice of bundled open-source typefaces, weight, size and header style. Text always fits: it shrinks, then wraps, then shows "+N more".
 - **Live refresh:** items from Home Assistant, calendars and ICS update by themselves. A screen only refreshes when something changed. If a source fails, the last good image stays and the app tries again, first after a minute and then less often; after half an hour a strip on the image says since when it was not updated.
@@ -62,9 +71,10 @@ Content is made from items. Every item is rendered into the panel's four colours
 
 ### Home Assistant
 - Runs as a Home Assistant app in the sidebar (ingress), in Home Assistant's look and feel, on desktop, phone and in the companion app.
-- The bundled `eink_studio` integration adds sensors, a button event entity and actions:
+- Every screen is a device in Home Assistant with what it shows, a picture of its panel and its button. A real frame adds its battery, whether it charges, when it was last seen and when it comes back, for example to get a message on your phone when a battery runs low.
+- The bundled `eink_studio` integration also adds actions:
   - `eink_studio.show` puts an item on one or more screens;
-  - `eink_studio.notify` shows a notification;
+  - `eink_studio.notify` shows a message for a while; then the screens go back to what they had;
   - `eink_studio.ble_scan` and `eink_studio.ble_probe` find a PicPak and read it, without changing anything.
 - Bluetooth goes through Home Assistant's own Bluetooth stack, so ESPHome Bluetooth proxies extend the range across the house.
 

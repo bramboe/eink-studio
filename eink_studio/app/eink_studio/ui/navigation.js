@@ -2,7 +2,7 @@ import { $$, $, state } from "./state.js";
 import { api, json, toast } from "./api.js";
 import { renderScreens } from "./screens.js";
 import { renderPanel } from "./on-screen.js";
-import { renderGallery, renderTiles, renderPhoneQr, phoneAddress } from "./library.js";
+import { renderBin, renderGallery, renderTiles, renderPhoneQr, phoneAddress } from "./library.js";
 import { renderPlaylists } from "./playlists.js";
 import { renderRules } from "./rules.js";
 import { renderDash, syncViewToggles } from "./home.js";
@@ -82,8 +82,8 @@ async function knowAddress() {
 }
 async function loadAll() {
   try {
-    [state.info, state.devices, state.designs, state.playlists, state.rules, state.templates, state.fonts] = await Promise.all([
-      api("info"), api("devices"), api("designs"), api("playlists"), api("rules"), api("templates"), api("fonts").catch(() => ({ families: [], aliases: {} })),
+    [state.info, state.devices, state.designs, state.playlists, state.rules, state.templates, state.bin, state.fonts] = await Promise.all([
+      api("info"), api("devices"), api("designs"), api("playlists"), api("rules"), api("templates"), api("bin"), api("fonts").catch(() => ({ families: [], aliases: {} })),
     ]);
     $("#app-status").hidden = true;
     await knowAddress();
@@ -101,7 +101,7 @@ function defaultSelection() {
 }
 function renderAll() {
   defaultSelection();
-  renderScreens(); renderPanel(); renderGallery(); renderPlaylists(); renderRules(); renderDash(); renderScreenPage(); renderPhoneQr(); syncViewToggles();
+  renderScreens(); renderPanel(); renderGallery(); renderBin(); renderPlaylists(); renderRules(); renderDash(); renderScreenPage(); renderPhoneQr(); syncViewToggles();
   $("#pl-count").textContent = state.playlists.length ? `(${state.playlists.length})` : "";
   $("#nav-screens").textContent = state.devices.length || ""; $("#nav-library").textContent = state.designs.length || "";
   $("#nav-playlists").textContent = state.playlists.length || ""; renderSideSources();

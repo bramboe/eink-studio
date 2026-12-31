@@ -12,6 +12,8 @@ from fastapi import HTTPException
 
 from . import vault
 from .config import Settings
+from .prices import day_prices
+from .render.dates import waste_ink
 from .ics import IcsError, fetch as fetch_ics, load_url as load_ics_url, parse_events as parse_ics_events
 
 
@@ -118,6 +120,24 @@ def _calendar_text(events: list[dict], limit: int = 12) -> str:
     if len(shown) < len(lines):
         shown.append(f"+{len(lines) - len(shown)} more")
     return "\n".join(shown) or "No events"
+
+
+# Collections are weeks apart, so a waste item looks further ahead than an agenda.
+_WASTE_DAYS = 35
+
+
+def _waste_text(events: list[dict]) -> str:
+    """One line per collection, "2026-01-05 Paper". In a calendar with other events, only the waste counts."""
+    found = []
+    for event in events:
+        start = _event_time(event.get("start"))
+        if start is not None:
+            found.append((start.date(), " ".join(str(event.get("summary") or "").split())[:60]))
+    waste = [entry for entry in found if waste_ink(entry[1])]
+    lines = [f"{day.isoformat()} {name}".strip() for day, name in sorted(set(waste or found))]
+    while len("\n".join(lines)) > _TEXT_LIMIT:
+        lines.pop()
+    return "\n".join(lines)
 
 
 def _event_time(value) -> datetime | None:
@@ -358,7 +378,8 @@ async def _ranked_sensors(settings: Settings) -> list[dict]:
             score += 2
         if shown["state"] in {"unavailable", "unknown", ""}:
             score -= 20
-        result.append({**shown, "area": area, "score": score})
+        lists_prices = day_prices(item, datetime.now()) is not None
+        result.append({**shown, "area": area, "score": score, "prices": lists_prices})
     result.sort(key=lambda entry: (-entry["score"], entry["name"].lower()))
     return result
 
@@ -466,12 +487,14 @@ async def _live_values(
         end = start + timedelta(days=days)
         if template_id == "weekly_menu":
             start, end = _menu_week(current)
+        elif template_id == "waste":
+            end = start + timedelta(days=_WASTE_DAYS)
         events = await _ha_api_get(
             settings,
             f"calendars/{quote(calendar_entity, safe='.')}",
             {"start": start.isoformat(), "end": end.isoformat()},
         )
-        values["events"] = _calendar_text(events)
+        values["events"] = _waste_text(events) if template_id == "waste" else _calendar_text(events)
         values["calendar_entity_id"] = calendar_entity
         if template_id == "weekly_menu":
             values["days"] = _calendar_menu(events, start.date())
@@ -484,10 +507,18 @@ async def _live_values(
         if not ics_url:
             raise IcsError("No ICS feed is connected")
         payload = await asyncio.to_thread(fetch_ics, ics_url)
-        values["events"] = _calendar_text(parse_ics_events(payload, days=days, now=current))
+        waste = template_id == "waste"
+        events = parse_ics_events(payload, days=_WASTE_DAYS if waste else days, now=current)
+        values["events"] = _waste_text(events) if waste else _calendar_text(events)
 
     if refresh.get("sensor_entity"):
         entity_id = refresh["sensor_entity"]
+        if template_id == "prices":
+            state = await _ha_api_get(settings, f"states/{quote(entity_id, safe='.')}")
+            found = day_prices(state, current)
+            if found is None:
+                raise HTTPException(422, "This sensor does not list the prices of today per hour")
+            return {**values, **found, "entity_id": entity_id}
         shown = _sensor_display(await _ha_api_get(settings, f"states/{quote(entity_id, safe='.')}"))
         values.update(
             {

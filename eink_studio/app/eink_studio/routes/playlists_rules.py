@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 
 from fastapi import Body, HTTPException
 from fastapi.responses import Response
@@ -16,15 +17,18 @@ from eink_studio.schedule import (
     save_playlist,
     save_rule,
 )
-from eink_studio.devices import (
-    display_item,
-    list_devices as get_devices,
-)
+from eink_studio.ai import Reach
+from eink_studio.devices import get_device, list_devices as get_devices
+from eink_studio.refresh import _render_item
+from eink_studio.storage import _read_json
 
 from fastapi import APIRouter
 from eink_studio.designs_store import _store_design
 from eink_studio.scheduler import _test_rule, _sync_playlist_devices
 from eink_studio.examples import _add_example_rule, _ensure_example_rule
+
+# The item that the action "Show notification" of Home Assistant writes on.
+MESSAGE_NAME = "Message from Home Assistant"
 
 
 def build_router(settings: Settings):
@@ -92,47 +96,64 @@ def build_router(settings: Settings):
 
     @router.post("/api/notify", status_code=201)
     async def notify(payload: dict = Body(...)) -> dict:
-        """Render a notification card and show it on the current output target."""
+        """Show a message for a while; then the screens go back to what they had."""
         title = payload.get("title", "PicPak")
         message = payload.get("message")
+        minutes = payload.get("minutes", 60)
         if not isinstance(title, str) or not title.strip() or len(title) > 80:
             raise HTTPException(422, "Enter a title of up to 80 characters")
         if not isinstance(message, str) or not message.strip() or len(message) > 500:
             raise HTTPException(422, "Enter a message of up to 500 characters")
-        result = render_flat(
-            create_template("notification", {"title": title.strip(), "subtitle": message.strip()}).tobytes()
-        )
-        design = _store_design(
-            settings,
-            f"Notification: {title.strip()[:60]}",
-            result,
-            template_id="notification",
-            template_values={"title": title.strip(), "subtitle": message.strip()},
-            source_image=create_template(
-                "notification", {"title": title.strip(), "subtitle": message.strip()}
-            ),
-            design_type="notification",
-        )
+        if type(minutes) is not int or not 1 <= minutes <= 1440:
+            raise HTTPException(422, "Choose 1 to 1440 minutes")
         target_ids = payload.get("target_device_ids")
-        devices = get_devices(settings)
         if target_ids is None:
-            target_ids = [device["id"] for device in devices]
+            target_ids = [device["id"] for device in get_devices(settings)]
         if (
             not isinstance(target_ids, list)
             or not target_ids
             or any(not isinstance(value, str) for value in target_ids)
         ):
             raise HTTPException(422, "Choose one or more target screens")
-        shown = []
-        for device_id in dict.fromkeys(target_ids):
-            shown.append(
-                display_item(
-                    settings,
-                    device_id,
-                    design,
-                    assignment={"type": "item", "item_id": design["id"], "slice": None},
-                )
-            )
-        return {"design": design, "devices": shown}
+        target_ids = list(dict.fromkeys(target_ids))
+        for device_id in target_ids:
+            get_device(settings, device_id)
+        design = message_item({"title": title.strip(), "subtitle": message.strip()})
+        await _test_rule(
+            settings,
+            {
+                "id": "manual",
+                "design_id": design["id"],
+                "duration": minutes * 60,
+                "target_device_ids": target_ids,
+            },
+        )
+        return {"design": design, "devices": [get_device(settings, device_id) for device_id in target_ids]}
+
+    def message_item(values: dict) -> dict:
+        """An earlier message that nothing shows or uses is written over, so the library does not fill up."""
+        reach = Reach(settings)
+        used = {id_ for playlist in reach.playlists for id_ in playlist.get("design_ids", [])}
+        used |= {rule.get("design_id") for rule in reach.rules}
+        for path in (settings.data_dir / "designs").glob("*/design.json"):
+            item = _read_json(path, None) or {}
+            if (
+                (item.get("name"), item.get("template")) == (MESSAGE_NAME, "notification")
+                and item["id"] not in used
+                and not reach.of_item(item["id"])
+            ):
+                values = {**(item.get("config") or {}), **values}
+                _render_item(settings, path.parent, item, values, datetime.now().astimezone(), None)
+                return item
+        picture = create_template("notification", values)
+        return _store_design(
+            settings,
+            MESSAGE_NAME,
+            render_flat(picture.tobytes()),
+            template_id="notification",
+            template_values=values,
+            source_image=picture,
+            design_type="notification",
+        )
 
     return router

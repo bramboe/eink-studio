@@ -2,7 +2,7 @@ import { ago, itemTrouble, state, TILE_TYPES, $, typeInfo, icon, esc, setField, 
 import { toast, api, intervalLabel, playlistById, json, photoFile } from "./api.js";
 import { openMenu, closeMenu, showMenu } from "./menu.js";
 import { renderAll, refresh } from "./navigation.js";
-import { assign } from "./on-screen.js";
+import { assign, undoToast } from "./on-screen.js";
 import { selectedOrder } from "./screens.js";
 import { openPlaylist } from "./playlists.js";
 import { openItemEditor } from "./editor.js";
@@ -10,7 +10,7 @@ import { addExamples } from "./settings.js";
 import { openPlace, renderHaCards, HA_CARD_TYPES } from "./add-content.js";
 
 /* ---------- create ---------- */
-const HA_ONLY = new Set(["sensor", "weather"]);
+const HA_ONLY = new Set(["sensor", "weather", "prices"]);
 const haMode = () => state.info?.mode === "ha_app";
 const availableTypes = () => TILE_TYPES.filter(t => state.templates.some(s => s.id === t) && (haMode() || !HA_ONLY.has(t)));
 function renderTiles() {
@@ -157,6 +157,36 @@ function deleteEffects(item) {
     ...(shown.length ? [`${shown.map(d => d.name).join(", ")} ${shown.length === 1 ? "keeps" : "keep"} showing it until the next change.`] : []),
   ] };
 }
+const WITH_ITEMS = ["designs", "playlists", "rules", "devices", "bin"];
+async function bringBack(id) {
+  await api(`bin/${enc(id)}/restore`, { method: "POST" });
+  await refresh(...WITH_ITEMS);
+}
+/* The bin: what was deleted in the last thirty days, to bring back or delete for good. */
+function renderBin() {
+  const all = state.bin || [], list = $("#bin-list");
+  $$("[data-bin]").forEach(b => { b.hidden = !all.length; b.textContent = `Bin (${all.length})`; });
+  $("#bin-empty").hidden = !!all.length; $("#empty-bin").hidden = !all.length;
+  list.replaceChildren(...all.map(it => {
+    const li = document.createElement("li");
+    li.innerHTML = `<img alt="" loading="lazy" src="api/bin/${enc(it.id)}/picture"><div class="grow"><strong>${esc(it.name)}</strong>
+      <span class="hint">${esc(typeInfo(it.type).label)} · deleted ${esc(ago(it.deleted_at))} · ${plural(it.days_left, "day", "days")} left</span></div>
+      <button type="button" class="btn tint" aria-label="Bring back ${esc(it.name)}">Bring back</button><button type="button" class="btn text warn" aria-label="Delete ${esc(it.name)} for good">Delete</button>`;
+    const [back, away] = $$("button", li);
+    const act = run => async () => { back.disabled = away.disabled = true; try { await run(); } catch (error) { toast(error.message); await refresh("bin"); } };
+    back.onclick = act(async () => { await bringBack(it.id); toast(`“${it.name}” is back.`); if (!state.bin.length) $("#bin-dialog").close(); });
+    away.onclick = () => { if (confirm(`Delete “${it.name}” for good? You cannot undo this.`)) act(async () => { await api(`bin/${enc(it.id)}`, { method: "DELETE" }); await refresh("bin"); })(); };
+    return li;
+  }));
+}
+$$("[data-bin]").forEach(b => b.addEventListener("click", async () => {
+  try { await refresh("bin"); } catch (error) { toast(error.message); return; }
+  $("#settings-dialog").close(); $("#bin-dialog").showModal();
+}));
+$("#empty-bin").addEventListener("click", async () => {
+  if (!confirm(`Delete ${plural(state.bin.length, "item", "items")} for good? You cannot undo this.`)) return;
+  try { await api("bin", { method: "DELETE" }); await refresh("bin"); $("#bin-dialog").close(); toast("The bin is empty."); } catch (error) { toast(error.message); }
+});
 async function deleteItem(item) {
   // Fetch first, so the warning also knows what was changed on another device.
   try { await refresh("designs", "playlists", "rules", "devices"); } catch (error) { toast(error.message); return; }
@@ -171,10 +201,11 @@ async function deleteItem(item) {
       await api(`designs/${enc(item.id)}`, { method: "DELETE" });
       dialog.close();
       if (gone.has(state.preview?.item.id)) state.preview = null;
-      await refresh("designs", "playlists", "rules", "devices"); toast("Item deleted.");
+      await refresh(...WITH_ITEMS);
+      undoToast("Moved to the bin.", () => bringBack(item.id));
     } catch (error) { dialog.close(); toast(error.message); }
   };
   dialog.showModal();
 }
 
-export { renderGallery, renderTiles, haMode, HA_ONLY };
+export { renderBin, renderGallery, renderTiles, haMode, HA_ONLY };

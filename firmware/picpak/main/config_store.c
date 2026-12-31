@@ -46,6 +46,11 @@ static uint8_t read_u8(const char *key, uint8_t fallback) {
     return v;
 }
 
+// Two networks: the one in use, and one from the app for when that is gone. "net" says which place is in use, so
+// changing over is a single write. A place that was only half written has no name for the app, so it comes again.
+static const char *const SSID[2] = {"ssid", "ssid2"}, *const PASS[2] = {"pass", "pass2"}, *const NAME[2] = {"net_id", "net_id2"};
+static int in_use(void) { return read_u8("net", 0) == 1; }
+
 static void drop(nvs_handle_t h, const char *key) { (void)nvs_erase_key(h, key); }   // absent is fine
 
 static esp_err_t finish(nvs_handle_t h, esp_err_t err) {
@@ -67,6 +72,7 @@ esp_err_t config_save_setup(const char *ssid, const char *password, const char *
     if (err == ESP_OK) err = nvs_set_str(h, "pass", password);
     if (err == ESP_OK) err = nvs_set_str(h, "server", server);
     drop(h, "id"); drop(h, "token"); drop(h, "etag"); drop(h, "ap_bssid"); drop(h, "ap_chan"); drop(h, "conn");
+    drop(h, "net"); drop(h, NAME[0]); drop(h, NAME[1]); drop(h, SSID[1]); drop(h, PASS[1]); drop(h, "server2");
     if (err == ESP_OK) err = nvs_commit(h);
     if (err == ESP_OK) err = nvs_set_u8(h, "ready", 1);
     return finish(h, err);
@@ -76,10 +82,53 @@ bool config_is_set_up(void) { return read_u8("ready", 0) == 1; }
 
 bool config_get_wifi(char *ssid, size_t ssid_sz, char *pass, size_t pass_sz) {
     if (!config_is_set_up()) { ssid[0] = pass[0] = '\0'; return false; }
-    return read_str("pass", pass, pass_sz) && read_str("ssid", ssid, ssid_sz) && ssid[0];
+    int at = in_use();
+    return read_str(PASS[at], pass, pass_sz) && read_str(SSID[at], ssid, ssid_sz) && ssid[0];
+}
+
+bool config_get_spare_wifi(char *ssid, size_t ssid_sz, char *pass, size_t pass_sz) {
+    int at = !in_use();
+    return config_is_set_up() && read_str(PASS[at], pass, pass_sz) && read_str(SSID[at], ssid, ssid_sz) && ssid[0];
+}
+
+esp_err_t config_set_spare_wifi(const char *ssid, const char *pass, const char *name) {
+    int at = !in_use();
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(SPACE, NVS_READWRITE, &h);
+    if (err != ESP_OK) return err;
+    drop(h, NAME[at]);
+    err = nvs_set_str(h, SSID[at], ssid);
+    if (err == ESP_OK) err = nvs_set_str(h, PASS[at], pass);
+    if (err == ESP_OK) err = nvs_set_str(h, NAME[at], name);
+    return finish(h, err);
+}
+
+void config_use_spare_wifi(void) {
+    uint8_t next = !in_use();
+    nvs_handle_t h;
+    if (nvs_open(SPACE, NVS_READWRITE, &h) != ESP_OK) return;
+    drop(h, "ap_bssid"); drop(h, "ap_chan");
+    finish(h, nvs_set_u8(h, "net", next));
+}
+
+void config_get_wifi_names(char used[CONFIG_NET_MAX], char spare[CONFIG_NET_MAX]) {
+    int at = in_use();
+    read_str(NAME[at], used, CONFIG_NET_MAX);
+    read_str(NAME[!at], spare, CONFIG_NET_MAX);
 }
 
 void config_get_server(char out[CONFIG_SERVER_MAX]) { read_str("server", out, CONFIG_SERVER_MAX); }
+bool config_get_spare_server(char out[CONFIG_SERVER_MAX]) { return read_str("server2", out, CONFIG_SERVER_MAX) && out[0]; }
+
+static esp_err_t set_text(const char *key, const char *value) {
+    char old[CONFIG_SERVER_MAX];
+    if (read_str(key, old, sizeof old) && !strcmp(old, value)) return ESP_OK;
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(SPACE, NVS_READWRITE, &h);
+    return err == ESP_OK ? finish(h, nvs_set_str(h, key, value)) : err;
+}
+esp_err_t config_set_server(const char *server) { return set_text("server", server); }
+esp_err_t config_set_spare_server(const char *server) { return set_text("server2", server); }
 
 void config_get_link(char id[CONFIG_ID_MAX], char token[CONFIG_TOKEN_MAX]) {
     read_str("id", id, CONFIG_ID_MAX);
@@ -188,6 +237,15 @@ void config_forget(void) {
 }
 
 uint8_t config_get_waveform(uint8_t fallback) { return fallback; }
+
+uint8_t config_get_photo16(void) { return read_u8("photo16", 0); }
+
+esp_err_t config_set_photo16(uint8_t past) {
+    if (past == config_get_photo16()) return ESP_OK;
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(SPACE, NVS_READWRITE, &h);
+    return err == ESP_OK ? finish(h, nvs_set_u8(h, "photo16", past)) : err;
+}
 
 bool config_get_ap_hint(uint8_t bssid[6], uint8_t *chan) {
     nvs_handle_t h;

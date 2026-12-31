@@ -47,9 +47,9 @@ function statusTone(text) {
   if (/^▶/.test(text)) return "chip ok";
   return "chip";
 }
-function undoToast(message, undo) {
+export function undoToast(message, undo) {
   const t = $("#toast"); toast(message); clearTimeout(t._t);
-  const b = button(t, "Undo", async () => { clearTimeout(t._t); await undo(); toast("Change undone."); }, "btn text undo");
+  const b = button(t, "Undo", async () => { clearTimeout(t._t); try { await undo(); toast("Change undone."); } catch (error) { toast(error.message); } }, "btn text undo");
   t._t = setTimeout(() => { b.remove(); t.classList.remove("show"); }, 10000);
 }
 export async function assign(assignment, targets = picked()) {
@@ -193,7 +193,7 @@ export function renderPanel() {
     else frame.append(el("span", "hint", "Nothing yet"));
     body.append(frame);
     const dl = el("dl", "sp-facts"); body.append(dl);
-    if (d.override) fact(dl, "Right now", (d.assignment?.rule_id === "manual" ? "Temporary item" : "Rule") + (d.override.expires_at ? " until " + time(d.override.expires_at) : ""));
+    if (d.override) fact(dl, "Right now", (d.assignment?.rule_id === "manual" ? "Temporary item" : "Rule") + (d.override.waits_until ? ", as soon as the frame checks in" : d.override.expires_at ? " until " + time(d.override.expires_at) : ""));
     fact(dl, "Showing", d.current_item?.name || "Nothing");
     if (pl) {
       const dd = fact(dl, "Playlist", ""); dd.append(el("strong", "", pl.name), " · changes " + intervalLabel(pl.interval_seconds));

@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.1.71
+
+### Added
+- A frame goes on with its playlist by itself: it gets the next items and their images in advance, also when the Wi-Fi or Home Assistant is away. It checks in half as often when nothing else can change the screen.
+- A frame finds Home Assistant again when its address changes. For a new Wi-Fi at home you type the name and password once under *Settings*, before you change the router; every frame then changes over by itself.
+- A frame tells when it restarted without being asked, and why. *Activity* shows it. A frame that keeps failing rests in between, to spare its battery.
+- Photos in 16 shades, with real greys, browns and softer reds. This is an experiment, off by default, and set per screen.
+- New items: a countdown, birthdays, waste collection and electricity prices.
+- Words that items add by themselves, such as days, months and the weather, can be in Dutch. Choose the language under *Settings*.
+- Deleted items go to a bin and can come back for 30 days, with their places in playlists, combinations and rules.
+- Home Assistant shows battery, charging, last seen, next check-in, signal and a picture for each screen.
+- Firmware 0.1.15 for the frames.
+
+### Fixed
+- What is due gets to the panel on time: a frame checks in just after the next change the app knows of, a short rule waits for a sleeping frame, and a time rule that was missed still runs.
+- An item you change also changes on screens that play it in a playlist.
+- A message from Home Assistant leaves after its time.
+- A change or delete is kept when a source answers at the same moment.
+- Home Assistant downloads the finished app instead of building it, so an update takes less time.
+
+### Good to know
+- Restart Home Assistant once after this update: the integration has changed.
+- The first four items under *Added* need firmware 0.1.15. Frames with 0.1.13 can get it over Wi-Fi: use *Update firmware* on the page of the screen. Older frames need one installation by hand first.
+- Firmware 0.1.15 has hardly been tried on a real frame. A first try showed that fetching the playlist and the button work, and that the frame's clock jumped while it slept. That is repaired, but the repaired version has only run on a computer. Update one frame first.
+- A frame goes back to its old version by itself only when the new one cannot reach the app. Going back later needs a USB cable.
+- Pulses for 16 shades were tried on one frame, for one evening. Nobody knows yet what they do to a panel over the years.
+
 ## 0.1.70
 
 ### Added

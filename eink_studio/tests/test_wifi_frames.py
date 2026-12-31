@@ -9,13 +9,14 @@ from pathlib import Path
 from unittest.mock import AsyncMock, patch
 from urllib.parse import urlsplit
 
+import httpx
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from PIL import Image, ImageChops
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
 
-from eink_studio import frame_updates, wifi_frames  # noqa: E402
+from eink_studio import frame_gate, frame_updates, wifi_frames  # noqa: E402
 from eink_studio.config import Settings  # noqa: E402
 from eink_studio.devices import update_device  # noqa: E402
 from eink_studio.frame_server import upside_down  # noqa: E402
@@ -24,6 +25,24 @@ from eink_studio.render import unpack  # noqa: E402
 from eink_studio.render.updating import with_updating_label  # noqa: E402
 
 MAC = "02:00:00:00:33:9E"
+
+
+class Door(TestClient):
+    """The frame port as frames find it: only what the gate lets through gets to the app, and back."""
+
+    def send(self, request, **kwargs):
+        path, _, query = request.url.raw_path.decode().partition("?")
+        headers = {name: request.headers[name] for name in frame_gate.HEADERS if name in request.headers}
+        if len(request.read()) > frame_gate.MAX_BODY:
+            return httpx.Response(413, request=request)
+        try:
+            frame_gate.check(request.method, path, query, headers, request.content)
+        except frame_gate.Refused as refused:
+            return httpx.Response(refused.args[0], request=request)
+        reply = super().send(request, **kwargs)
+        for name in set(reply.headers) - {*frame_gate.SENT_BACK, "content-length"}:
+            del reply.headers[name]
+        return reply
 
 
 class Frame:
@@ -113,7 +132,7 @@ class Paired:
         )
         app = create_app(self.settings)
         self.client = TestClient(app)
-        self.lan = TestClient(app.state.frame_app)
+        self.lan = Door(app.state.frame_app)
         self.frame = Frame(self.lan)
 
     def add(self, **extra):
@@ -382,7 +401,7 @@ class UpdateTests(Paired, unittest.TestCase):
         patcher = patch("eink_studio.main.Updates", lambda: frame_updates.Updates(lambda: firmware))
         with patcher:
             app = create_app(self.settings)
-        self.client, self.lan = TestClient(app), TestClient(app.state.frame_app)
+        self.client, self.lan = TestClient(app), Door(app.state.frame_app)
         self.frame.pair()  # it was added, so now it gets its key
         self.report()
 
@@ -414,8 +433,9 @@ class UpdateTests(Paired, unittest.TestCase):
         parts = [self.part(n) for n in range(3)]
         self.assertEqual(self.update()["state"], "installing")
         self.assertEqual(b"".join(p.content for p in parts), self.image)
-        for wrong in (3, -1, "x", "", "99999", "²"):
+        for wrong in (3, -1, "x", "", "99999"):
             self.assertEqual(self.part(wrong).status_code, 404, wrong)
+        self.assertEqual(self.part("²").status_code, 400)  # the gate already refuses it
         self.assertIsNone(self.report("0.1.14"))
         self.assertIsNone(self.update())
         self.assertEqual(self.part(0).status_code, 404)

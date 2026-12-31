@@ -3,6 +3,7 @@
 // Copyright (C) 2026 varanu5 <https://github.com/varanu5>
 #pragma once
 #include "esp_err.h"
+#include <stdbool.h>
 #include <stdint.h>
 
 // Refresh waveform modes. Numeric values are the stored NVS values (see
@@ -23,3 +24,12 @@ esp_err_t epd_sleep(void);                // panel deep sleep
 // succeed. On failure, attempts bounded shutdown and preserves the original error.
 // Serialize calls; the driver owns one shared panel and SPI device.
 esp_err_t epd_present(const uint8_t *fb);
+
+// The steps of it, for epd_photo.c.
+bool epd_awake(void);                     // the driver has the lines to the panel
+esp_err_t epd_wake_by_hand(void);         // out of its sleep, with the lines free to be set one by one
+esp_err_t epd_start_native(void);         // reset and set up for the panel's own refresh
+esp_err_t epd_send(uint8_t cmd, const uint8_t *data, int n);
+esp_err_t epd_send_more(const uint8_t *data, int n);
+esp_err_t epd_refresh(void);              // power on and draw what was sent
+void epd_recover(void);                   // after an error: reset the panel and let it sleep

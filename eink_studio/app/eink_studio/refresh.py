@@ -17,7 +17,7 @@ from .devices import (
 )
 
 from eink_studio import ha_client, insights
-from eink_studio.storage import _atomic_bytes, _read_json
+from eink_studio.storage import _atomic_bytes, _read_json, file_lock
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -59,8 +59,8 @@ def _moment(value) -> datetime | None:
 
 def _is_due(metadata: dict, interval: timedelta, current: datetime) -> bool:
     attempt = _moment(metadata.get("source_refresh_attempt_at"))
-    if attempt is None:
-        return True
+    if attempt is None or attempt.date() != current.astimezone().date():
+        return True  # a new day: dates, today's events and today's prices do not wait for the interval
     retry = _moment(metadata.get("source_refresh_retry_at"))
     return current >= (retry or attempt + interval)
 
@@ -125,6 +125,39 @@ def show_again(settings: Settings, metadata: dict, only: set[str] | None = None)
         redraw_combinations(settings, metadata["id"])
 
 
+# Items that add words of their own. A combination is drawn again with its parts.
+WORDED = {
+    "agenda",
+    "birthdays",
+    "countdown",
+    "energy",
+    "notification",
+    "obsidian",
+    "prices",
+    "reminders",
+    "sensor",
+    "waste",
+    "weather",
+    "weather_calendar",
+    "weekly_menu",
+}
+
+
+def redraw_worded_items(settings: Settings) -> None:
+    """Another language was chosen: draw every item with words of its own again."""
+    for path in (settings.data_dir / "designs").glob("*/design.json"):
+        with file_lock(path):
+            metadata = _read_json(path, None)
+            if not isinstance(metadata, dict) or metadata.get("template") not in WORDED:
+                continue
+            values = metadata.get("config") or metadata.get("template_values") or {}
+            try:
+                now, stale = datetime.now().astimezone(), metadata.get("stale_since")
+                _render_item(settings, path.parent, metadata, values, now, stale)
+            except Exception:  # noqa: BLE001 - its last good image stays
+                _LOGGER.exception("Could not draw %s again", metadata.get("id"))
+
+
 def redraw_combinations(settings: Settings, design_id: str) -> None:
     """An item changed: draw the combinations it is part of again, also on the screens that show them."""
     for path in (settings.data_dir / "designs").glob("*/design.json"):
@@ -138,6 +171,24 @@ def redraw_combinations(settings: Settings, design_id: str) -> None:
             _render_item(settings, path.parent, metadata, values, datetime.now().astimezone(), None)
         except Exception:  # noqa: BLE001 - its last good image stays
             _LOGGER.exception("Could not draw combination %s again", metadata.get("id"))
+
+
+# Without a source these change too, once a day.
+DATED = {"birthdays", "countdown", "waste", "weekly_menu"}
+
+
+def _redraw_on_a_new_day(settings: Settings, folder: Path, metadata: dict, current: datetime) -> None:
+    drawn = _moment(metadata.get("updated_at"))
+    if metadata.get("template") not in DATED or drawn is None or drawn.date() == current.astimezone().date():
+        return
+    with file_lock(folder / "design.json"):
+        if _read_json(folder / "design.json", None) != metadata:
+            return
+        values = metadata.get("config") or metadata.get("template_values") or {}
+        try:
+            _render_item(settings, folder, metadata, values, current, None)
+        except Exception:  # noqa: BLE001 - the last good image stays
+            _LOGGER.exception("Could not draw %s for a new day", metadata.get("id"))
 
 
 async def _refresh_dynamic_designs(settings: Settings, now: datetime | None = None) -> None:
@@ -155,6 +206,7 @@ async def _refresh_dynamic_designs(settings: Settings, now: datetime | None = No
             continue
         refresh = metadata.get("source_refresh")
         if not isinstance(refresh, dict) or not refresh.get("enabled"):
+            _redraw_on_a_new_day(settings, folder, metadata, current)
             continue
         interval = timedelta(minutes=int(refresh.get("interval_minutes", 60)))
         if not _is_due(metadata, interval, current):
@@ -167,29 +219,42 @@ async def _refresh_dynamic_designs(settings: Settings, now: datetime | None = No
             continue
         shown = dict(metadata.get("config") or metadata.get("template_values") or {})
         drawn_at = _moment(metadata.get("updated_at"))
+        values, failure = None, None
         try:
             values = await ha_client._live_values(settings, template_id, dict(shown), refresh, current)
-            new_day = drawn_at is None or drawn_at.date() != current.astimezone().date()
-            changed = values != shown or new_day or bool(metadata.get("stale_since"))
-            updated = dict(metadata)
-            clear_failure(updated)
-            updated["source_refresh_attempt_at"] = current.isoformat()
-            updated["source_refreshed_at"] = current.isoformat()
-            insights.updated(settings, folder.name, insights.source_of(refresh), True)
-            if changed:
-                _render_item(settings, folder, updated, values, current, None)
-            else:
-                _write_metadata(folder, updated)
         except Exception as err:  # noqa: BLE001 - preserve current design if one data source fails
-            _LOGGER.warning("Source refresh failed for design %s: %s", metadata.get("id"), err)
-            _note_failure(metadata, err, interval, current)
-            insights.updated(settings, folder.name, insights.source_of(refresh), False)
-            _write_metadata(folder, metadata)
-            failing_since = _moment(metadata["source_refresh_failing_since"]) or current
-            since = metadata.get("source_refreshed_at") or metadata.get("updated_at")
-            if metadata.get("stale_since") or not since or current - failing_since < STALE_AFTER:
-                continue
+            failure = err
+        with file_lock(folder / "design.json"):
+            if _read_json(folder / "design.json", None) != metadata:
+                continue  # changed or deleted while the source answered; the next round starts from that
             try:
-                _render_item(settings, folder, metadata, shown, current, since)
-            except Exception:  # noqa: BLE001 - the last good image stays
-                _LOGGER.exception("Could not mark design %s as not updated", metadata.get("id"))
+                if failure:
+                    raise failure
+                new_day = drawn_at is None or drawn_at.date() != current.astimezone().date()
+                changed = values != shown or new_day or bool(metadata.get("stale_since"))
+                updated = dict(metadata)
+                clear_failure(updated)
+                updated["source_refresh_attempt_at"] = current.isoformat()
+                updated["source_refreshed_at"] = current.isoformat()
+                insights.updated(settings, folder.name, insights.source_of(refresh), True)
+                if changed:
+                    _render_item(settings, folder, updated, values, current, None)
+                else:
+                    _write_metadata(folder, updated)
+            except Exception as err:  # noqa: BLE001 - preserve current design if one data source fails
+                _source_failed(settings, folder, metadata, shown, err, interval, current)
+
+
+def _source_failed(settings, folder: Path, metadata: dict, shown: dict, err, interval, current) -> None:
+    _LOGGER.warning("Source refresh failed for design %s: %s", metadata.get("id"), err)
+    _note_failure(metadata, err, interval, current)
+    insights.updated(settings, folder.name, insights.source_of(metadata["source_refresh"]), False)
+    _write_metadata(folder, metadata)
+    failing_since = _moment(metadata["source_refresh_failing_since"]) or current
+    since = metadata.get("source_refreshed_at") or metadata.get("updated_at")
+    if metadata.get("stale_since") or not since or current - failing_since < STALE_AFTER:
+        return
+    try:
+        _render_item(settings, folder, metadata, shown, current, since)
+    except Exception:  # noqa: BLE001 - the last good image stays
+        _LOGGER.exception("Could not mark design %s as not updated", metadata.get("id"))

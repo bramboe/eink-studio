@@ -331,8 +331,8 @@ def _expand_rule(
 
 def parse_events(payload: bytes, *, days: int = 3, now: datetime | None = None) -> list[dict]:
     """Parse VEVENT summaries and recurring instances in the requested window."""
-    if not 1 <= days <= 14:
-        raise IcsError("Choose a range of 1 to 14 days")
+    if not 1 <= days <= 42:
+        raise IcsError("Choose a range of 1 to 42 days")
     current = now or datetime.now().astimezone()
     if current.tzinfo is None:
         current = current.astimezone()

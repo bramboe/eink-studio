@@ -12,6 +12,7 @@
 #define CONFIG_TOKEN_MAX   80
 #define CONFIG_ETAG_MAX    80
 #define CONFIG_SERIAL_MAX  32
+#define CONFIG_NET_MAX     12
 
 // What the panel shows when it is not an image from the app.
 typedef enum { SPLASH_NONE = 0, SPLASH_SETUP, SPLASH_READY, SPLASH_LOW_BATTERY, SPLASH_ACCEPTED,
@@ -24,6 +25,16 @@ esp_err_t config_save_setup(const char *ssid, const char *password, const char *
 bool config_is_set_up(void);
 bool config_get_wifi(char *ssid, size_t ssid_sz, char *pass, size_t pass_sz);
 void config_get_server(char out[CONFIG_SERVER_MAX]);
+
+// For when the network or the address of the app changes. The app hands these out; they are only used when the first
+// ones fail. `name` is what the app calls this network, so it can see who has it.
+bool config_get_spare_wifi(char *ssid, size_t ssid_sz, char *pass, size_t pass_sz);
+esp_err_t config_set_spare_wifi(const char *ssid, const char *pass, const char *name);
+void config_use_spare_wifi(void);   // from now on; the other becomes the spare one
+void config_get_wifi_names(char used[CONFIG_NET_MAX], char spare[CONFIG_NET_MAX]);
+esp_err_t config_set_server(const char *server);
+bool config_get_spare_server(char out[CONFIG_SERVER_MAX]);
+esp_err_t config_set_spare_server(const char *server);
 
 // The key this frame got from the app. Empty: not linked.
 void config_get_link(char id[CONFIG_ID_MAX], char token[CONFIG_TOKEN_MAX]);
@@ -53,6 +64,10 @@ void config_set_starts(uint8_t starts);
 void config_forget(void);         // everything this firmware saved
 
 uint8_t config_get_waveform(uint8_t fallback);
+
+// How drawing photos in 16 shades went, see photo16.h.
+uint8_t config_get_photo16(void);
+esp_err_t config_set_photo16(uint8_t past);
 
 // The last access point, to join it without scanning.
 bool config_get_ap_hint(uint8_t bssid[6], uint8_t *chan);

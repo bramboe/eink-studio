@@ -16,6 +16,7 @@ The colour styles need it, so a panel without one renders an item one way.
 
 from __future__ import annotations
 
+import hashlib
 import io
 import re
 from dataclasses import dataclass
@@ -38,6 +39,7 @@ from .render import (
     render_flat,
     render_rgb,
 )
+from .render import shades
 from .render.inks import scale_photo
 from .render.templates import create_template
 from .storage import _read_json, write_json
@@ -293,10 +295,15 @@ def mat_window(size: tuple[int, int], aspect: float, scale: float) -> tuple[int,
     return (left, top, left + win_w, top + win_h)
 
 
+SHADES = "shades"  # not a colour style to choose: how a photo is made for a frame that draws 16 shades
+
+
 def _scaled(image: Image.Image, size: tuple[int, int], style: str) -> Image.Image:
     """A photo already cut to the shape of `size`, at that size."""
     if style == "measured":
         return scale_photo(image, size)
+    if style == SHADES:
+        return shades.scale_photo_linear(image, size)
     return fit_image(image, size=size)
 
 
@@ -310,7 +317,7 @@ def photo_picture(
 ) -> Image.Image:
     """A photo for a screen of `size` and `shape` with these `inks`: framed the way the user chose, adjusted,
     and, with a passe-partout, set in a mat (the mat itself is never adjusted, so it stays one clean colour).
-    The measured colour style has its own way to shrink a photo."""
+    The measured colour style and the 16 shades have their own way to shrink a photo."""
     image = image.convert("RGB")
     framing = (design.get("crop") or {}).get(shape)
     mat = design.get("mat")
@@ -323,8 +330,8 @@ def photo_picture(
     left, top, right, bottom = mat_window(size, mat_aspect(mat, shape, image.width / image.height), scale)
     window = (right - left, bottom - top)
     photo = image.crop(crop_box(image.size, window[0] / window[1], framing))
-    if style == "measured":
-        photo = scale_photo(photo, window)
+    if style in ("measured", SHADES):
+        photo = _scaled(photo, window, style)
     else:
         photo = photo.resize(window, Image.Resampling.LANCZOS)
     colour = mat.get("colour", "white") if mat.get("colour") in MAT_COLOURS else "white"
@@ -549,6 +556,30 @@ def design_render(folder: Path, design: dict, panel: dict, orientation: str = "l
     frame_path.write_bytes(result.frame)
     preview_path.write_bytes(result.preview)
     write_json(stamp_path, {"updated_at": design.get("updated_at")})
+    return result
+
+
+def design_shades(folder: Path, design: dict, orientation: str = "landscape") -> PanelRender | None:
+    """A photo in the 16 shades of a PicPak, kept beside the item until its picture changes. None for all else."""
+    original = folder / "original.png"
+    photo = design.get("type", "photo") == "photo" and design.get("template") in (None, "photo")
+    if not photo or not original.is_file():
+        return None
+    portrait = orientation == "portrait"
+    size = (HEIGHT, WIDTH) if portrait else (WIDTH, HEIGHT)
+    inks = PANELS[DEFAULT_PANEL]["colours"]
+    picture = photo_picture(Image.open(original), orientation, design, size, inks, SHADES)
+    rgb = (picture.rotate(90, expand=True) if portrait else picture).tobytes()
+    stamp = {"version": shades.VERSION, "picture": hashlib.sha256(rgb).hexdigest()}
+    files = [folder / f"shades-{orientation}{end}" for end in (".bin", ".png", ".json")]
+    if _read_json(files[2], None) == stamp and files[0].is_file() and files[1].is_file():
+        return PanelRender(files[0].read_bytes(), files[1].read_bytes())
+    dots = shades.quantize_shades(rgb)
+    result = PanelRender(shades.pack_shades(dots), shades.preview_shades(dots, portrait))
+    files[2].unlink(missing_ok=True)  # it goes last, so half a pair never counts
+    files[0].write_bytes(result.frame)
+    files[1].write_bytes(result.preview)
+    write_json(files[2], stamp)
     return result
 
 

@@ -2,23 +2,95 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime
+
 from homeassistant.components import bluetooth
-from homeassistant.components.sensor import SensorEntity, SensorEntityDescription
+from homeassistant.components.sensor import (
+    SensorDeviceClass,
+    SensorEntity,
+    SensorEntityDescription,
+    SensorStateClass,
+)
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import PERCENTAGE, SIGNAL_STRENGTH_DECIBELS_MILLIWATT, EntityCategory
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.util import dt as dt_util
 
 from . import DOMAIN
 from .coordinator import PicPakCoordinator
-from .devices import find_device, remove_device
+from .devices import add_when_ready, device_info, find_device, is_frame, remove_device
 from .nearby import kind_of
 from .protocol import stock_name
 
+
+@dataclass(frozen=True, kw_only=True)
+class ScreenSensorDescription(SensorEntityDescription):
+    """What to read from a screen, and which screens have it."""
+
+    value: Callable[[dict], str | int | datetime | None]
+    has: Callable[[dict], bool] = lambda screen: True
+
+
+def _moment(key: str) -> Callable[[dict], datetime | None]:
+    return lambda screen: dt_util.parse_datetime(screen[key]) if screen.get(key) else None
+
+
 DESCRIPTIONS = (
-    SensorEntityDescription(key="state", name="Status", icon="mdi:image-frame"),
-    SensorEntityDescription(key="current_design", name="Showing", icon="mdi:image"),
+    ScreenSensorDescription(
+        key="state",
+        name="Status",
+        icon="mdi:image-frame",
+        value=lambda screen: str(screen.get("state", "unknown")),
+    ),
+    ScreenSensorDescription(
+        key="current_design",
+        name="Showing",
+        icon="mdi:image",
+        value=lambda screen: (screen.get("current_design") or {}).get("name", "No design"),
+    ),
+    ScreenSensorDescription(
+        key="battery",
+        name="Battery",
+        device_class=SensorDeviceClass.BATTERY,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=PERCENTAGE,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value=lambda screen: screen.get("battery_percent"),
+        has=lambda screen: is_frame(screen) and screen.get("battery_percent") is not None,
+    ),
+    ScreenSensorDescription(
+        key="last_seen",
+        name="Last seen",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value=_moment("last_seen"),
+        has=is_frame,
+    ),
+    ScreenSensorDescription(
+        key="next_checkin",
+        name="Next check-in",
+        icon="mdi:clock-outline",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value=_moment("next_checkin"),
+        has=is_frame,
+    ),
+    ScreenSensorDescription(
+        key="signal",
+        name="Wi-Fi signal",
+        device_class=SensorDeviceClass.SIGNAL_STRENGTH,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value=lambda screen: screen.get("rssi"),
+        has=is_frame,
+    ),
 )
 
 
@@ -38,24 +110,23 @@ async def async_setup_entry(
             remove_device(registry, entry, device_id)
             del known[device_id]
         for device_id, screen in coordinator.data.items():
-            name = screen["name"]
-            area = screen.get("area_id")
-            if device_id not in known:
-                async_add_entities(
-                    [PicPakSensor(coordinator, device_id, description) for description in DESCRIPTIONS]
-                )
-            if known.get(device_id) != (name, area):
+            info, area = device_info(device_id, screen), screen.get("area_id")
+            told = {key: info.get(key) for key in ("name", "model", "sw_version")}
+            before = known.get(device_id)
+            if before != (told, area):
                 device = find_device(registry, entry, device_id)
                 if device:
                     registry.async_update_device(
-                        device.id,
-                        name=name,
-                        **({"area_id": area} if area or (device_id in known and known[device_id][1]) else {}),
+                        device.id, **told, **({"area_id": area} if area or (before and before[1]) else {})
                     )
-                    known[device_id] = (name, area)
+                    known[device_id] = (told, area)
                 else:
-                    known[device_id] = (name, None)
+                    known[device_id] = (told, None)
 
+    def maker(description):
+        return lambda device_id: PicPakSensor(coordinator, device_id, description)
+
+    add_when_ready(entry, coordinator, async_add_entities, [(d.key, d.has, maker(d)) for d in DESCRIPTIONS])
     sync_screens()
     entry.async_on_unload(coordinator.async_add_listener(sync_screens))
 
@@ -101,29 +172,18 @@ class PicPakSensor(CoordinatorEntity[PicPakCoordinator], SensorEntity):
         self,
         coordinator: PicPakCoordinator,
         device_id: str,
-        description: SensorEntityDescription,
+        description: ScreenSensorDescription,
     ) -> None:
         super().__init__(coordinator)
         self.entity_description = description
         self._device_id = device_id
-        device = coordinator.data[device_id]
         self._attr_unique_id = f"{device_id}_{description.key}"
-        self._attr_device_info = {
-            "identifiers": {(DOMAIN, device_id)},
-            "name": device.get("name", device_id),
-            "manufacturer": "E-Ink Studio",
-            "model": "Software simulator" if device.get("kind") == "simulator" else "PicPak",
-            "sw_version": "E-Ink Studio",
-        }
+        self._attr_device_info = device_info(device_id, coordinator.data[device_id])
 
     @property
-    def native_value(self) -> str:
+    def native_value(self) -> str | int | datetime | None:
         """Return the current in-memory state without network I/O."""
-        device = self.coordinator.data.get(self._device_id, {})
-        if self.entity_description.key == "current_design":
-            design = device.get("current_design")
-            return design.get("name", "No design") if design else "No design"
-        return str(device.get("state", "unknown"))
+        return self.entity_description.value(self.coordinator.data.get(self._device_id, {}))
 
 
 class PicPakBleRssiSensor(SensorEntity):

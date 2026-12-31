@@ -34,6 +34,8 @@ Service `8f3be200-6c1e-4d52-9a07-e1c55f2d10a0`, with `…e201` to read from and 
 
 The report says what is on the panel: `etag` for an image from the app, or `screen` for one of the frame's own, with the `value` on it and `stays` when a new image will not replace it yet. Over Wi-Fi it is the same.
 
+From 0.1.15 it also says which network it uses and has in reserve, which [turns of the playlist](Playlists%20without%20Wi-Fi.md) it has (`ahead`), and whether it restarted by itself (`crash`). When all of that does not fit, it leaves out what can wait for a visit over Wi-Fi.
+
 Integers are big-endian. Only after step 5 does the app count the image as shown.
 
 ## Security

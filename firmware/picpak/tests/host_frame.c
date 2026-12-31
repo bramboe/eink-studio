@@ -9,9 +9,13 @@
 #include "board.h"
 #include "button_gesture.h"
 #include "charge.h"
+#include "crash_core.h"
 #include "frame_name.h"
 #include "link_plan.h"
 #include "move_budget.h"
+#include "network_box.h"
+#include "plan_core.h"
+#include "slow_clock.h"
 #include "protocomm_security2.h"
 #include "screens.h"
 #include "setup_code.h"
@@ -20,6 +24,7 @@
 
 int try_vault(void);   // host_vault.c
 int try_images(void);  // host_image.c
+int try_photo(const char *path), try_photo_panel(const char *path);   // host_photo.c
 
 static void answer(const uint8_t *data, ssize_t len) {
     for (ssize_t i = 0; i < len; i++) printf("%02x", data[i]);
@@ -40,11 +45,13 @@ int main(void) {
     static protocomm_security2_params_t params;
     static volatile unsigned wrong;
     unsigned plan[5];
+    static plan_t ahead;
     protocomm_security_t security;
     protocomm_security_handle_t handle = NULL;
     while (fgets(line, sizeof line, stdin)) {
         char a[64], b[64], c[1024], d[1024], version[20];
         unsigned limit;
+        unsigned long long counts;
         uint8_t *out = NULL;
         ssize_t out_len = 0;
         if (sscanf(line, "start %63s %u", a, &limit) == 2) {
@@ -62,6 +69,10 @@ int main(void) {
             printf("%s\n", name); fflush(stdout);
         } else if (!strncmp(line, "vault", 5)) {
             printf("%d\n", try_vault()); fflush(stdout);
+        } else if (sscanf(line, "photo %1023s", c) == 1) {   // both ask the panel who it is, so each needs a new process
+            printf("%d\n", try_photo_panel(c)); fflush(stdout);
+        } else if (sscanf(line, "other %1023s", c) == 1) {
+            printf("%d\n", try_photo(c)); fflush(stdout);
         } else if (!strncmp(line, "images", 6)) {
             printf("%d\n", try_images()); fflush(stdout);
         } else if (sscanf(line, "moves %1023s", c) == 1) {   // SLEPT:AWAKE, both in seconds, for every look in vain
@@ -90,6 +101,33 @@ int main(void) {
                 if (event == CHARGE_DONE) printf("%u", (unsigned)(charge.took_s / 60));
             }
             printf("\n"); fflush(stdout);
+        } else if (sscanf(line, "box %63s", a) == 1) {   // answers a public key; the next line is the box for it
+            box_keys_t keys;
+            char text[BOX_MAX + 1];
+            if (!box_make_keys(&keys)) return 10;
+            answer(keys.open, BOX_KEY);
+            if (!fgets(line, sizeof line, stdin)) return 11;
+            size_t n = from_hex(line, in);
+            printf("%s\n", box_open(&keys, a, in, n, text) ? text : "refused"); fflush(stdout);
+        } else if (sscanf(line, "crash %1023s", c) == 1) {   // what happens one after the other, see below
+            static crash_memory_t memory;   // whatever was there; the battery was out
+            memset(&memory, 0xA5, sizeof memory);
+            crash_started(&memory, CRASH_NONE);
+            for (char *s = c; *s; s++) {
+                if (*s >= '0' && *s <= '8') crash_now_doing(&memory, (doing_t)(*s - '0'));
+                else if (*s == 't') { memory.times = 0; crash_now_doing(&memory, memory.doing); }
+                else if (*s == '.') { memory.in_a_row = 0; crash_now_doing(&memory, DOING_START); }
+                else if (*s == 's') { memory.stuck = 1; crash_now_doing(&memory, memory.doing); crash_started(&memory, CRASH_PANIC); }
+                else if (*s == 'o') { memory.doing ^= 1; crash_started(&memory, CRASH_PANIC); }   // damaged
+                else crash_started(&memory, *s == 'p' ? CRASH_PANIC : *s == 'w' ? CRASH_WATCHDOG : *s == 'b' ? CRASH_POWER : CRASH_NONE);
+            }
+            printf("%s %s %u %u\n", memory.times ? crash_why(&memory) : "-", crash_during(&memory), memory.times,
+                   (unsigned)crash_rest(&memory));
+            fflush(stdout);
+        } else if (sscanf(line, "clock %llu %u", &counts, &limit) == 2) {   // 0: a frame that was just started
+            static slow_clock_t clock;
+            if (!counts) clock = (slow_clock_t){0};
+            printf("%llu\n", (unsigned long long)slow_clock_us(&clock, counts, limit)); fflush(stdout);
         } else if (sscanf(line, "minutes %u", &limit) == 1) {
             char text[24];
             screen_minutes(text, sizeof text, limit);
@@ -147,6 +185,17 @@ int main(void) {
             }
             printf("%d %d %.*s\n", image ? image[0] : -1, image ? image[EPD_FB_BYTES - 1] : -1, (int)text_len, text);
             fflush(stdout);
+        } else if (sscanf(line, "plan %63s %u %1023s", a, &limit, c) == 3) {   // NAME NOW HEX
+            printf("%s\n", plan_read(&ahead, a, in, from_hex(strrchr(line, ' ') + 1, in), limit) ? "ok" : "refused");
+            fflush(stdout);
+        } else if (sscanf(line, "cut %u", &limit) == 1) {
+            plan_cut(&ahead, (uint8_t)limit);
+            printf("%u\n", ahead.count); fflush(stdout);
+        } else if (sscanf(line, "turn %u", &limit) == 1) {   // NOW: the image whose time has come, and the wait for the next
+            const plan_turn_t *turn = plan_due(&ahead, limit);
+            char etag[PLAN_ETAG] = "-";
+            if (turn) plan_etag(turn->image, etag);
+            printf("%s %u\n", etag, plan_wait(&ahead, limit)); fflush(stdout);
         } else if (!strncmp(line, "raw", 3)) {
             security = protocomm_security2;
             printf("ok\n"); fflush(stdout);

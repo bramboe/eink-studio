@@ -9,7 +9,7 @@ import time
 from .ai_access import McpView, register_assist
 from .bluetooth_visits import listen_for_frames
 from .frame_install import FrameInstallView
-from .frame_setup import FrameSetupView
+from .frame_setup import FRAME_PORT, FrameSetupView
 from .nearby import exchange, kind_of, nearby
 from .protocol import stock_name
 from .proxy import proxy_details
@@ -21,7 +21,7 @@ import os
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
 import voluptuous as vol
-from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import config_validation as cv, instance_id
 
 from .coordinator import PicPakCoordinator
 from .ble import (
@@ -34,7 +34,7 @@ from .ble import (
 )
 
 DOMAIN = "eink_studio"
-PLATFORMS = (Platform.SENSOR, Platform.EVENT)
+PLATFORMS = (Platform.SENSOR, Platform.EVENT, Platform.BINARY_SENSOR, Platform.IMAGE)
 SERVICE_SHOW = "show"
 SERVICE_NOTIFY = "notify"
 _LOGGER = logging.getLogger(__name__)
@@ -52,6 +52,8 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up E-Ink Studio from a config entry."""
     coordinator = PicPakCoordinator(hass, entry.data["url"])
+    # Home Assistant answers to this name on the home network, also when the router gives it another number.
+    coordinator.api.frames_find_us_at(f"http://{await instance_id.async_get(hass)}.local:{FRAME_PORT}")
     await coordinator.async_config_entry_first_refresh()
     hass.data[DOMAIN][entry.entry_id] = coordinator
     entry.async_on_unload(listen_for_frames(hass, entry, coordinator))
@@ -139,6 +141,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 call.data.get("title", "PicPak"),
                 call.data["message"],
                 call.data.get("target_device_ids"),
+                call.data["minutes"],
             )
             await coordinator.async_request_refresh()
 
@@ -151,6 +154,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                     vol.Optional("title", default="PicPak"): vol.All(cv.string, vol.Length(min=1, max=80)),
                     vol.Required("message"): vol.All(cv.string, vol.Length(min=1, max=500)),
                     vol.Optional("target_device_ids"): vol.All(cv.ensure_list, [cv.string]),
+                    vol.Optional("minutes", default=60): vol.All(vol.Coerce(int), vol.Range(min=1, max=1440)),
                 }
             ),
         )

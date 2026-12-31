@@ -72,6 +72,53 @@ async function defaultsForm() {
     finally { save.disabled = false; }
   };
 }
+// The language of the words that items add themselves. Choosing another one draws those items again.
+async function screenLanguage() {
+  const box = $("#set-language .seg"), status = $("#language-status"), now = await api("settings/language");
+  status.textContent = "";
+  const buttons = Object.entries(now.languages).map(([key, name]) => {
+    const b = document.createElement("button"); b.type = "button"; b.setAttribute("role", "radio"); b.dataset.language = key; b.lang = key; b.textContent = name; return b;
+  });
+  const show = language => buttons.forEach(b => { const on = b.dataset.language === language; b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); });
+  let chosen = now.screens; box.replaceChildren(...buttons); show(chosen);
+  buttons.forEach(b => b.onclick = async () => {
+    if (b.dataset.language === chosen) return;
+    show(b.dataset.language); buttons.forEach(x => x.disabled = true); status.textContent = "Drawing your items again…";
+    try { chosen = (await api("settings/language", json("PUT", { screens: b.dataset.language }))).screens; status.textContent = "Saved. Frames change at their next check-in."; await refresh("designs", "devices"); }
+    catch (err) { show(chosen); status.textContent = err.message; }
+    finally { buttons.forEach(x => x.disabled = false); }
+  });
+}
+// The network the frames should know for later. The password only goes one way: into the app, and on to the frames.
+const time = v => new Date(v).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+const NETWORK_STATE = { in_use: "Uses it", has_it: "Has it", waiting: "Gets it at its next check-in", needs_update: "Update its firmware first" };
+async function frameNetwork(now) {
+  now ||= await api("settings/frame-network");
+  const card = $("#set-network"), form = $("#network-form"), given = $("#network-given"), status = $("#network-status");
+  card.hidden = $("#set-network-link").hidden = !now.frames; if (!now.frames) return;
+  form.hidden = !!now.ssid; given.hidden = !now.ssid; status.textContent = ""; given.replaceChildren();
+  form.onsubmit = async e => {
+    e.preventDefault(); const go = $("button", form), f = form.elements; go.disabled = true; status.textContent = "";
+    try { const next = await api("settings/frame-network", json("PUT", { ssid: f.ssid.value, password: f.password.value })); form.reset(); await frameNetwork(next); }
+    catch (err) { status.textContent = err.message; }
+    finally { go.disabled = false; }
+  };
+  if (!now.ssid) return;
+  const all = now.screens.every(s => ["in_use", "has_it"].includes(s.state)), uses = now.screens.every(s => s.state === "in_use");
+  const line = document.createElement("p"), list = document.createElement("ul"), foot = document.createElement("div");
+  line.append(Object.assign(document.createElement("b"), { textContent: now.ssid }), uses ? ": all your frames use it now." : all ? ": all your frames have it. You can change the router now." : ": wait with changing the router until every frame has it.");
+  list.className = "network-frames";
+  for (const s of now.screens) {
+    const li = document.createElement("li"), what = document.createElement("span"), due = s.state === "waiting" && s.next_checkin && Date.parse(s.next_checkin) > Date.now();
+    what.className = "hint"; what.textContent = NETWORK_STATE[s.state] + (due ? ", around " + time(s.next_checkin) : "");
+    li.append(Object.assign(document.createElement("span"), { textContent: s.name }), what); list.append(li);
+  }
+  foot.className = "set-foot";
+  const stop = document.createElement("button"); stop.type = "button"; stop.className = "btn"; stop.textContent = all ? "Enter another network" : "Stop and forget it";
+  stop.onclick = async () => { stop.disabled = true; try { await api("settings/frame-network", { method: "DELETE" }); await frameNetwork(); } catch (err) { toast(err.message); stop.disabled = false; } };
+  foot.append(Object.assign(document.createElement("span"), { className: "hint grow", textContent: all ? "The app has forgotten the password." : "The app forgets the password when every frame has it." }), stop);
+  given.append(line, list, foot);
+}
 // Colours: the style new items start with. Items you have keep theirs; each one changes in its editor.
 async function photoStyle() {
   // Only while you have a PicPak (or no screen yet): other screens render one way.
@@ -152,7 +199,7 @@ $("#settings-toggle").onclick = () => {
   $("#restart-banner").hidden = !(haMode() && needsRestart);
   $("#reload-entities").disabled = !haMode();
   addressRow();
-  photoStyle().catch(e => toast(e.message)); defaultsForm().catch(e => toast(e.message)); sources().catch(e => toast(e.message));
+  screenLanguage().catch(e => toast(e.message)); frameNetwork().catch(e => toast(e.message)); photoStyle().catch(e => toast(e.message)); defaultsForm().catch(e => toast(e.message)); sources().catch(e => toast(e.message));
 };
 /* The address in the codes on empty screens, with a way to use the one this page is opened at. */
 function addressRow() {

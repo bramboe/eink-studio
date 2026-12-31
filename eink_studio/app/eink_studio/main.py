@@ -7,13 +7,14 @@ from fastapi import FastAPI
 from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, wifi_frames
+from . import __version__, frame_network, wifi_frames
 from .config import Settings, load_settings
 from .frame_server import create_frame_app
 from .frame_updates import Updates
 from .ha_installer import bundled_version, ensure_integration
 from .move import import_moved_data
 from .panels import give_items_their_style, public_panels
+from .render import words
 from .render import FRAME_BYTES, HEIGHT, WIDTH
 from .start_screen import app_address
 from .devices import (
@@ -51,6 +52,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or load_settings()
     import_moved_data(settings)
     give_items_their_style(settings)
+    words.use_language(words.saved_language(settings))
 
     @asynccontextmanager
     async def lifespan(app):
@@ -77,6 +79,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         seen = request.headers.get("x-eink-studio-integration")
         if seen:
             app.state.integration_seen = seen[:40]
+            frame_network.note_address(settings, request.headers.get("x-eink-studio-frames", ""))
         return await call_next(request)
 
     @app.get("/api/health")

@@ -42,6 +42,11 @@ jobs:
           for image in ci ha; do
             docker run --rm --entrypoint python3 eink-studio:$image -m esptool version
           done
+      - name: Photos in 16 shades work in both images
+        run: |
+          for image in ci ha; do
+            docker run --rm --entrypoint python3 eink-studio:$image -c "import numpy as np; from eink_studio.render import shades; assert (shades.HERE / 'shades_search.so').is_file(); print(len(np.unique(shades.shades_of(np.full((300, 400, 3), 0.2)))), 'shades in a grey picture')"
+          done
       - name: Try to break out of the frame port
         run: |
           for image in ci ha; do

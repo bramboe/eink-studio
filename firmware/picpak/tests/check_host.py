@@ -143,6 +143,24 @@ def check_visits(host):
             assert got == ("refused" if round_ % 10 == 9 else wanted), (round_, got)
     print("the app and the frame understand each other over Bluetooth; a changed answer is refused")
 
+    from eink_studio import frame_network
+
+    network = {"ssid": "Thuis 5G é", "password": 'a "secret" \\ word'}
+    for round_ in range(60):
+        public = bytes.fromhex(host.ask(f"box {token}"))
+        secret = hashlib.sha256(token.encode()).digest()
+        box = bytearray(frame_network.seal(secret, public, network))
+        if round_ % 3 == 1:
+            box[round_] ^= 4
+        if round_ % 3 == 2:
+            box = frame_network.seal(hashlib.sha256(b"of another frame").digest(), public, network)
+        got = host.ask(bytes(box).hex())
+        assert got == "refused" if round_ % 3 else json.loads(got) == network, (round_, got)
+    for low in (0, 1):  # public keys that make the outcome known to anybody
+        host.ask(f"box {token}")
+        assert host.ask((bytes([low]) + bytes(31) + bytes(40)).hex()) == "refused"
+    print("a new network reaches the frame sealed; a changed box or one for another frame is refused")
+
     wifi, bluetooth = "1", "2"
     for (only, needs, wifi_misses, bluetooth_misses, wake), way in {
         (0, 0, 0, 0, 5): wifi + bluetooth,
@@ -263,6 +281,130 @@ def check_presses(host):
     print("a second press is told from a bouncing contact, also before the frame has started")
 
 
+def check_photos(path):
+    """A photo as the app makes it, drawn by the frame's own code on a panel that checks what it gets."""
+    import tempfile
+
+    import numpy as np
+
+    sys.path[:0] = [str(ROOT / "firmware/picpak/tools"), str(ROOT / "eink_studio/app")]
+    import make_photo_tables
+    from eink_studio.render import shades
+
+    assert make_photo_tables.HEADER.read_text(encoding="utf-8") == make_photo_tables.header(), (
+        "run firmware/picpak/tools/make_photo_tables.py"
+    )
+    with tempfile.TemporaryDirectory() as folder:
+        photo = Path(folder) / "photo"
+        photo.write_bytes(shades.pack_shades(np.random.default_rng(1).integers(0, 16, (300, 400))))
+        assert (got := Host(path).ask(f"other {photo}")) == "0", f"a pulse for an unknown panel ({got})"
+        assert (got := Host(path).ask(f"photo {photo}")) == "0", f"a photo goes wrong ({got})"
+    print("a photo gets exactly the pulses that were tried, and after any failure four inks come first")
+
+
+def check_restarts(host):
+    for story, end in {
+        "": "- start 0 0",
+        "5p": "panic draw 1 0",
+        "1w": "watchdog wifi 1 0",
+        "2s": "stuck app 1 0",
+        "5b": "power draw 1 0",
+        "5pt": "- draw 0 0",  # the app knows
+        "5p1p": "panic wifi 2 600",
+        "5p5p5p": "panic draw 3 3600",
+        "5p5p5p5p5p5p": "panic draw 6 21600",
+        "5p5p.5p": "panic draw 3 0",  # a wake in between went well
+        "5p5ps": "stuck start 3 3600",
+        "5pn": "panic draw 1 0",  # an ordinary start in between keeps what is not told yet
+        "5p5po": "panic start 1 0",  # damaged memory: only what is certain
+    }.items():
+        assert host.ask(f"crash {story or 'n'}") == end, (story, host.ask(f"crash {story or 'n'}"))
+    print("a restart is remembered until the app knows it, and one that keeps coming back spares the battery")
+
+
+def check_clock(host):
+    """The clock goes on in the frame's sleep, although every start measures another length for one count."""
+    code = "".join(p.read_text() for p in (ROOT / "firmware/picpak/main").glob("*.c"))
+    assert "esp_rtc_get_time_us" not in code and "gettimeofday" not in code, "that one jumps, see slow_clock.h"
+    a_day = 86400 * 136_000
+    for days in (0.01, 1, 30, 400):
+        counts, passed = int(days * a_day), 0.0
+        host.ask("clock 0 3855059")
+        began = before = int(host.ask(f"clock {counts} 3855059"))
+        theirs = []
+        for start in range(200):
+            length = int(3855059 * (1 + 0.01 * ((start * 37) % 21 - 10) / 10))   # up to 1% off
+            slept = (30, 208, 600, 5, 86400)[start % 5]
+            counts += int(slept * 1e6 / (length / 2**19))
+            passed += slept
+            now = int(host.ask(f"clock {counts} {length}"))
+            assert abs(now - before - slept * 1e6) < 100, (days, start, now - before)
+            theirs.append(abs(counts * length / 2**19 - before - slept * 1e6) / 1e6)
+            before = now
+        assert abs((before - began) / 1e6 - passed) < 1
+        assert days < 1 or max(theirs) > 60, "what this is for: the clock of ESP-IDF jumps minutes here"
+    assert int(host.ask("clock 5 3855059")) == before, "a counter that began again does not turn the clock back"
+
+
+def check_ahead(host):
+    """The list of what comes next, made by the app and read by the frame."""
+    import json
+    import tempfile
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+
+    sys.path.insert(0, str(ROOT / "eink_studio/app"))
+    from eink_studio import ahead
+
+    assert re.search(r"PLAN_TURNS\s+(\d+)", (ROOT / "firmware/picpak/main/plan_core.h").read_text())[1] == str(ahead.TURNS)
+    now = datetime.now(timezone.utc)
+    with tempfile.TemporaryDirectory() as folder:
+        settings = SimpleNamespace(data_dir=Path(folder))
+        home = ahead.folder(settings, "wall")
+        home.mkdir(parents=True)
+
+        def plan(minutes, repeat=0, now_s=5000, name="0123abcd"):
+            images = [hashlib.sha256(bytes([i % 7])).hexdigest()[:32] for i in range(len(minutes))]
+            turns = [
+                {"at": (now + timedelta(minutes=m)).isoformat(), "image": image, "photo16": i % 2 == 1}
+                for i, (m, image) in enumerate(zip(minutes, images))
+            ]
+            (home / "plan.json").write_text(json.dumps({"turns": turns, "repeat_s": repeat}))
+            data = ahead.packed(settings, "wall", now)
+            return host.ask(f"plan {name} {now_s} {data.hex()}"), [f'"{i}"' for i in images], data
+
+        def late(minutes):
+            return minutes * 60 + min(10 + minutes * 60 // 100, 120)
+
+        ok, images, data = plan([10, 70, 130])
+        assert ok == "ok"
+        assert host.ask("turn 5000") == f"- {late(10)}"
+        assert host.ask(f"turn {5000 + late(10) - 1}") == "- 1"
+        assert host.ask(f"turn {5000 + late(10)}") == f"{images[0]} {late(70) - late(10)}"
+        assert host.ask(f"turn {5000 + late(10)}") == f"- {late(70) - late(10)}", "a turn is given once"
+        assert host.ask(f"turn {5000 + late(130) + 9}") == f"{images[2]} 0", "the last one when it missed some"
+        assert host.ask("turn 900000") == "- 0"
+
+        # A visit began just before a turn and ended after it: the turn still comes.
+        plan([10, 70, 130])
+        assert host.ask(f"turn {5000 + late(10) - 1}") == "- 1"
+        assert host.ask(f"turn {5000 + late(10) + 25}") == f"{images[0]} {late(70) - late(10) - 25}"
+
+        every = [60 * n for n in range(1, 49)]
+        ok, images, data = plan(every, repeat=48 * 3600)
+        assert ok == "ok" and len(data) == 1016
+        week = 5000 + late(60) + 7 * 86400 + 200
+        got, wait = host.ask(f"turn {week}").split()
+        assert got == images[(7 * 24) % 48] and 0 < int(wait) <= 3700, (got, wait)
+        plan(every, repeat=48 * 3600)
+        assert host.ask("cut 2") == "2"
+        assert host.ask("turn 90000000") == f"{images[1]} 0", "a list that was cut does not start again"
+        for wrong in (data[:-1], data + b"0", b"\2" + data[1:], b"\1\x31" + data[2:], data[:7], data[:4] + bytes([0, 0, 0, 9]) + data[8:]):
+            assert host.ask(f"plan 0123abcd 5000 {wrong.hex()}") == "refused"
+            assert host.ask("turn 90000000") == "- 0"
+    print("the frame goes on with a playlist as the app planned it, also when the app stays away")
+
+
 def main():
     host, rounds = Host(sys.argv[1]), int(sys.argv[2]) if len(sys.argv) > 2 else 300
     started = time.monotonic()
@@ -310,8 +452,12 @@ def main():
     assert host.ask("images") == "0", "the kept image or a photo can get lost"
     print("the kept image survives a power cut at every step, and photos stay")
     check_screens(host)
+    check_photos(sys.argv[1])
     check_presses(host)
     check_visits(host)
+    check_restarts(host)
+    check_clock(host)
+    check_ahead(host)
     check_updates(host)
 
 

@@ -20,10 +20,11 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
+sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "app"), str(Path(__file__).parent)]
 
 from eink_studio.config import Settings  # noqa: E402
 from eink_studio.main import create_app  # noqa: E402
+from test_wifi_frames import Door  # noqa: E402
 
 INTEGRATION = (
     Path(__file__).resolve().parents[1] / "app/eink_studio/integration/custom_components/eink_studio"
@@ -243,7 +244,7 @@ class RouteTests(unittest.TestCase):
             supervisor_token="test",
         )
         app = create_app(self.settings)
-        self.client, self.lan = TestClient(app), TestClient(app.state.frame_app)
+        self.client, self.lan = TestClient(app), Door(app.state.frame_app)
         self.sent, self.reply, self.advert = [], {"connected": True}, {}
         patcher = patch("eink_studio.ha_client._ha_api_post", new_callable=AsyncMock)
         patcher.start().side_effect = self.answer

@@ -96,7 +96,7 @@ highlight: yellow
 | `done` | With `list`: `show` keeps finished tasks |
 | `header`, `header-text`, `background`, `text`, `highlight` | Colours: `black`, `white`, `yellow` or `red` |
 | `font`, `weight`, `size` | `sans`, `serif` or `mono`; `regular` or `bold`; `s`, `m` or `l` |
-| `language` | The words the screen adds, such as the days: `en`, `nl` or `de` |
+| `language` | The words the screen adds, such as the days: `en`, `nl` or `de`. Left out: the language chosen in *Settings → Language* |
 
 In `from`, `title` and `section`, `{{year}}`, `{{week}}`, `{{month}}`, `{{day}}` and `{{date}}` stand for today. Weeks are ISO weeks, and beside `{{week}}` the year is the year of that week. Days are recognised in English, Dutch and German, or as a date (`2026-12-30`), in a table, as `- Monday: …`, or as headings.
 

@@ -12,22 +12,32 @@ import { showAlbum, saveAlbum, onNextPhoto } from "./album.js";
    UX principle: never start with an empty canvas. A new item opens with real data where we
    have it (the most useful sensor, your first calendar, your shopping list) and with a sample
    otherwise, so the panel preview always shows something you can react to. */
-const CHOICES = { weight: ["regular", "bold"], scale: ["S", "M", "L"], header_case: ["upper", "as typed"], size: ["S", "M", "L", "XL"], alignment: ["left", "center", "right"], show: ["today", "3 days", "week"], period: ["3 hours", "day", "week"], layout: ["side", "stacked"], split: ["even", "first", "second"],  highlight_today: ["true", "false"], alert: ["auto", "false", "true"], show_max: ["3", "4", "5", "6", "7", "8"] };
+const CHOICES = { weight: ["regular", "bold"], scale: ["S", "M", "L"], header_case: ["upper", "as typed"], size: ["S", "M", "L", "XL"], alignment: ["left", "center", "right"], show: ["today", "3 days", "week"], period: ["3 hours", "day", "week"], layout: ["side", "stacked"], split: ["even", "first", "second"],  highlight_today: ["true", "false"], count: ["nights", "days"], cheap_hours: ["1", "2", "3", "4", "6"], alert: ["auto", "false", "true"], show_max: ["3", "4", "5", "6", "7", "8"] };
 const CHOICE_LABELS = { today: "Next 24 hours", "3 hours": "Next 3 hours", side: "Side by side", stacked: "Above each other", even: "Equal", first: "First item larger", second: "Second item larger", regular: "Regular", bold: "Bold", S: "Small", M: "Medium", L: "Large", XL: "Extra large", upper: "UPPERCASE", "as typed": "As typed", auto: "Automatic", false: "No", true: "Yes", "Home Assistant todo": "Home Assistant to-do list", "Home Assistant calendar": "Home Assistant calendar", manual: "Type it myself", "ICS feed": "Calendar feed (ICS)", Obsidian: "Note in Obsidian" };
+const FEED_TYPES = ["agenda", "waste"]; // filled from a calendar: from Home Assistant, a feed, or typed
 const HA_CALENDAR = "Home Assistant calendar", ICS_FEED = "ICS feed", VAULT = "Obsidian";
 /* Where an agenda gets its events. Standalone has no Home Assistant, but a calendar feed works everywhere. */
-const choicesFor = key => key !== "source" ? CHOICES[key] : state.editorTemplate === "agenda" ? [...(haMode() ? [HA_CALENDAR] : []), ICS_FEED, "manual"]
+const choicesFor = key => key !== "source" ? CHOICES[key] : FEED_TYPES.includes(state.editorTemplate) ? [...(haMode() ? [HA_CALENDAR] : []), ICS_FEED, "manual"]
   : ["manual", ...(haMode() ? ["Home Assistant todo", HA_CALENDAR] : []), VAULT];
 const ENTITY_FIELDS = { entity_id: "sensor", calendar_entity_id: "calendar", todo_entity_id: "todo", weather_entity_id: "weather", obsidian_note: "obsidian" };
 const ENTITY_LABELS = { sensor: "Sensor", calendar: "Calendar", todo: "To-do list", weather: "Weather service", obsidian: "Screen note" };
-const LIVE_FIELDS = { sensor: ["value", "unit"], agenda: ["events"], reminders: ["items"] };
+const LIVE_FIELDS = { sensor: ["value", "unit"], agenda: ["events"], waste: ["events"], reminders: ["items"] };
 // What the source fills in for a weather item: it has no field of its own in the form.
+const PRICE_VALUES = ["prices", "day", "currency"];
 const WEATHER_VALUES = ["forecast", "temperature", "condition"];
+/* A new countdown and waste item start with dates that are still to come. */
+function dateSample(type) {
+  const day = n => { const d = new Date(); d.setDate(d.getDate() + n); return d; }, short = d => `${d.getDate()}-${d.getMonth() + 1}`;
+  if (type === "countdown") { const d = day(5); return { until: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` }; }
+  return type === "waste" ? { events: [[1, "Paper"], [4, "Garden waste"], [8, "Plastic"], [15, "General waste"]].map(([n, what]) => `${short(day(n))} ${what}`).join("\n") } : {};
+}
+const FIELD_HINTS = { people: "One per line, day first: Emma 12-03-2018. Without a year the age is left out.", events: "One per line, day first: 5-1 Paper. Without a year it is every year." };
 // Items that can be part of a combination.
 const comboParts = () => state.designs.filter(d => d.template !== "combo" && d.id !== state.edit?.id);
 const prettyChoice = v => CHOICE_LABELS[v] || (v.charAt(0).toUpperCase() + v.slice(1)).replace(/-/g, " / ");
 const editor = { extra: {}, nameTouched: false, entityNames: {}, previewSeq: 0, shape: "landscape", crop: {}, mat: null, dirty: false, feed: null, opened: 0 };
 
+const noPrices = "No sensor in Home Assistant lists the prices per hour. Integrations that do: Nord Pool, ENTSO-e, EPEX Spot, Frank Energie and Zonneplan.";
 async function loadEntities(domain) {
   state.ha = state.ha || {};
   if (domain === "obsidian") return loadNotes(); // asked again each time: notes come and go
@@ -39,6 +49,8 @@ async function loadEntities(domain) {
   }
   return state.ha[domain];
 }
+/* What this item can follow: electricity prices need a sensor that lists them. */
+const choicesIn = async domain => (await loadEntities(domain)).filter(e => state.editorTemplate !== "prices" || e.prices);
 /* The notes in the vault that describe a screen, as the picker shows them. */
 const LAYOUT_NAMES = { week: "Week", today: "Today", list: "List", note: "Page" };
 const loadNotes = () => api("sources/obsidian/sync", { method: "POST" }).catch(() => {}).then(() => api("sources/obsidian/screens")).then(list => list.filter(n => isNote() || n.layout === "week").map(n => ({ entity_id: n.path, name: n.title, value: LAYOUT_NAMES[n.layout] || "", unit: "", area: "", score: 0 })));
@@ -74,11 +86,11 @@ function entityFieldVisible(key) {
   if (key === "obsidian_note") return isNote() || $('#item-fields [name="source"]')?.value === VAULT; // also without Home Assistant
   if (!haMode()) return false;
   const source = $('#item-fields [name="source"]')?.value;
-  if (state.editorTemplate === "agenda") return source === HA_CALENDAR;
+  if (FEED_TYPES.includes(state.editorTemplate)) return source === HA_CALENDAR;
   if (state.editorTemplate !== "weekly_menu") return true;
   return key === "todo_entity_id" ? source === "Home Assistant todo" : key === "calendar_entity_id" ? source === "Home Assistant calendar" : true;
 }
-const wantsFeed = () => state.editorTemplate === "agenda" && $('#item-fields [name="source"]')?.value === ICS_FEED;
+const wantsFeed = () => FEED_TYPES.includes(state.editorTemplate) && $('#item-fields [name="source"]')?.value === ICS_FEED;
 /* The source the item is filled from: a Home Assistant entity, or the calendar feed once it is connected. */
 function activeSource() {
   if (wantsFeed()) return editor.feed ? { domain: "ics", id: ICS_FEED } : null;
@@ -97,12 +109,12 @@ function syncEditorFields() {
   });
   if (state.editorTemplate === "weekly_menu") { const manual = $('#item-fields [name="source"]')?.value === "manual" || !entity; const days = $('#item-fields [name="days"]'); if (days) { days.readOnly = !manual; days.closest(".fld").classList.toggle("live", !manual); } }
   const spec = state.templates.find(t => t.id === state.editorTemplate);
-  const typed = state.editorTemplate === "agenda" && $('#item-fields [name="source"]')?.value === "manual";
+  const typed = FEED_TYPES.includes(state.editorTemplate) && $('#item-fields [name="source"]')?.value === "manual";
   // Typed events are shown as they are; the period only says what to read from a calendar.
   const show = $('#item-fields [name="show"]')?.closest(".fld"); if (show) show.hidden = typed;
   // Right under the choice it belongs to.
   const missing = $("#feed-missing"); missing.hidden = !wantsFeed() || editor.feed !== false;
-  $("#feed-until").textContent = state.edit ? "Until then this agenda keeps the events it has." : "Until then this agenda shows sample events.";
+  $("#feed-until").textContent = state.edit ? "Until then this item keeps the dates it has." : "Until then this item shows sample dates.";
   if (!missing.hidden) $('#item-fields [name="source"]').closest(".fld").after(missing);
   $("#live-options").hidden = !spec?.live || typed || (wantsFeed() ? !editor.feed : !haMode() && !isNote() && entity?.domain !== "obsidian");
   $("#live-refresh").disabled = !entity; if (!entity && !(wantsFeed() && editor.feed === null)) $("#live-refresh").checked = false;
@@ -135,13 +147,13 @@ async function openEntityMenu(domain, fld, btn, input) {
   trackMenu({ m, anchor: btn, onClose: () => fld.classList.remove("open") });
   const search = m.querySelector("input"), listEl = m.querySelector(".menu-list"); search.focus();
   let list;
-  try { list = await loadEntities(domain); } catch (error) { listEl.innerHTML = `<p class="menu-note">${esc(error.message)}</p>`; return; }
+  try { list = await choicesIn(domain); } catch (error) { listEl.innerHTML = `<p class="menu-note">${esc(error.message)}</p>`; return; }
   if (!openMenu || openMenu.m !== m) return;
   const draw = () => {
     const q = search.value.trim().toLowerCase();
     const hits = list.filter(e => !q || `${e.name} ${e.entity_id} ${e.area} ${e.device_class || ""}`.toLowerCase().includes(q));
     listEl.replaceChildren();
-    if (!hits.length) { listEl.innerHTML = `<p class="menu-note">${list.length ? "Nothing matches." : domain === "obsidian" ? noNotes() : `No ${ENTITY_LABELS[domain].toLowerCase()}s in Home Assistant.`}</p>`; place(); return; }
+    if (!hits.length) { listEl.innerHTML = `<p class="menu-note">${list.length ? "Nothing matches." : domain === "obsidian" ? noNotes() : state.editorTemplate === "prices" ? noPrices : `No ${ENTITY_LABELS[domain].toLowerCase()}s in Home Assistant.`}</p>`; place(); return; }
     const groups = !q && domain === "sensor" && hits.length > 12 ? [["Suggested", hits.slice(0, 8)], ["All sensors", hits.slice(8, 250)]] : [[null, hits.slice(0, 250)]];
     groups.forEach(([title, items]) => {
       if (title) { const h = document.createElement("div"); h.className = "mh"; h.textContent = title; listEl.append(h); }
@@ -192,7 +204,7 @@ async function checkFeed() {
 }
 function autoName(values = collectFields()) {
   const t = state.editorTemplate;
-  const pick = t === "drawing" ? `Drawing · ${new Date().toLocaleDateString(undefined, { day: "numeric", month: "short" })}` : t === "sensor" ? [values.friendly_name, values.subline].filter(Boolean).join(" · ") : t === "agenda" ? values.calendar : t === "reminders" ? values.list : t === "text" ? (values.text || "").split("\n")[0].slice(0, 40) : t === "weekly_menu" ? "Weekly menu" : t === "obsidian" ? values.title : t === "weather" ? `Weather · ${{ "3 hours": "3 hours", week: "week" }[values.period] || "day"}` : t === "combo" ? [values.first, values.second].map(id => designById(id)?.name).filter(Boolean).map(n => n.length > 36 ? n.slice(0, 35).trim() + "…" : n).join(" + ") : "";
+  const pick = t === "drawing" ? `Drawing · ${new Date().toLocaleDateString(undefined, { day: "numeric", month: "short" })}` : t === "sensor" ? [values.friendly_name, values.subline].filter(Boolean).join(" · ") : t === "agenda" ? values.calendar : t === "reminders" ? values.list : ["countdown", "birthdays", "waste", "prices"].includes(t) ? values.title : t === "text" ? (values.text || "").split("\n")[0].slice(0, 40) : t === "weekly_menu" ? "Weekly menu" : t === "obsidian" ? values.title : t === "weather" ? `Weather · ${{ "3 hours": "3 hours", week: "week" }[values.period] || "day"}` : t === "combo" ? [values.first, values.second].map(id => designById(id)?.name).filter(Boolean).map(n => n.length > 36 ? n.slice(0, 35).trim() + "…" : n).join(" + ") : "";
   return (pick || typeInfo(t).label).slice(0, 80);
 }
 
@@ -297,13 +309,15 @@ function fieldsFor(templateId, values = {}) {
       comboParts().forEach(d => { const o = document.createElement("option"); setField(o, d.id); o.textContent = `${d.name} · ${typeInfo(d.template || d.type).label}`; input.append(o); });
     }
     else if (choicesFor(field.key)) { input = document.createElement("select"); choicesFor(field.key).forEach(v => { const o = document.createElement("option"); setField(o, v); o.textContent = prettyChoice(v); input.append(o); }); }
-    else { input = document.createElement("input"); input.type = "text"; }
+    else { input = document.createElement("input"); input.type = field.key === "until" ? "date" : "text"; }
     input.className = "in"; input.name = field.key;
     let value = values[field.key] ?? field.default ?? "";
     if (field.key === "typeface") value = state.fonts?.aliases?.[value] || value;
     setField(input, value);
     if (input.tagName === "SELECT" && !input.value && input.options.length) setField(input, 0, "selectedIndex");
-    label.append(input); into.append(label);
+    label.append(input);
+    if (FIELD_HINTS[field.key] && templateId !== "agenda") { const hint = document.createElement("small"); hint.className = "hint"; hint.textContent = FIELD_HINTS[field.key]; label.append(hint); }
+    into.append(label);
   };
   contentFields.forEach(field => build(field, wrap));
   if (styleFields.length) {
@@ -342,14 +356,15 @@ async function openItemEditor(item = null, type = "photo", note = "") {
   editor.extra = {}; editor.nameTouched = !!item; editor.previewSeq++;
   setField($("#item-id"), item?.id || ""); $("#editor-kind").textContent = item ? "EDIT ITEM" : "NEW ITEM";
   $("#editor-title").textContent = item ? item.name : spec.id === "obsidian" ? "New Obsidian screen" : `New ${spec.name.toLowerCase()}`;
-  const config = item?.config || item?.template_values || (spec.id === "combo" ? startCombo() : spec.id === "weather" ? { ...weatherDesigns()[0]?.values } : {});
+  const config = item?.config || item?.template_values || (spec.id === "combo" ? startCombo() : spec.id === "weather" ? { ...weatherDesigns()[0]?.values } : dateSample(spec.id));
+  if (spec.id === "prices") PRICE_VALUES.forEach(k => { if (config[k]) editor.extra[k] = config[k]; });
   if (spec.id === "weather") WEATHER_VALUES.forEach(k => { if (config[k]) editor.extra[k] = config[k]; });
   if (spec.id === "obsidian") Object.entries(config).forEach(([k, v]) => { if (k !== "obsidian_note") editor.extra[k] = v; });
   if (config.alert_active) editor.extra.alert_active = config.alert_active;
   const sr = item?.source_refresh || {};
   const entityValues = { entity_id: sr.sensor_entity || config.entity_id, calendar_entity_id: sr.calendar_entity || config.calendar_entity_id, todo_entity_id: sr.todo_entity || config.todo_entity_id, weather_entity_id: sr.weather_entity || config.weather_entity_id, obsidian_note: sr.obsidian || config.obsidian_note };
   // Agendas made before there was a choice have no source of their own: their live settings tell.
-  const source = spec.id !== "agenda" ? {} : { source: sr.ics ? ICS_FEED : entityValues.calendar_entity_id && config.source !== "manual" && config.source !== ICS_FEED ? HA_CALENDAR : config.source || (item || !haMode() ? "manual" : HA_CALENDAR) };
+  const source = !FEED_TYPES.includes(spec.id) ? {} : { source: sr.ics ? ICS_FEED : entityValues.calendar_entity_id && config.source !== "manual" && config.source !== ICS_FEED ? HA_CALENDAR : config.source || (item || !haMode() ? "manual" : HA_CALENDAR) };
   editor.feed = null; editor.opened++;
   fieldsFor(spec.id, { ...config, ...source, ...Object.fromEntries(Object.entries(entityValues).filter(([, v]) => v)) });
   if (entityValues.obsidian_note) editor.entityNames[entityValues.obsidian_note] = (spec.id === "obsidian" && config.title) || entityValues.obsidian_note.split("/").pop().replace(/\.md$/, "");
@@ -377,7 +392,7 @@ async function openItemEditor(item = null, type = "photo", note = "") {
   if (item) showSaved();
   showItemUse(item);
   $("#item-status").textContent = ""; editor.dirty = false; $("#editor").showModal(); $("#editor .sheet-body").scrollTop = 0;
-  const feedKnown = spec.id === "agenda" ? checkFeed() : null;
+  const feedKnown = FEED_TYPES.includes(spec.id) ? checkFeed() : null;
   if (item) { showDesigns(); if (await feedKnown) syncEditorFields(); return; }
   if (photo) { $("#item-photo").click(); return; }
   if (spec.id === "drawing") return;
@@ -394,8 +409,8 @@ async function openItemEditor(item = null, type = "photo", note = "") {
   if (!keys.length) return;
   const key = keys[0], domain = ENTITY_FIELDS[key], seq = editor.previewSeq;
   try {
-    const best = bestEntity(domain, await loadEntities(domain));
-    if (!best) { await useFeed(); return; }
+    const best = bestEntity(domain, await choicesIn(domain));
+    if (!best) { if (spec.id === "prices") $("#item-status").textContent = noPrices; await useFeed(); return; }
     if (!best || seq !== editor.previewSeq || !$("#editor").open) return;
     const fld = $(`#item-fields [data-entity-key="${key}"]`);
     await pickEntity(domain, best, fld.querySelector("input"), fld.querySelector("button"), true);
@@ -621,7 +636,7 @@ let pickedPhoto = null;
 const chosenPhoto = () => $("#item-photo").files[0] ? (pickedPhoto ||= photoFile($("#item-photo").files[0])) : null;
 $("#item-photo").addEventListener("change", () => { pickedPhoto = null; const f = $("#item-photo").files[0]; if (f && !editor.nameTouched) setField($("#item-name"), f.name.replace(/\.[^.]+$/, "").slice(0, 80)); previewTemplate(); });
 $("#item-fields").addEventListener("input", e => {
-  if (!editor.nameTouched && ["text", "friendly_name", "calendar", "list", "first", "second", "period"].includes(e.target.name)) setField($("#item-name"), autoName());
+  if (!editor.nameTouched && ["text", "title", "friendly_name", "calendar", "list", "first", "second", "period"].includes(e.target.name)) setField($("#item-name"), autoName());
   syncDesigns();
   clearTimeout(state.previewTimer); state.previewTimer = setTimeout(previewTemplate, 300);
 });

@@ -1,4 +1,4 @@
-import { $, state, ago, enc, esc, icon, HOUSINGS, panelOf, isPortrait, ORIENTATIONS, itemPreview, CONNECTIONS, INK_HEX, isFrame, isWifi, connectionOf } from "./state.js";
+import { $, state, ago, enc, esc, icon, HOUSINGS, panelOf, isPortrait, ORIENTATIONS, itemPreview, CONNECTIONS, INK_HEX, isFrame, isWifi, connectionOf, plural } from "./state.js";
 import { checkinChoices, api, json, toast, designById, playlistById, intervalLabel } from "./api.js";
 import { settingsLabel } from "./playlist-times.js";
 import { renderAll, refresh, setPage } from "./navigation.js";
@@ -124,6 +124,18 @@ function updateNote(d) {
   return box;
 }
 
+/* A frame that restarts goes on by itself. It says so at its next check-in, with what it was doing. */
+const RESTART_WHY = { panic: "something went wrong in the firmware", watchdog: "the firmware got stuck", stuck: "it stayed awake for too long", power: "the battery voltage dropped" };
+const RESTART_DOING = { start: "starting", wifi: "connecting to Wi-Fi", app: "talking to the app", bluetooth: "checking in over Bluetooth", store: "saving an image", draw: "drawing", update: "updating", setup: "in setup", wait: "connected to a computer" };
+const restartLine = r => [RESTART_WHY[r.why] || "for an unknown reason", RESTART_DOING[r.doing] ? "while " + RESTART_DOING[r.doing] : ""].filter(Boolean).join(", ");
+function restartNote(d) {
+  const week = (d.restarts || []).filter(r => Date.now() - Date.parse(r.at) < 7 * 864e5), times = week.reduce((n, r) => n + r.times, 0);
+  if (times < 3) return null;
+  const last = week.at(-1), box = el("div", "banner sdp-restarts");
+  box.textContent = `This frame restarted by itself ${times} times in the past week. Last time ${restartLine(last)}. ${last.why === "power" ? "Charge it, and bring it closer to your Wi-Fi if it stays." : "It goes on by itself. If it keeps happening, report it on GitHub with the lines from Activity."}`;
+  return box;
+}
+
 /* What is on the panel can differ from what the screen should show: a frame still has the image before it, or a screen of its own. */
 const OWN_SCREENS = { setup: "Enter this code in the app", accepted: "Code accepted", ready: "Connected to Wi-Fi", battery: "Battery empty", computer: "Connected to a computer", charging: "Charging", charged: "Fully charged" };
 function onPanel(d) {
@@ -157,6 +169,7 @@ function overview(d, body) {
     main.append(el("p", "banner", d.last_seen && d.next_checkin ? `The frame gets this at its next check-in${due}. Tap its button to wake it now.` : "Waiting for the frame to connect. It calls again within a minute or so; tap its button to wake it now."));
   }
   const update = updateNote(d); if (update) main.append(update);
+  const restarts = restartNote(d); if (restarts) main.append(restarts);
   const show = el("section", "card sdp-show"); show.setAttribute("aria-label", "What it shows");
   show.innerHTML = `<div class="sdp-stage"><button type="button" class="hbtn view-toggle sdp-orig"></button><div class="sdp-frame"><div class="sdp-panel"></div></div><span class="hint sdp-cap"></span></div>
     <div class="sdp-now"><div class="sdp-facts3"></div><div class="sdp-next"></div></div>`;
@@ -173,7 +186,7 @@ function overview(d, body) {
   const facts = $(".sdp-facts3", show);
   const quiet = d.settings.quiet || {}, qs = quiet.from || pl?.quiet_start, qe = quiet.to || pl?.quiet_end;
   const fact = (label, value, sub) => { const f = el("div", "f3"); f.append(el("span", "l", label), el("strong", "", value), el("span", "s", sub || "")); facts.append(f); };
-  fact("Showing", d.current_item?.name || "Nothing", d.override ? (d.assignment?.rule_id === "manual" ? "for now" : "by a rule") + (d.override.expires_at ? " until " + time(d.override.expires_at) : "") : d.updated_at ? "since " + time(d.updated_at) : "");
+  fact("Showing", d.current_item?.name || "Nothing", d.override ? (d.assignment?.rule_id === "manual" ? "for now" : "by a rule") + (d.override.waits_until ? ", at the next check-in" : d.override.expires_at ? " until " + time(d.override.expires_at) : "") : d.updated_at ? "since " + time(d.updated_at) : "");
   const nextAt = pl && !d.paused && pl.enabled ? d.playback?.next_at : null;
   fact("Next change", nextAt ? time(nextAt) : pl ? (d.paused || !pl.enabled ? "Paused" : "—") : "None", qs && qe ? `quiet ${qs}–${qe}` : "");
   if (pl) fact("Playlist", pl.name, `${items.length} ${items.length === 1 ? "item" : "items"} · ${intervalLabel(pl.interval_seconds)}`);
@@ -223,6 +236,8 @@ function overview(d, body) {
   row("Firmware", isWifi(d) ? "E-Ink Studio " + (d.firmware.version || "") : d.firmware?.version || (d.ble_address ? "" : "Simulator"));
   row("Battery", d.battery_percent != null ? d.battery_percent + "%" + (d.battery_mv ? ` · ${(d.battery_mv / 1000).toFixed(2)} V` : "") + (d.charging ? " · charging" : "") : "Not reported");
   if (d.rssi != null) row("Signal", (d.rssi >= -60 ? "Excellent" : d.rssi >= -70 ? "Good" : d.rssi >= -80 ? "Fair" : "Weak") + ` · ${d.rssi} dBm` + (d.last_link === "bluetooth" ? " · Bluetooth" : ""));
+  if (isWifi(d) && d.ahead && Date.parse(d.ahead.last) > Date.now()) row("Goes on by itself", `until ${new Date(d.ahead.last).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false })} · ${plural(d.ahead.images, "image", "images")} on the frame`);
+  if (isWifi(d) && d.awake_ms) row("Last visit", `${(d.awake_ms / 1000).toFixed(1)} s awake`);
   row("Area", d.area_id || "No area");
   if (isWifi(d) && d.wifi?.mac) {
     const back = el("button", "link-btn", "Put the original firmware back…"); back.type = "button"; back.onclick = () => openRestore(d); det.append(back);
@@ -251,7 +266,7 @@ function renderOverviewImage(d) {
   frame.classList.toggle("portrait", isPortrait(d)); panel.classList.toggle("portrait", isPortrait(d));
   const shown = d.current_item && designById(d.current_item.id), orig = state.showOriginals && shown?.has_original;
   const later = isFrame(d) && (d.on_panel?.screen || d.waiting_for_checkin || d.needs_send);
-  $("#screen-detail .sdp-cap").textContent = orig ? "Original" : `${later ? "Next on the panel" : "As on the panel"} · ${panelOf(d).colour_label}, dithered`;
+  $("#screen-detail .sdp-cap").textContent = orig ? "Original" : `${later ? "Next on the panel" : "As on the panel"} · ${d.photo16_shown ? "16 shades" : panelOf(d).colour_label}, dithered`;
   const b = $("#screen-detail .sdp-orig"), label = state.showOriginals ? "Show as on the screen" : "Show originals";
   b.setAttribute("aria-pressed", String(!!state.showOriginals)); b.title = label; b.setAttribute("aria-label", label);
 }
@@ -300,6 +315,10 @@ function settingsForm(d, body, title, sub, fill, collect) {
 }
 const fld = (label, control, hint = "") => `<label class="fld"><span class="lbl">${esc(label)}</span>${control}</label>${hint ? `<small class="hint">${hint}</small>` : ""}`;
 const sel = (name, pairs, value) => `<select class="in" name="${name}">${options(pairs, value)}</select>`;
+/* Only for a frame that says it can. */
+const photosPart = d => !isWifi(d) || !d.photo16 ? "" : `<h3>Photos</h3><label class="check"><input type="checkbox" class="sw" name="photo16" ${d.settings.photo16 ? "checked" : ""}> Photos in 16 shades (experimental)</label>
+      <small class="hint">${d.photo16_stopped ? "Drawing in 16 shades went wrong three times, so this frame uses four colours again. To try once more, turn this off and save, wait for the next check-in, and turn it on again."
+    : "Adds greys, browns and softer reds. A photo takes a few seconds longer to draw and has to come over Wi-Fi. Everything else, and a photo split over screens, stays in four colours."}</small>`;
 const timeIn = (name, value) => `<input class="in" type="time" name="${name}" value="${esc(value || "")}">`;
 
 function display(d, body) {
@@ -308,6 +327,7 @@ function display(d, body) {
   settingsForm(d, body, "Display", `How and when this screen updates. Images are made for this panel: ${isPortrait(d) ? `${panel.height} × ${panel.width} upright` : `${panel.width} × ${panel.height}`}, ${panel.colour_label.replace(/^\d+/, n => ["", "one", "two", "three", "four", "five", "six"][n] || n)}.`, (box, form) => {
     box.innerHTML = `<div class="sdp-split"><div><span class="lbl-plain">Colours</span><div class="sdp-inks">${inksOf(d).map(([n, h]) => `<span><i style="background:${h}"></i>${n}</span>`).join("")}</div></div>
       <div><span class="lbl-plain">Orientation</span><div class="toggles sdp-orient">${ORIENTATIONS.map(([v, l]) => `<label class="tg"><input type="radio" name="orientation" value="${v}" ${(s.orientation || "landscape") === v ? "checked" : ""}>${l}</label>`).join("")}</div><label class="check"><input type="checkbox" class="sw" name="rotate_180" ${s.rotate_180 ? "checked" : ""}> Mounted upside down</label></div></div>
+      ${photosPart(d)}
       <h3>Updates</h3><div class="form-grid">${fld("Check in every", sel("minutes", checkinChoices, String(s.checkin_minutes)))}
       ${fld("Connect over", sel("connection", connectionChoices(d).pairs, s.connection))}</div><small class="hint">${esc(connectionChoices(d).hint)}</small><small class="hint" data-impact></small>
       <h3>Quiet hours</h3><p class="hint">No changes reach the screen between these times. Leave empty to use the playlist's.</p><div class="form-grid">${fld("From", timeIn("quietFrom", s.quiet?.from))}${fld("To", timeIn("quietTo", s.quiet?.to))}</div>
@@ -318,6 +338,7 @@ function display(d, body) {
     est(); box.addEventListener("change", est);
   }, (cfg, c) => {
     cfg.orientation = c.orientation.value; cfg.rotate_180 = c.rotate_180.checked; if (c.wake_on_motion) cfg.wake_on_motion = c.wake_on_motion.checked;
+    if (c.photo16) cfg.photo16 = c.photo16.checked;
     cfg.checkin_minutes = Number(c.minutes.value); cfg.connection = c.connection.value; cfg.led = c.led.value;
     cfg.quiet = { from: c.quietFrom.value || null, to: c.quietTo.value || null };
     const nf = c.nightFrom.value || null, nt = c.nightTo.value || null; cfg.night = nf || nt ? { from: nf, to: nt } : null;
@@ -365,6 +386,7 @@ const SETTING_LABELS = {
   led: v => v === "off" ? "Status light off" : "Status light on press",
   wake_on_motion: v => v ? "Wakes on motion" : "No longer wakes on motion",
   rotate_180: v => v ? "Mounted upside down" : "Mounted the right way up",
+  photo16: v => v ? "Photos in 16 shades" : "Photos in four colours",
   quiet: v => v?.from ? `Quiet hours ${v.from}–${v.to}` : "No quiet hours",
   night: v => v?.from ? `Night mode ${v.from}–${v.to}` : "Night mode off",
   button: () => "Button actions changed",
@@ -397,6 +419,7 @@ function describe(entry) {
       return { ic: "gear", title: lines.length === 1 ? lines[0] : "Settings changed", sub: lines.length > 1 ? lines.join(" · ") : "" };
     }
     case "renamed": return { ic: "edit", title: "Renamed to " + (entry.name || "") };
+    case "restarted": return { ic: "bolt", title: entry.times > 1 ? `Restarted by itself ${entry.times} times` : "Restarted by itself", sub: restartLine(entry) };
     default: return { ic: "check", title: entry.kind };
   }
 }

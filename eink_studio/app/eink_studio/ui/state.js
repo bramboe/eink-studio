@@ -34,11 +34,15 @@ const TYPES = {
   weekly_menu: { label: "Weekly menu", plural: "Weekly menus", icon: "food", sub: "What we eat", tone: "yellow" },
   obsidian: { label: "Obsidian", plural: "Obsidian", icon: "type", sub: "A note says what and how", tone: "blue" },
   reminders: { label: "Reminders", plural: "Reminders", icon: "checks", sub: "Lists", tone: "red" },
+  countdown: { label: "Countdown", plural: "Countdowns", icon: "moon", sub: "Nights until a day", tone: "red" },
+  birthdays: { label: "Birthdays", plural: "Birthdays", icon: "gift", sub: "Who is next", tone: "red" },
+  waste: { label: "Waste collection", plural: "Waste collection", icon: "trash", sub: "Which bin tonight", tone: "green" },
+  prices: { label: "Electricity prices", plural: "Electricity prices", icon: "bolt", sub: "The cheapest hours", tone: "yellow" },
   sensor: { label: "Sensor", plural: "Sensors", icon: "gauge", sub: "Value from HA", tone: "green" },
   energy: { label: "Energy", plural: "Energy", icon: "gauge", tone: "green" },
   notification: { label: "Notification", plural: "Notifications", icon: "bell", tone: "red" },
 };
-const TILE_TYPES = ["text", "drawing", "combo", "agenda", "weather", "weekly_menu", "reminders", "sensor", "obsidian"];
+const TILE_TYPES = ["text", "drawing", "combo", "agenda", "weather", "weekly_menu", "reminders", "countdown", "birthdays", "waste", "sensor", "prices", "obsidian"];
 const typeOf = item => item.template || item.type || "photo";
 const typeInfo = id => TYPES[id] || { label: id.replace(/_/g, " "), plural: id.replace(/_/g, " "), icon: "image", tone: "ink" };
 const isPhoto = item => typeOf(item) === "photo" || item.type === "photo";
@@ -67,6 +71,8 @@ const usualShape = () => state.devices.filter(isPortrait).length * 2 > state.dev
 /* Where an item is seen: the screen it is on, otherwise a screen in the shape most screens hang in. */
 const itemScreen = item => state.devices.find(d => d.current_item?.id === item?.id || (d.assignment?.type === "item" && d.assignment.item_id === item?.id))
   || { panel: "picpak_42", settings: { orientation: usualShape() } };
+/* What a screen shows, in the shades its frame draws. The second image of a photo comes a little later, at its own address. */
+const panelImage = d => `api/devices/${enc(d.id)}/preview?updated=${enc(d.updated_at || "")}${d.photo16_shown ? "&photo16=1" : ""}`;
 /* A screen without content shows a code that opens it here. */
 const startImage = d => `api/devices/${enc(d.id)}/preview?start=${enc(d.start_image)}`;
 /* "just now", "11 min ago", "14:32 yesterday": short enough for a chip. */
@@ -100,7 +106,7 @@ const isFrame = d => !!d.ble_address || isWifi(d);
 const connectionOf = d => d.ble_address ? "Bluetooth" : isWifi(d) && !d.bluetooth ? "Wi-Fi" : CONNECTIONS[d.settings.connection] || "Bluetooth";
 const INK_HEX = { black: "#17171a", white: "#f4f3ee", red: "#d8342a", yellow: "#f2c230", blue: "#2f5fb3", green: "#2f8a4c" };
 
-export { isWifi, isFrame, connectionOf, startImage, ago, itemTrouble, upToDate, $, state, plural, icon, esc, $$, setField, enc, HOUSINGS, touchFirst, TILE_TYPES, typeInfo, typeOf, TYPES, isPhoto, pointer, panelOf, panelById, hasPicPak, hasOtherPanel, isPortrait, ORIENTATIONS, shapeOf, itemPreview, previewV, itemOriginal, usualShape, itemScreen, CONNECTIONS, INK_HEX };
+export { isWifi, isFrame, connectionOf, startImage, panelImage, ago, itemTrouble, upToDate, $, state, plural, icon, esc, $$, setField, enc, HOUSINGS, touchFirst, TILE_TYPES, typeInfo, typeOf, TYPES, isPhoto, pointer, panelOf, panelById, hasPicPak, hasOtherPanel, isPortrait, ORIENTATIONS, shapeOf, itemPreview, previewV, itemOriginal, usualShape, itemScreen, CONNECTIONS, INK_HEX };
 
 /* The version in an item's preview address: it changes when the item changes or is rendered again. */
 const previewV = item => encodeURIComponent((item?.updated_at || "") + (item?.rendered_at ? "~" + item.rendered_at : ""));

@@ -8,7 +8,7 @@ Nothing here writes to disk. ui/playlist-times.js holds the same rule for days a
 from __future__ import annotations
 
 import random
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import datetime, time, timedelta
 
 # Items that can be empty, the text that holds their content, and what that says when there is nothing.
@@ -113,7 +113,16 @@ def turn(
     opened = [i for i in ids if i != current and begins(i) and fits(i)] if started and not by_hand else []
     if not due and not opened and (by_hand or fits(current)):
         return None
-    return _advance(playlist, record, index, fits, now, opened)
+    began = _began(due_at(playlist, record, shown, now), last, now) if started else now
+    return _advance(playlist, record, index, fits, began, opened)
+
+
+def _began(due: datetime, last: datetime, now: datetime) -> datetime:
+    """The moment a turn counts from. The app looks every few seconds, but a frame that goes on by itself does so at
+    the exact time; without this they would drift apart. Days and hours always change on a whole minute."""
+    if timedelta(0) <= now - due < timedelta(minutes=1):
+        return due
+    return max(last, now.replace(second=0, microsecond=0))
 
 
 def step(
@@ -206,3 +215,24 @@ def coming_up(
         if following and following["item"] != current:
             return moment, following["item"]
     return None
+
+
+def future(
+    playlist: dict,
+    designs: Callable[[str], dict | None],
+    record: dict,
+    shown: str | None,
+    now: datetime,
+    quiet_end: Callable[[datetime], datetime | None],
+) -> Iterator[tuple[datetime, str]]:
+    """Every item that follows and when, as things are now. `quiet_end` tells when the quiet hours around a moment
+    are over; None when it is not in them."""
+    moment = now
+    while coming := coming_up(playlist, designs, record, shown, moment):
+        moment = quiet_end(coming[0]) or coming[0]
+        following = turn(playlist, designs, record, shown, moment)
+        if following is None:
+            continue  # by the end of the quiet hours it stays after all
+        record, before, shown = following, shown, following["item"]
+        if shown != before:
+            yield moment, shown

@@ -8,8 +8,9 @@ from typing import Any
 
 from . import templates as t
 from .dishes import draw_dish
+from .words import chosen_language, word
 
-# The words the layouts add to a note, in the language the note asks for.
+# The words the layouts add to a note, in the language the note asks for, else the one chosen in Settings.
 _WORDS = {
     "en": {
         "days": "MON TUE WED THU FRI SAT SUN",
@@ -61,10 +62,15 @@ def _pairs(value: Any, count: int) -> list[list[str]]:
     return rows + [["", ""]] * (count - len(rows))
 
 
+def _language(values: dict) -> str:
+    asked = values.get("language") or chosen_language()
+    return asked if asked in _WORDS else "en"
+
+
 def draw_note(draw, values: dict[str, Any], ink, header, header_ink) -> None:
     width, height = t._dims()
     content, layout = _content(values), values.get("layout")
-    words = _WORDS.get(str(values.get("language")), _WORDS["en"])
+    words = _WORDS[_language(values)]
     bar, now = t._bar(), datetime.now().date()
     try:
         day = date.fromisoformat(str(content.get("date")))
@@ -84,7 +90,7 @@ def draw_note(draw, values: dict[str, Any], ink, header, header_ink) -> None:
     if not content or "missing" in content:
         t._fit(
             draw,
-            f"{words['missing']}: {content['missing']}" if content else "Choose a screen note",
+            f"{words['missing']}: {content['missing']}" if content else word("Choose a screen note"),
             (18, bar + 8, width - 18, height - 10),
             size=22,
             min_size=13,

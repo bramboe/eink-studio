@@ -5,7 +5,7 @@ from homeassistant.core import callback
 from homeassistant.helpers import device_registry as dr
 
 from . import DOMAIN
-from .devices import find_device
+from .devices import device_info, find_device
 
 # Not read back from the class below: Home Assistant turns its _attr_ names into properties.
 PRESSES = ("single", "double", "long")
@@ -20,7 +20,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
         for key in set(entities) - coordinator.data.keys():
             entities.pop(key)
         for key in coordinator.data.keys() - entities.keys():
-            entity = ScreenButton(key, coordinator.data[key]["name"])
+            entity = ScreenButton(key, coordinator.data[key])
             entities[key] = entity
             async_add_entities([entity])
 
@@ -46,14 +46,9 @@ class ScreenButton(EventEntity):
     _attr_name = "Button"
     _attr_event_types = list(PRESSES)
 
-    def __init__(self, screen_id, name):
+    def __init__(self, screen_id, screen):
         self._attr_unique_id = f"{screen_id}_button"
-        self._attr_device_info = {
-            "identifiers": {(DOMAIN, screen_id)},
-            "name": name,
-            "manufacturer": "E-Ink Studio",
-            "model": "Software simulator",
-        }
+        self._attr_device_info = device_info(screen_id, screen)
 
     @callback
     def pressed(self, data):

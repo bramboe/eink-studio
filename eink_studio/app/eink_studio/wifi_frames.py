@@ -162,20 +162,47 @@ def secret_for(settings: Settings, mac: str) -> tuple[str, bytes] | None:
     return None
 
 
-def next_wake(device_settings: dict, now: datetime | None = None) -> int:
-    """Seconds until the frame should call again: its interval, or the end of the night when that is later."""
+def later(wait: float) -> int:
+    """What to tell a frame that should do something after `wait` seconds: its clock is not exact, and too early is
+    worse than a little late."""
+    return int(wait + 10 + wait / 100)
+
+
+# While nothing can change before then, a frame may sleep this many intervals, up to the next change.
+STRETCH = 2
+
+
+def next_wake(
+    device_settings: dict,
+    now: datetime | None = None,
+    change: datetime | None = None,
+    sure: bool = False,
+    by_itself: bool = False,
+) -> int:
+    """Seconds until the frame should call again: its interval, or the end of the night when that is later.
+
+    `change` is when the screen changes next, as far as the app knows: then it calls just after that. `sure`
+    says that nothing can change the screen before then, so the visit in between is left out. A frame that goes on
+    with its playlist `by_itself` can always leave it out when it is sure."""
     now = now or datetime.now()
+    clock = now.timestamp()  # seconds that really pass, also in the nights the clock moves
     seconds = device_settings["checkin_minutes"] * 60
+    wait = max(0, change.timestamp() - clock) if change else None
+    if wait is not None and wait <= seconds * (STRETCH if sure else 1):
+        seconds = later(wait)
+    elif by_itself and sure:
+        seconds *= STRETCH
     night = device_settings.get("night")
     if night:
-        wake = now + timedelta(seconds=seconds)
+        wake = datetime.fromtimestamp(clock + seconds, now.tzinfo)
         start, end = (datetime.strptime(night[k], "%H:%M").time() for k in ("from", "to"))
         inside = start <= wake.time() < end if start < end else wake.time() >= start or wake.time() < end
         if inside:
-            morning = wake.replace(hour=end.hour, minute=end.minute, second=0, microsecond=0)
-            if morning <= wake:
+            morning = wake.replace(hour=end.hour, minute=end.minute, second=0, microsecond=0, tzinfo=None)
+            if morning <= wake.replace(tzinfo=None):
                 morning += timedelta(days=1)
-            seconds = int((morning - now).total_seconds())
+            morning = morning.replace(tzinfo=now.tzinfo)
+            seconds = int(morning.timestamp() - clock)
     return max(SLEEP_MIN, min(SLEEP_MAX, seconds))
 
 

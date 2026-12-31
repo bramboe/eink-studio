@@ -13,14 +13,13 @@ from fastapi import Body, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 from PIL import Image, ImageEnhance
 
-from eink_studio import insights
+from eink_studio import insights, item_bin
 from eink_studio.config import Settings
 from eink_studio.panels import (
     PANELS,
     SHAPES,
     clean_crop,
     clean_mat,
-    combo_ids,
     design_image,
     design_render,
     draw_template,
@@ -30,7 +29,7 @@ from eink_studio.panels import (
     render_for,
 )
 from eink_studio.ics import load_url as load_ics_url
-from eink_studio.refresh import clear_failure, redraw_combinations
+from eink_studio.refresh import clear_failure, show_again
 from eink_studio.render import (
     HEIGHT,
     COLOUR_STYLES,
@@ -42,20 +41,9 @@ from eink_studio.render import (
     render_rgb,
 )
 from eink_studio.render.templates import TEMPLATE_SPECS, create_template, font_catalog
-from eink_studio.schedule import (
-    _write as _write_schedule,
-    delete_playlist,
-    list_playlists,
-    list_rules,
-)
-from eink_studio.devices import (
-    display_item,
-    get_device_state,
-    list_devices as get_devices,
-)
 
 from fastapi import APIRouter
-from eink_studio.storage import _read_json
+from eink_studio.storage import file_lock, write_json
 from eink_studio.designs_store import (
     MAX_UPLOAD,
     _design_path,
@@ -358,6 +346,10 @@ def build_router(settings: Settings):
     @router.put("/api/designs/{design_id}")
     def update_design(design_id: str, payload: dict = Body(...)) -> dict:
         path = _design_path(settings, design_id)
+        with file_lock(path / "design.json"):  # its source may bring news at the same moment
+            return change_design(path, design_id, payload)
+
+    def change_design(path: Path, design_id: str, payload: dict) -> dict:
         metadata = _read_design(path)
         name = payload.get("name", metadata.get("name"))
         if not isinstance(name, str) or not name.strip() or len(name.strip()) > 80:
@@ -500,17 +492,9 @@ def build_router(settings: Settings):
         metadata["updated_at"] = datetime.now(timezone.utc).isoformat()
         (path / "frame.bin").write_bytes(result.frame)
         (path / "preview.png").write_bytes(result.preview_png())
-        (path / "design.json").write_text(
-            json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
+        write_json(path / "design.json", metadata)
         insights.edited(settings, "items", design_id)
-        for device in get_devices(settings):
-            state = get_device_state(settings, device["id"])
-            current = state.get("current_item") or state.get("current_design") or {}
-            assignment = device.get("assignment") or {}
-            if current.get("id") == design_id and assignment.get("type") != "playlist":
-                display_item(settings, device["id"], metadata, assignment=assignment, redraw=True)
-        redraw_combinations(settings, design_id)
+        show_again(settings, metadata)
         return metadata
 
     @router.post("/api/designs/{design_id}/duplicate", status_code=201)
@@ -532,44 +516,8 @@ def build_router(settings: Settings):
 
     @router.delete("/api/designs/{design_id}", status_code=204)
     def delete_design(design_id: str) -> Response:
-        """Delete an item and what cannot do without it; the app names all of it before asking.
-
-        Combinations with the item go too, and so do rules that show it. It is taken out of
-        playlists; a playlist left empty is removed.
-        """
-        path = _design_path(settings, design_id)
-        _read_design(path)
-        gone = {design_id}
-        for other in path.parent.glob("*/design.json"):
-            combo = _read_json(other, None) or {}
-            if combo.get("template") == "combo" and design_id in combo_ids(combo.get("config")):
-                gone.add(other.parent.name)
-        rules = list_rules(settings)
-        kept = [item for item in rules if item.get("design_id") not in gone]
-        if len(kept) != len(rules):
-            _write_schedule(settings.data_dir / "rules.json", kept)
-        playlists = list_playlists(settings)
-        emptied, changed = [], False
-        for item in playlists:
-            ids = item.get("design_ids", [])
-            left = [value for value in ids if value not in gone]
-            if len(left) == len(ids):
-                continue
-            changed = True
-            item["design_ids"] = left
-            for value in gone:
-                (item.get("item_settings") or {}).pop(value, None)
-            if left:
-                item["position"] = int(item.get("position", 0)) % len(left)
-            else:
-                emptied.append(item["id"])
-        if changed:
-            _write_schedule(settings.data_dir / "playlists.json", playlists)
-        for playlist_id in emptied:
-            delete_playlist(settings, playlist_id)
-        # The item itself last: if something fails before this, deleting can be tried again.
-        for value in sorted(gone, key=lambda value: value == design_id):
-            shutil.rmtree(path.parent / value)
+        """Move an item to the bin, with what cannot do without it; the app names all of it before asking."""
+        item_bin.delete_item(settings, design_id)
         return Response(status_code=204)
 
     return router

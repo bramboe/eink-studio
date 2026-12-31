@@ -1,4 +1,4 @@
-import { $, state, setField, $$, plural, icon, esc, enc, HOUSINGS, previewV } from "./state.js";
+import { $, state, setField, $$, plural, icon, esc, enc, HOUSINGS, isWifi, previewV } from "./state.js";
 import { toast, api, json, designById } from "./api.js";
 import { refresh } from "./navigation.js";
 import { selectedOrder } from "./screens.js";
@@ -69,8 +69,18 @@ function openRule(rule = null) {
     setField($("#rule-match"), rule.trigger.match || "any"); setField($("#rule-to-state"), rule.trigger.to_state);
   }
   if (rule) setField($("#rule-item"), rule.design_id);
-  $("#rule-save-status").textContent = ""; $("#rule-editor").hidden = false; $("#new-rule").hidden = true; $("#rule-editor").scrollIntoView({ block: "start", behavior: "smooth" }); $("#rule-name").focus();
+  $("#rule-save-status").textContent = ""; renderRuleFrames(); $("#rule-editor").hidden = false; $("#new-rule").hidden = true; $("#rule-editor").scrollIntoView({ block: "start", behavior: "smooth" }); $("#rule-name").focus();
 }
+/* A frame sleeps between its check-ins; say when it will show this. */
+function renderRuleFrames() {
+  const note = $("#rule-frames"), chosen = $$("#rule-targets input:checked").map(i => i.value);
+  const frames = state.devices.filter(d => chosen.includes(d.id) && isWifi(d)), most = Math.max(0, ...frames.map(d => d.settings?.checkin_minutes || 0));
+  const one = frames.length === 1, stays = $("#rule-duration").value !== "until_change" ? " Its time starts when it is on the frame." : "";
+  note.hidden = !most;
+  note.textContent = $("#rule-trigger-type").value === "time" ? `${one ? "The frame wakes" : "The frames wake"} up for this, a minute or two after the time you choose.${stays}`
+    : `${one ? "The frame shows" : "The frames show"} this at the next check-in, up to ${plural(most, "minute", "minutes")} later.${stays}`;
+}
+$("#rule-form").addEventListener("change", renderRuleFrames);
 const closeRule = () => { $("#rule-editor").hidden = true; $("#new-rule").hidden = $("#page-rules").hidden; };
 $("#new-rule").addEventListener("click", () => openRule()); $$(".close-rule").forEach(el => el.addEventListener("click", closeRule));
 $("#rule-form").addEventListener("submit", async e => {

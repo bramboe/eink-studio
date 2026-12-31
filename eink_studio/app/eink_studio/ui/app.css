@@ -291,6 +291,12 @@ dialog::backdrop{background:rgba(0,0,0,.34)}
 .small-dialog{border:0;padding:0;border-radius:16px;background:var(--card);width:min(420px,calc(100vw - 32px));box-shadow:var(--shadow)}
 .small-sheet{display:grid;gap:16px;padding:20px}
 .small-sheet h2{font-size:18px;overflow-wrap:anywhere}
+.bin-list{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.bin-list li{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.bin-list li:has(button:disabled){opacity:.6}
+.bin-list img{width:72px;aspect-ratio:4/3;object-fit:contain;border-radius:8px;background:var(--fill,#0001)}
+.bin-list .grow{min-width:140px;display:grid;gap:2px;overflow-wrap:anywhere}
+.bin-row:has([hidden]){display:none}
 .small-sheet ul{margin:0;padding-left:20px;display:grid;gap:6px;overflow-wrap:anywhere}
 .form-actions.end{justify-content:flex-end}
 .btn.danger{background:var(--bad);color:var(--bg)}
@@ -589,6 +595,12 @@ figure.pc-side{margin:0;cursor:default}
 .set-foot{margin-top:16px;padding-top:16px;border-top:1px solid var(--line);gap:12px}
 .set-row{gap:12px}
 .source-list{gap:12px}
+#network-given{display:grid;gap:12px}
+#network-given[hidden]{display:none}
+#network-given p{margin:0}
+.network-frames{list-style:none;margin:0;padding:0;display:grid;border:1px solid var(--line);border-radius:10px}
+.network-frames li{display:flex;justify-content:space-between;gap:12px;padding:10px 12px;flex-wrap:wrap}
+.network-frames li+li{border-top:1px solid var(--line)}
 .source-row{padding:16px}
 .source-main{gap:12px}
 .source-form{gap:12px;margin-top:16px;padding-top:16px;border-top:1px solid var(--line)}

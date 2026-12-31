@@ -1272,6 +1272,61 @@ def test_update_firmware_over_wifi(page, app_url):
     assert not errors
 
 
+def test_photos_in_16_shades(page, app_url):
+    """Only a frame that can draw them gets the setting, and its page tells which of the two images it shows."""
+    errors, saved, previews = [], [], []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("request", lambda r: previews.append(r.url) if "/preview?updated=" in r.url else None)
+    frame = {"photo16": False, "photo16_stopped": False, "photo16_shown": False}
+
+    def devices(route):
+        rows = route.fetch().json()
+        rows[0] |= {"firmware": {"mode": "wifi", "version": "0.1.14"}, **frame}
+        rows[0] |= {"updated_at": "2026-12-30T12:00:00+00:00"}
+        route.fulfill(json=rows)
+
+    def settings(route):
+        saved.append(route.request.post_data_json["photo16"])
+        route.fallback()
+
+    page.route("**/api/devices", devices)
+    page.route("**/api/devices/*/settings", settings)
+    page.goto(app_url)
+    screen = page.evaluate("fetch('api/devices').then(r => r.json()).then(d => d[0].id)")
+
+    def open_display():
+        page.goto(f"{app_url}/#/screens/{screen}/display")
+        page.reload()
+        expect(page.locator("#screen-detail [name=rotate_180]")).to_be_visible()
+
+    choice = page.locator("#screen-detail").get_by_label("Photos in 16 shades (experimental)")
+    open_display()
+    expect(choice).to_have_count(0)
+    frame["photo16"] = True
+    open_display()
+    expect(choice).not_to_be_checked()
+    choice.check()
+    page.locator("#screen-detail").get_by_role("button", name="Save").click()
+    expect(page.locator("#toast")).to_contain_text("aved")
+    assert saved == [True]
+    open_display()
+    expect(choice).to_be_checked()
+    frame["photo16_stopped"] = True
+    open_display()
+    expect(page.locator("#screen-detail")).to_contain_text("uses four colours again")
+
+    page.goto(f"{app_url}/#/screens/{screen}")
+    page.reload()
+    caption = page.locator("#screen-detail .sdp-cap")
+    expect(caption).to_have_text("As on the panel · 4 colours, dithered")
+    assert not any("photo16" in url for url in previews)
+    frame["photo16_shown"] = True
+    page.reload()
+    expect(caption).to_have_text("As on the panel · 16 shades, dithered")
+    page.wait_for_function("performance.getEntriesByType('resource').some(e => e.name.includes('photo16=1'))")
+    assert not errors
+
+
 def test_update_all_frames(page, app_url):
     """One button for every frame that can update now, on Home and on Screens; the others say what they need."""
     errors, asked = [], []
@@ -1885,7 +1940,7 @@ def test_delete_warns_and_cleans_up(page, app_url):
         expect(dialog).to_be_visible()
 
     ask()
-    expect(dialog).to_contain_text("Deleting is permanent")
+    expect(dialog).to_contain_text("For 30 days you can bring it back")
     expect(dialog.locator("li")).to_have_text(
         [
             "It is also removed from playlist “Both of them”.",
@@ -1908,6 +1963,41 @@ def test_delete_warns_and_cleans_up(page, app_url):
     assert made["b"] in now["designs"] and not {made["a"], made["c"]} & set(now["designs"])
     assert made["both"] in now["playlists"] and made["only"] not in now["playlists"]
     assert made["rule"] not in now["rules"]
+
+    # Undo right away, and later from the bin: everything is back both times.
+    everything = {"designs": {made["a"], made["b"], made["c"]}, "rules": {made["rule"]}}
+    everything["playlists"] = {made["both"], made["only"]}
+
+    def expect_all_back():
+        expect(page.get_by_role("button", name="More actions for Going", exact=True)).to_be_visible()
+        now = page.evaluate(left)
+        assert all(ids <= set(now[kind]) for kind, ids in everything.items()), now
+        expect(page.locator("#page-home [data-bin]")).not_to_be_visible()
+
+    page.locator("#toast").get_by_role("button", name="Undo").click()
+    expect(page.locator("#toast")).to_have_text("Change undone.")
+    expect_all_back()
+    ask()
+    dialog.get_by_role("button", name="Delete", exact=True).click()
+    page.locator("#page-home [data-bin]").click()
+    box = page.locator("#bin-dialog")
+    expect(box.locator("li")).to_have_count(1)
+    expect(box.locator("li")).to_contain_text("30 days left")
+    assert box.evaluate("el => el.scrollWidth <= el.clientWidth")
+    box.get_by_role("button", name="Bring back Going").click()
+    expect(box).not_to_be_visible()
+    expect_all_back()
+
+    # Deleting for good asks once more.
+    ask()
+    dialog.get_by_role("button", name="Delete", exact=True).click()
+    page.locator("#page-home [data-bin]").click()
+    page.once("dialog", lambda asked: asked.dismiss())
+    box.get_by_role("button", name="Delete Going for good").click()
+    expect(box.locator("li")).to_have_count(1)
+    page.once("dialog", lambda asked: asked.accept())
+    box.get_by_role("button", name="Delete Going for good").click()
+    expect(box.locator("#bin-empty")).to_be_visible()
     assert not errors, errors
 
 
@@ -2084,3 +2174,127 @@ def test_ai_control_is_off_until_the_user_allows_it(page, app_url):
     expect(card.locator("#ai-options")).to_be_hidden()
     assert saved()["enabled"] is False
     assert errors == []
+
+
+def test_language_on_the_screens(page, app_url):
+    page.goto(app_url)
+    expect(page.locator("#dash-screens .mini").first).to_be_visible()
+    page.locator("#settings-toggle").click()
+    card = page.locator("#set-language")
+    expect(card.get_by_role("radio", name="English")).to_have_attribute("aria-checked", "true")
+    card.get_by_role("radio", name="Nederlands").click()
+    expect(page.locator("#language-status")).to_contain_text("Saved")
+    page.reload()
+    expect(page.locator("#dash-screens .mini").first).to_be_visible()
+    page.locator("#settings-toggle").click()
+    expect(card.get_by_role("radio", name="Nederlands")).to_have_attribute("aria-checked", "true")
+
+
+def test_new_wifi_for_the_frames(page, app_url):
+    """A network is typed once; the page follows which frames have it."""
+    screens = [
+        {"id": "a", "name": "Kitchen", "state": "waiting", "next_checkin": "2099-01-01T10:30:00+00:00"}
+    ]
+    screens.append({"id": "b", "name": "Hall", "state": "needs_update", "next_checkin": None})
+    now, sent = {"ssid": None, "frames": 2, "screens": []}, []
+
+    def answer(route):
+        if route.request.method == "PUT":
+            sent.append(route.request.post_data_json)
+            now.update(ssid=sent[-1]["ssid"], screens=screens)
+        if route.request.method == "DELETE":
+            now.update(ssid=None, screens=[])
+            return route.fulfill(status=204)
+        return route.fulfill(json=now)
+
+    page.route("**/api/settings/frame-network", answer)
+    page.goto(app_url)
+    expect(page.locator("#dash-screens .mini").first).to_be_visible()
+    page.locator("#settings-toggle").click()
+    card = page.locator("#set-network")
+    card.get_by_label("Network name").fill("Thuis 5G")
+    card.get_by_label("Password").fill("nieuw-wachtwoord")
+    card.get_by_role("button", name="Give to my frames").click()
+    expect(card.locator("li").first).to_contain_text("Gets it at its next check-in, around")
+    expect(card.locator("li").nth(1)).to_contain_text("Update its firmware first")
+    assert sent == [{"ssid": "Thuis 5G", "password": "nieuw-wachtwoord"}]
+    assert card.get_by_label("Password").input_value() == ""
+    for screen in screens:
+        screen["state"] = "has_it"
+    page.reload()
+    expect(page.locator("#dash-screens .mini").first).to_be_visible()
+    page.locator("#settings-toggle").click()
+    expect(card).to_contain_text("You can change the router now")
+    card.get_by_role("button", name="Enter another network").click()
+    expect(card.get_by_label("Network name")).to_be_visible()
+
+
+def test_a_frame_that_restarts_by_itself_says_so(page, app_url):
+    def with_restarts(route):
+        rows = route.fetch().json()
+        at = page.evaluate("new Date().toISOString()")
+        rows[0] |= {"firmware": {"mode": "wifi", "version": "0.1.15"}, "awake_ms": 4210}
+        rows[0]["ahead"] = {"images": 12, "last": "2099-01-01T10:30:00+00:00"}
+        rows[0]["restarts"] = [
+            {"at": at, "why": "panic", "doing": "app", "times": 1},
+            {"at": at, "why": "power", "doing": "draw", "times": 2},
+        ]
+        route.fulfill(json=rows)
+
+    page.route("**/api/devices", with_restarts)
+    page.goto(app_url)
+    page.locator("#dash-screens .mini").first.click()
+    detail = page.locator("#screen-detail")
+    expect(detail.locator(".sdp-restarts")).to_contain_text("restarted by itself 3 times in the past week")
+    expect(detail.locator(".sdp-restarts")).to_contain_text("the battery voltage dropped, while drawing")
+    expect(detail).to_contain_text("4.2 s awake")
+    expect(detail).to_contain_text("12 images on the frame")
+
+
+def test_items_about_days(page, app_url, tmp_path):
+    """A countdown, birthdays and waste start with something to see, and can be changed and saved."""
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.goto(app_url)
+    expect(page.locator("#dash-screens .mini").first).to_be_visible()
+    editor = page.locator("#editor")
+
+    def new(kind):
+        page.evaluate("""async type => (await import('/ui/navigation.js')).setPage('add')""")
+        page.locator(f"#create-tiles [data-type={kind}]").click()
+        expect(editor).to_be_visible()
+        page.wait_for_function("document.querySelector('#item-preview').naturalWidth === 400")
+
+    def save():
+        with page.expect_response(lambda r: "/api/designs" in r.url and r.request.method == "POST") as sent:
+            editor.get_by_role("button", name="Save", exact=True).click()
+        assert sent.value.status == 201, sent.value.text()
+        return sent.value.json()
+
+    new("countdown")
+    until = editor.locator("[name=until]")
+    assert until.get_attribute("type") == "date" and until.input_value()
+    editor.locator("[name=title]").fill("Grandma comes")
+    until.fill("2031-07-18")
+    editor.locator("[name=count]").select_option("days")
+    saved = save()
+    assert saved["name"] == "Grandma comes"
+    assert (saved["config"]["until"], saved["config"]["count"]) == ("2031-07-18", "days")
+
+    page.goto(app_url)
+    expect(page.locator("#dash-screens .mini").first).to_be_visible()
+    new("birthdays")
+    expect(editor.locator(".fld", has=page.locator("[name=people]"))).to_contain_text("day first")
+    assert "Emma" in save()["config"]["people"]
+
+    page.goto(app_url)
+    expect(page.locator("#dash-screens .mini").first).to_be_visible()
+    new("waste")
+    expect(editor.locator("[name=events]")).to_have_value(re.compile("Paper"))
+    expect(editor.locator("[name=source] option")).to_have_count(2)  # a feed, or typed
+    assert save()["config"]["source"] == "manual"
+    # Prices need Home Assistant.
+    page.evaluate("async () => (await import('/ui/navigation.js')).setPage('add')")
+    expect(page.locator("#create-tiles [data-type=waste]")).to_be_visible()
+    expect(page.locator("#create-tiles [data-type=prices]")).to_have_count(0)
+    assert not errors, errors

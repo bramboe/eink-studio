@@ -13,7 +13,16 @@ import io
 
 from fastapi.responses import FileResponse, Response
 
-from eink_studio import activity, battery_log, insights, on_panel, playlist_turns, wifi_frames
+from eink_studio import (
+    activity,
+    battery_log,
+    frame_network,
+    insights,
+    on_panel,
+    photo16,
+    playlist_turns,
+    wifi_frames,
+)
 from eink_studio.config import Settings
 from eink_studio.schedule import (
     _write as _write_schedule,
@@ -58,6 +67,8 @@ from eink_studio.start_screen import app_address, save_app_address, start_screen
 from fastapi import APIRouter
 from eink_studio.designs_store import _design_path, _read_design, _save_simulator_state
 from eink_studio import ha_client
+from eink_studio.refresh import redraw_worded_items
+from eink_studio.render import words
 from eink_studio.storage import _read_json
 from eink_studio.scheduler import _detach_devices_from_playlists, _test_rule
 
@@ -744,6 +755,25 @@ def build_router(
         except ValueError as err:
             raise HTTPException(422, str(err)) from err
 
+    @router.get("/api/settings/frame-network")
+    async def get_frame_network() -> dict:
+        """The network the frames should know for later, and which of them have it. Never the password."""
+        return frame_network.overview(settings)
+
+    @router.put("/api/settings/frame-network")
+    async def set_frame_network(payload: dict = Body(...)) -> dict:
+        try:
+            frame_network.save(settings, payload.get("ssid"), payload.get("password"))
+        except ValueError as err:
+            raise HTTPException(422, str(err)) from err
+        return frame_network.overview(settings)
+
+    @router.delete("/api/settings/frame-network", status_code=204)
+    async def forget_frame_network():
+        """Stop handing it out. A frame that has it keeps it."""
+        frame_network.forget(settings)
+        return Response(status_code=204)
+
     @router.get("/api/settings/colours")
     async def get_photo_style() -> dict:
         """The photo style new photos start with. Each photo has its own, chosen in its editor."""
@@ -773,6 +803,20 @@ def build_router(
         save_default_colour_style(settings, style)
         return {"style": style}
 
+    @router.get("/api/settings/language")
+    async def get_language() -> dict:
+        """The language of the words that items add by themselves."""
+        return {"screens": words.saved_language(settings), "languages": words.LANGUAGES}
+
+    @router.put("/api/settings/language")
+    def set_language(payload: dict = Body(...)) -> dict:
+        try:
+            words.save_language(settings, payload.get("screens"))
+        except (TypeError, ValueError) as err:
+            raise HTTPException(422, "Choose one of the languages") from err
+        redraw_worded_items(settings)
+        return {"screens": words.saved_language(settings)}
+
     @router.get("/api/settings/new-screens")
     async def new_screen_defaults() -> dict:
         return default_preferences(settings)
@@ -795,6 +839,9 @@ def build_router(
         await validate_mapping(payload.get("button"))
         before = get_device(settings, device_id)["settings"].get("orientation")
         screen = update_settings(settings, device_id, payload)
+        photo16.prepare(
+            settings, screen
+        )  # when it was just turned on, so the image is there at the next visit
         if screen["settings"].get("orientation") != before:
             # Turned the other way: show what was on it again, laid out for the new shape.
             state = get_device_state(settings, device_id)
@@ -961,7 +1008,8 @@ def build_router(
 
     @router.get("/api/devices/{device_id}/preview")
     async def device_preview(device_id: str) -> Response:
-        path = device_image_path(settings, device_id, "preview.png")
+        in_16 = photo16.preview_path(settings, get_device(settings, device_id))
+        path = in_16 or device_image_path(settings, device_id, "preview.png")
         if not path.is_file():
             start = start_screen(settings, get_device(settings, device_id))
             if start is None:
@@ -996,6 +1044,10 @@ def build_router(
         if not isinstance(item_id, str):
             raise HTTPException(422, "item_id is required")
         design = _read_design(_design_path(settings, item_id))
+        get_device(settings, device_id)
+        # As when you choose it in the app: it takes the place of the playlist, also when that is saved later.
+        _detach_devices_from_playlists(settings, [device_id])
+        forget_overrides([device_id])
         return display_item(
             settings, device_id, design, assignment={"type": "item", "item_id": item_id, "slice": None}
         )

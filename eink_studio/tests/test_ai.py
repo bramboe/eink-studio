@@ -258,9 +258,12 @@ class ToolTests(AiCase):
             "weekly_menu": {"days": "Soup"},
             "sensor": {"friendly_name": "Hall", "value": "20", "unit": "°C"},
             "combo": {"first": note, "second": "Note"},
+            "countdown": {"title": "Holiday", "until": "2030-07-18"},
+            "birthdays": {"people": "Emma 12-03-2018"},
+            "waste": {"events": "5-1 Paper"},
         }
         kinds = {kind["type"]: kind for kind in self.call("describe_item_types")["types"]}
-        self.assertEqual(set(kinds) - set(samples), {"weather", "obsidian"})
+        self.assertEqual(set(kinds) - set(samples), {"weather", "obsidian", "prices"})
         for type_, values in samples.items():
             for key, value in kinds[type_]["values"].items():
                 self.assertTrue(

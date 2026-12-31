@@ -15,6 +15,8 @@ typedef int esp_err_t;
 #define ESP_ERR_NO_MEM 0x101
 #define ESP_ERR_INVALID_ARG 0x102
 #define ESP_ERR_INVALID_STATE 0x103
+#define ESP_ERR_TIMEOUT 0x107
+const char *esp_err_to_name(esp_err_t err);
 H
 cat > "$out/stub/esp_log.h" <<'H'
 #pragma once
@@ -50,10 +52,47 @@ cat > "$out/stub/endian.h" <<'H'
 #define htobe32(x) __builtin_bswap32(x)
 #define be32toh(x) __builtin_bswap32(x)
 H
+# The panel of host_photo.c.
+mkdir -p "$out/stub/driver" "$out/stub/freertos"
+cat > "$out/stub/driver/gpio.h" <<'H'
+#pragma once
+#include <stdint.h>
+#include "esp_err.h"
+typedef struct { uint64_t pin_bit_mask; int mode; } gpio_config_t;
+enum { GPIO_MODE_INPUT, GPIO_MODE_OUTPUT };
+esp_err_t gpio_config(const gpio_config_t *config);
+esp_err_t gpio_set_level(int pin, uint32_t level);
+esp_err_t gpio_set_direction(int pin, int mode);
+int gpio_get_level(int pin);
+H
+cat > "$out/stub/driver/spi_master.h" <<'H'
+#pragma once
+#include <stddef.h>
+#include "esp_err.h"
+typedef void *spi_device_handle_t;
+typedef struct { size_t length; const void *tx_buffer; } spi_transaction_t;
+typedef struct { int mosi_io_num, miso_io_num, sclk_io_num, quadwp_io_num, quadhd_io_num, max_transfer_sz; } spi_bus_config_t;
+typedef struct { int clock_speed_hz, mode, spics_io_num, queue_size; } spi_device_interface_config_t;
+enum { SPI2_HOST, SPI_DMA_CH_AUTO };
+esp_err_t spi_bus_initialize(int host, const spi_bus_config_t *bus, int dma);
+esp_err_t spi_bus_add_device(int host, const spi_device_interface_config_t *dev, spi_device_handle_t *out);
+esp_err_t spi_bus_free(int host);
+esp_err_t spi_device_polling_transmit(spi_device_handle_t device, spi_transaction_t *t);
+H
+cat > "$out/stub/freertos/FreeRTOS.h" <<'H'
+#pragma once
+#include <stdint.h>
+typedef uint32_t TickType_t;
+#define pdMS_TO_TICKS(ms) (ms)
+H
+printf '#pragma once\n#include <stdint.h>\nvoid vTaskDelay(uint32_t ms);\n' > "$out/stub/freertos/task.h"
+printf '#pragma once\n#include <stdint.h>\nint64_t esp_timer_get_time(void);\n' > "$out/stub/esp_timer.h"
+printf '#pragma once\n#include <stdint.h>\nvoid esp_rom_delay_us(uint32_t us);\n' > "$out/stub/esp_rom_sys.h"
+printf '#pragma once\n#define RTC_DATA_ATTR\n' > "$out/stub/esp_attr.h"
 pc=$idf/protocomm
 inc=(-I"$out/stub" -I"$here/../main" -I"$pc/include/security" -I"$pc/include/crypto/srp6a" -I"$pc/include/common"
      -I"$pc/proto-c" -I"$pc/src/crypto/srp6a" -I"$idf/protobuf-c/protobuf-c" -I"$idf/mbedtls/mbedtls/include")
-sources=("$here/host_frame.c" "$here/../main/setup_code.c" "$here/../main/frame_name.c" "$here/../main/setup_guard.c" "$here/../main/vault.c" "$here/../main/ble_seal.c" "$here/../main/update_check.c" "$here/host_vault.c" "$here/../main/image_store.c" "$here/host_image.c" "$here/../main/screen_compose.c"
+sources=("$here/host_frame.c" "$here/../main/setup_code.c" "$here/../main/frame_name.c" "$here/../main/setup_guard.c" "$here/../main/vault.c" "$here/../main/ble_seal.c" "$here/../main/network_box.c" "$here/../main/update_check.c" "$here/host_vault.c" "$here/../main/image_store.c" "$here/host_image.c" "$here/../main/photo16.c" "$here/../main/epd_photo.c" "$here/../main/epd_driver.c" "$here/host_photo.c" "$here/../main/screen_compose.c"
          "$pc/src/security/security2.c" "$pc"/src/crypto/srp6a/*.c "$pc/proto-c/session.pb-c.c" "$pc/proto-c/sec0.pb-c.c"
          "$pc/proto-c/sec1.pb-c.c" "$pc/proto-c/sec2.pb-c.c" "$pc/proto-c/constants.pb-c.c"
          "$idf/protobuf-c/protobuf-c/protobuf-c/protobuf-c.c" "$idf"/mbedtls/mbedtls/library/*.c)
