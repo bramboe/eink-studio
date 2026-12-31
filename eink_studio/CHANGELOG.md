@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.1.72
+
+### Added
+- *Rain, next 2 hours* for a weather item: a chart per five minutes from Buienradar's radar, with a line such as *Rain from 13:15 to 14:05*. It also works without Home Assistant, after you type your location once under *Settings → Sources → Rain forecast*.
+- Severe weather colours the screen: thunder, hail, heavy rain and gusts from 75 km/h. The step it falls in turns red, and the header or the whole poster too when it is there now or within about six hours. *Severe weather* in the item's style changes the colour or turns it off.
+- Weather items show gusts from 60 km/h when your weather service gives them.
+- Every AI app gets its own key. Make it under *Settings → AI control → Connected AI apps*. It opens E-Ink Studio only, the list shows when it was last used, and you can remove one without touching the others.
+
+### Changed
+- AI apps no longer connect with a long-lived access token of Home Assistant. An app you connected in 0.1.70 or 0.1.71 has to connect again with a key. The switches under *AI control* stay as they are.
+
+### Fixed
+- A weather item shows the worst weather of every step. It showed the first of three hours, so hail or thunder in the next two stayed off the screen.
+
+### Good to know
+- Restart Home Assistant once after this update: the integration has changed.
+- Did you make an access token in Home Assistant only for an AI app? Delete it there after you connect the app with a key. It opens all of Home Assistant.
+- The colour for severe weather is on for the weather items you already have.
+- Buienradar covers the Netherlands and Belgium. It gets your home location rounded to about a kilometre, and only when an item shows this rain. Its data is free for uses that are not commercial.
+- The radar says how hard it rains, not whether it is hail. Hail, thunder and gusts show only when your weather service reports them.
+- The new weather has not been tried on a real frame or in a real Home Assistant yet. The keys were tried in a temporary Home Assistant, not with an AI app such as Claude itself.
+
 ## 0.1.71
 
 ### Added
