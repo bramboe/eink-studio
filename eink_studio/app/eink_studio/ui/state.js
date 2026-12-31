@@ -57,6 +57,11 @@ const hasOtherPanel = () => state.devices.some(d => panelOf(d).id !== "picpak_42
 const isPortrait = d => d?.settings?.orientation === "portrait";
 const ORIENTATIONS = [["landscape", "Landscape"], ["portrait", "Portrait"]];
 const shapeOf = d => isPortrait(d) ? "portrait" : "landscape";
+/* A photo split over screens is one wide picture with a framing of its own: "landscape-2" is what two landscape
+   screens show together. The server knows the same names (panels.WIDE). */
+const splitShape = (d, count) => `${shapeOf(d)}-${count}`;
+const splitOf = (d, item) => [d.assignment, d.override?.assignment].find(a => a?.slice && a.item_id === item?.id)?.slice;
+const splitShapes = item => [...new Set(state.devices.filter(d => splitOf(d, item)).map(d => splitShape(d, splitOf(d, item).count)))];
 /* An item's picture as screen d shows it: its own shape and panel (the library picture for a landscape PicPak). */
 const itemPreview = (item, d) => {
   const id = typeof item === "string" ? item : item?.id, q = new URLSearchParams();
@@ -106,7 +111,7 @@ const isFrame = d => !!d.ble_address || isWifi(d);
 const connectionOf = d => d.ble_address ? "Bluetooth" : isWifi(d) && !d.bluetooth ? "Wi-Fi" : CONNECTIONS[d.settings.connection] || "Bluetooth";
 const INK_HEX = { black: "#17171a", white: "#f4f3ee", red: "#d8342a", yellow: "#f2c230", blue: "#2f5fb3", green: "#2f8a4c" };
 
-export { isWifi, isFrame, connectionOf, startImage, panelImage, ago, itemTrouble, upToDate, $, state, plural, icon, esc, $$, setField, enc, HOUSINGS, touchFirst, TILE_TYPES, typeInfo, typeOf, TYPES, isPhoto, pointer, panelOf, panelById, hasPicPak, hasOtherPanel, isPortrait, ORIENTATIONS, shapeOf, itemPreview, previewV, itemOriginal, usualShape, itemScreen, CONNECTIONS, INK_HEX };
+export { isWifi, isFrame, connectionOf, startImage, panelImage, ago, itemTrouble, upToDate, $, state, plural, icon, esc, $$, setField, enc, HOUSINGS, touchFirst, TILE_TYPES, typeInfo, typeOf, TYPES, isPhoto, pointer, panelOf, panelById, hasPicPak, hasOtherPanel, isPortrait, ORIENTATIONS, shapeOf, splitShape, splitOf, splitShapes, itemPreview, previewV, itemOriginal, usualShape, itemScreen, CONNECTIONS, INK_HEX };
 
 /* The version in an item's preview address: it changes when the item changes or is rendered again. */
 const previewV = item => encodeURIComponent((item?.updated_at || "") + (item?.rendered_at ? "~" + item.rendered_at : ""));

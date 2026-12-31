@@ -1159,6 +1159,10 @@ body[data-page=playlists] .content-head [data-upload],body[data-page=playlists] 
 .preview-shape button[aria-checked=true]{background:var(--card);color:var(--primary);box-shadow:0 1px 2px rgba(0,0,0,.12)}
 #draw-stage .panel.framing{cursor:grab;touch-action:none}
 #draw-stage .panel.framing:active{cursor:grabbing}
+/* A photo split over screens: all of them in one preview, with a line where one ends and the next begins. */
+.preview-shape button.wide{display:flex;align-items:center;justify-content:center;gap:2px;padding-inline:10px}
+.panel.wide{aspect-ratio:var(--aspect)}
+.panel.wide::after{content:"";position:absolute;inset:0 -3px 0 0;z-index:1;pointer-events:none;background:repeating-linear-gradient(90deg,transparent 0 calc(100%/var(--across) - 3px),var(--rim) 0 calc(100%/var(--across)))}
 .frame-row{display:flex;gap:8px;align-items:flex-start;justify-content:space-between}
 .frame-row .hint{margin:0}
 
@@ -1208,8 +1212,10 @@ body[data-page=playlists] .content-head [data-upload],body[data-page=playlists] 
   #editor:has(#draw-tools[hidden]) #draw-stage{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-start;position:sticky;top:0;z-index:5;background:var(--card);padding-bottom:10px;margin-bottom:-6px}
   #editor:has(#draw-tools[hidden]) #draw-stage>.frame{width:min(100% - 56px,24dvh * 1.3333 + 24px);box-sizing:border-box;margin-inline:0}
   #editor:has(#draw-tools[hidden]) #draw-stage>.frame:has(>.panel.portrait){width:calc(24dvh * .75 + 24px)}
+  #editor:has(#draw-tools[hidden]) #draw-stage>.frame:has(>.panel.wide){width:100%}
   #editor:has(#draw-tools[hidden]) .preview-tools{flex-direction:column;margin-top:0}
   #editor:has(#draw-tools[hidden]) .preview-shape{flex-direction:column}
+  #editor:has(#draw-tools[hidden]) .frame:has(>.panel.wide)~.preview-tools,#editor:has(#draw-tools[hidden]) .frame:has(>.panel.wide)~.preview-tools .preview-shape{flex-direction:row}
   #editor:has(#draw-tools[hidden]) #draw-stage:has(#photo-adjust:not([hidden])){position:static}
   #editor:has(#draw-tools[hidden]) #draw-stage>#photo-adjust{width:100%;box-sizing:border-box}
 }

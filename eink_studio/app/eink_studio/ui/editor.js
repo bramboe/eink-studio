@@ -1,5 +1,5 @@
 import { showItemUse } from "./insights.js";
-import { ago, itemTrouble, state, plural, $, $$, esc, setField, typeInfo, enc, isPhoto, usualShape, panelOf, hasPicPak, hasOtherPanel, itemScreen, shapeOf } from "./state.js";
+import { ago, itemTrouble, state, plural, $, $$, esc, setField, typeInfo, enc, isPhoto, usualShape, panelOf, hasPicPak, hasOtherPanel, itemScreen, shapeOf, splitShape, splitShapes, splitOf } from "./state.js";
 import { api, json, toast, designById, photoFile } from "./api.js";
 import { openMenu, closeMenu, trackMenu } from "./menu.js";
 import { openSources, refresh, renderAll } from "./navigation.js";
@@ -370,7 +370,8 @@ function startCombo() {
   const second = parts.find(d => rank(d) !== rank(first)) || parts[1];
   return { first: first?.id, second: second?.id };
 }
-async function openItemEditor(item = null, type = "photo", note = "") {
+/* `type` and `note` are for a new item; `shape` is the one to open a saved photo in. */
+async function openItemEditor(item = null, type = "photo", note = "", shape = "") {
   state.edit = item; state.editorTemplate = item ? (item.template || (item.type === "photo" ? "photo" : item.type)) : type;
   const spec = state.templates.find(t => t.id === state.editorTemplate) || state.templates.find(t => t.type === state.editorTemplate);
   if (!spec) return toast("This item type is not available.");
@@ -412,7 +413,9 @@ async function openItemEditor(item = null, type = "photo", note = "") {
   editor.mat = item?.mat ? JSON.parse(JSON.stringify(item.mat)) : null; syncMat();
   const img = $("#item-preview"); img.style.cssText = ""; img.removeAttribute("src");
   // In the shape it is seen in: the screen it is on (as its library card shows it), else most screens' shape.
-  if (spec.id !== "drawing") setPreviewShape(item ? shapeOf(itemScreen(item)) : usualShape());
+  const on = itemScreen(item), split = photo && splitOf(on, item);
+  offerShapes(photo && item ? [...new Set([...(shape ? [shape] : []), ...splitShapes(item)])] : []);
+  if (spec.id !== "drawing") setPreviewShape(shape || (split ? splitShape(on, split.count) : item ? shapeOf(on) : usualShape()));
   if (item && photo) setOriginal(true);
   if (item) showSaved();
   showItemUse(item);
@@ -445,11 +448,28 @@ async function openItemEditor(item = null, type = "photo", note = "") {
 }
 /* ---------- shape and framing ----------
    The preview shows the item on a landscape or a portrait screen. A saved photo is framed per shape: the
-   original fills the preview, drag moves it and zoom cuts it closer; each shape keeps its own framing. */
+   original fills the preview, drag moves it and zoom cuts it closer; each shape keeps its own framing.
+   A photo split over screens also has the shape of those screens together, such as "landscape-2". */
+const oneShape = () => editor.shape.split("-")[0];
+const across = () => Number(editor.shape.split("-")[1] || 1);
+const shapeAspect = () => (oneShape() === "portrait" ? 3 / 4 : 4 / 3) * across();
+function offerShapes(shapes) {
+  $$("#preview-shape .wide").forEach(b => b.remove());
+  for (const shape of shapes) {
+    const [one, count] = shape.split("-"), b = document.createElement("button"), label = `Over ${count} ${one} screens together`;
+    b.type = "button"; b.className = "wide"; b.dataset.shape = shape; b.title = label; b.setAttribute("role", "radio"); b.setAttribute("aria-label", label);
+    b.innerHTML = `<i class="sheet-ic${one === "portrait" ? " tall" : ""}"></i>`.repeat(Number(count));
+    $("#preview-shape").append(b);
+  }
+}
+const FRAME_HINT = $("#frame-hint").textContent;
 function setPreviewShape(shape) {
   editor.shape = shape; showCompare();
   $$("#preview-shape [data-shape]").forEach(b => b.setAttribute("aria-checked", String(b.dataset.shape === shape)));
-  $("#item-preview").closest(".panel").classList.toggle("portrait", shape === "portrait");
+  const panel = $("#item-preview").closest(".panel"), wide = across() > 1;
+  panel.classList.toggle("portrait", shape === "portrait"); panel.classList.toggle("wide", wide);
+  panel.style.setProperty("--across", across()); panel.style.setProperty("--aspect", shapeAspect());
+  $("#frame-hint").textContent = wide ? `Drag the photo to choose what the ${across()} screens show together, zoom to cut it closer. The lines are where one screen ends and the next begins.` : FRAME_HINT;
   setField($("#mat-size"), String(Math.round(matSize() * 100))); setField($("#mat-ratio"), matRatio());
 }
 const framingPhoto = () => !!state.edit && state.editorTemplate === "photo";
@@ -475,8 +495,8 @@ const framingOf = () => (editor.crop[editor.shape] ||= { cx: 0.5, cy: 0.5, zoom:
    A mat drawn around the photo. The photo shows through a window in its own shape (landscape or portrait),
    as large as the user sets it per screen shape; the server draws the same (panels.mat_window). */
 const MAT_DEFAULT = 0.8;
-const matSize = () => editor.mat?.size?.[editor.shape] ?? MAT_DEFAULT;
-const matRatio = () => editor.mat?.ratio?.[editor.shape] || "photo";
+const matSize = () => editor.mat?.size?.[oneShape()] ?? MAT_DEFAULT;
+const matRatio = () => editor.mat?.ratio?.[oneShape()] || "photo";
 const MAT_HEX = { white: "#ffffff", black: "#000000", yellow: "#f2c230", red: "#d8342a", blue: "#2f5fb3", green: "#2f8a4c" };
 // The window's width / height: the photo's own, or the chosen ratio.
 function matAspect() {
@@ -520,7 +540,7 @@ $$("#mat-colour [data-colour]").forEach(button => button.addEventListener("click
 $("#mat-ratio").addEventListener("change", () => {
   if (!editor.mat) return;
   const value = $("#mat-ratio").value;
-  (editor.mat.ratio ||= {})[editor.shape] = value; startFraming(); settleFraming(); saveMat();
+  (editor.mat.ratio ||= {})[oneShape()] = value; startFraming(); settleFraming(); saveMat();
 });
 $("#mat-line").addEventListener("change", () => {
   if (!editor.mat) return;
@@ -529,7 +549,7 @@ $("#mat-line").addEventListener("change", () => {
 $("#mat-size").addEventListener("input", () => {
   if (!editor.mat) return;
   const value = Number($("#mat-size").value) / 100;
-  (editor.mat.size ||= {})[editor.shape] = value; startFraming(); drawFraming(); saveMat();
+  (editor.mat.size ||= {})[oneShape()] = value; startFraming(); drawFraming(); saveMat();
 });
 // The window the photo shows through on the preview, in pixels (the whole preview without a mat).
 function frameWindow() {
@@ -539,7 +559,7 @@ function frameWindow() {
 // The visible part of the photo for the current shape (the same rule as the server's crop_box).
 function frameBox() {
   const { w, h } = framingImage, f = editor.crop[editor.shape] || {};
-  const aspect = editor.mat ? matAspect() : editor.shape === "portrait" ? 3 / 4 : 4 / 3;
+  const aspect = editor.mat ? matAspect() : shapeAspect();
   const zoom = Math.max(1, f.zoom || 1);
   let bw = w / h > aspect ? h * aspect : w, bh = w / h > aspect ? h : w / aspect; bw /= zoom; bh /= zoom;
   const cx = Math.min(Math.max((f.cx ?? 0.5) * w, bw / 2), w - bw / 2), cy = Math.min(Math.max((f.cy ?? 0.5) * h, bh / 2), h - bh / 2);
@@ -573,12 +593,13 @@ function saveFraming(value = framingOf()) {
     .catch(error => toast(error.message)), 350);
 }
 function startFraming() { if (!framing()) { setOriginal(true); showSaved(); } }
-$$("#preview-shape [data-shape]").forEach(button => button.addEventListener("click", () => {
-  if (button.dataset.shape === editor.shape) return;
+$("#preview-shape").addEventListener("click", e => {
+  const button = e.target.closest("[data-shape]");
+  if (!button || button.dataset.shape === editor.shape) return;
   setPreviewShape(button.dataset.shape);
   const spec = state.templates.find(t => t.id === state.editorTemplate);
   if (state.edit && (spec?.needs_image || state.editorTemplate === "photo")) showSaved(); else previewTemplate();
-}));
+});
 {
   const img = $("#item-preview"), pointers = new Map(); let pinch = null;
   img.addEventListener("pointerdown", e => {
@@ -640,7 +661,7 @@ async function previewTemplate() {
     }
   }
 }
-const closeEditor = () => { editor.previewSeq++; setDrawFull(false); $("#item-preview").style.cssText = ""; $(".mat-window")?.setAttribute("hidden", ""); $("#item-preview").closest(".panel").classList.remove("framing"); $("#editor").close(); };
+const closeEditor = () => { editor.previewSeq++; setDrawFull(false); $("#item-preview").style.cssText = ""; $(".mat-window")?.setAttribute("hidden", ""); $("#item-preview").closest(".panel").classList.remove("framing", "wide"); $("#editor").close(); };
 /* Closing without saving asks first, but only when you changed something yourself. */
 const leaveEditor = () => { if (!editor.dirty || confirm("Close without saving your changes?")) closeEditor(); };
 $("#close-editor").addEventListener("click", leaveEditor); $("#cancel-editor").addEventListener("click", leaveEditor);
@@ -712,8 +733,8 @@ const itemStyle = item => STYLE_NAME[item?.colour_style] ? item.colour_style : "
 function showCompare() {
   const it = state.edit, view = $("#item-compare-view"); if (!it || view.hidden) return;
   const style = itemStyle(it) === "classic" ? "measured" : itemStyle(it);
-  $("#item-compare-name").textContent = `With: ${STYLE_NAME[style]}`; view.classList.toggle("tall", editor.shape === "portrait");
-  $$("[data-item-compare]").forEach(img => { img.src = `api/settings/colours/compare/${img.dataset.itemCompare === "without" ? "classic" : style}?item=${enc(it.id)}&shape=${editor.shape}&t=${Date.now()}`; });
+  $("#item-compare-name").textContent = `With: ${STYLE_NAME[style]}`; view.classList.toggle("tall", oneShape() === "portrait");
+  $$("[data-item-compare]").forEach(img => { img.src = `api/settings/colours/compare/${img.dataset.itemCompare === "without" ? "classic" : style}?item=${enc(it.id)}&shape=${oneShape()}&t=${Date.now()}`; });
 }
 function openCompare(on) { $("#item-compare-view").hidden = !on; $("#item-compare").setAttribute("aria-expanded", String(on)); $("#item-compare").textContent = on ? "Hide comparison" : "Compare without and with"; showCompare(); }
 $("#item-compare").addEventListener("click", () => openCompare($("#item-compare-view").hidden));

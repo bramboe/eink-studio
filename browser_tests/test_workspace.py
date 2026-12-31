@@ -48,6 +48,29 @@ def app_url(tmp_path):
         process.wait(timeout=10)
 
 
+def wait_saved(page, app_url, item_id, check):
+    """Wait until the app has stored the item the way `check` wants it. (An async function in
+    `wait_for_function` counts as true at once, so it cannot wait for this.)"""
+    for _ in range(100):
+        item = page.request.get(f"{app_url}/api/designs/{item_id}").json()
+        if check(item):
+            return
+        page.wait_for_timeout(50)
+    pytest.fail(f"Not saved: crop {item.get('crop')}, mat {item.get('mat')}")
+
+
+def framed_photo(page):
+    """Where the photo to frame is, once it has loaded and the editor has stopped sliding in. Ask again after
+    using a field: that can scroll the photo away."""
+    page.wait_for_function(
+        """() => document.querySelector('#item-preview').style.position === 'absolute'
+          && !document.querySelector('#editor').getAnimations({ subtree: true }).length"""
+    )
+    panel = page.locator("#editor .panel.framing")
+    panel.scroll_into_view_if_needed()
+    return panel.bounding_box()
+
+
 def test_phone_editor(page, app_url):
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -330,42 +353,110 @@ def test_photo_framing(page, app_url):
         }""",
         item["id"],
     )
-    preview = page.locator("#item-preview")
+
+    def framing(saved):
+        return (saved.get("crop") or {}).get("portrait", {})
+
+    def mat(saved):
+        return saved.get("mat") or {}
+
     expect(page.locator("#photo-zoom")).to_be_visible()
     page.locator("#preview-shape [data-shape=portrait]").click()
     expect(page.locator("#item-form .panel.portrait.framing")).to_have_count(1)
+    framed_photo(page)
     page.locator("#photo-zoom").fill("200")
-    box = preview.bounding_box()
+    box = framed_photo(page)
     page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
     page.mouse.down()
     page.mouse.move(box["x"] + box["width"] / 2 + 60, box["y"] + box["height"] / 2, steps=5)
     page.mouse.up()
-    page.wait_for_function(
-        """async id => (await (await fetch('/api/designs')).json()).find(d => d.id === id).crop?.portrait?.zoom === 2""",
-        arg=item["id"],
-    )
+    wait_saved(page, app_url, item["id"], lambda d: framing(d).get("zoom") == 2 and framing(d)["cx"] < 0.5)
     # A passe-partout: on, the mat shows on the preview, smaller for portrait screens.
     page.locator(".mat-row #mat-on").check()
     expect(page.locator(".panel .mat-window")).to_be_visible()
     page.locator("#mat-size").fill("60")
-    page.wait_for_function(
-        """async id => (await (await fetch('/api/designs')).json()).find(d => d.id === id).mat?.size?.portrait === 0.6""",
-        arg=item["id"],
-    )
+    wait_saved(page, app_url, item["id"], lambda d: mat(d).get("size", {}).get("portrait") == 0.6)
     page.locator("#mat-ratio").select_option("1:1")
     page.locator("#mat-colour [data-colour=black]").click()
-    page.wait_for_function(
-        """async id => { const m = (await (await fetch('/api/designs')).json()).find(d => d.id === id).mat;
-          return m?.ratio?.portrait === '1:1' && m.colour === 'black' && m.size?.portrait === 0.6; }""",
-        arg=item["id"],
+    wait_saved(
+        page,
+        app_url,
+        item["id"],
+        lambda d: (
+            mat(d).get("ratio", {}).get("portrait") == "1:1"
+            and mat(d)["colour"] == "black"
+            and mat(d)["size"]["portrait"] == 0.6
+        ),
     )
     page.locator(".mat-row #mat-on").uncheck()
     expect(page.locator(".panel .mat-window")).to_be_hidden()
     page.locator("#photo-centre").click()
-    page.wait_for_function(
-        """async id => !(await (await fetch('/api/designs')).json()).find(d => d.id === id).crop?.portrait""",
-        arg=item["id"],
-    )
+    wait_saved(page, app_url, item["id"], lambda d: not framing(d))
+    assert not errors, errors
+
+
+@pytest.mark.parametrize("width", (1280, 375))
+def test_a_photo_split_over_screens_gets_a_crop_of_its_own(page, app_url, width):
+    """Picked for two screens, cropped for the two together before it is sent, and adjusted again afterwards."""
+    import io
+
+    from PIL import Image
+
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.set_viewport_size({"width": width, "height": 860})
+    buffer = io.BytesIO()
+    Image.new("RGB", (1200, 800), (200, 40, 40)).save(buffer, format="JPEG")
+    photo = {"name": "p.jpg", "mimeType": "image/jpeg", "buffer": buffer.getvalue()}
+    r = page.request.post(app_url + "/api/designs", multipart={"name": "Wide view", "file": photo})
+    assert r.status == 201, r.text()
+    item = r.json()["id"]
+
+    def framing(saved):
+        return (saved.get("crop") or {}).get("landscape-2", {})
+
+    page.goto(app_url)
+    page.locator("[data-page=home]:visible").click()
+    screens = page.locator("#screen-list .device")
+    expect(screens.nth(1)).to_be_visible()
+    screens.nth(0).click()
+    screens.nth(1).click(modifiers=["Shift"])
+    panel = page.locator("#on-screen")
+    panel.get_by_role("button", name="Split a photo").click()
+    picker = page.locator(".picker-dialog")
+    adjust = picker.get_by_role("button", name="Adjust crop")
+    expect(adjust).to_be_disabled()
+    picker.get_by_role("option", name="Wide view").click()
+    adjust.click()
+
+    editor = page.locator("#editor")
+    expect(editor.locator(".panel.wide.framing")).to_be_visible()
+    expect(editor.get_by_role("radio", name="Over 2 landscape screens together")).to_be_checked()
+    box = framed_photo(page)
+    assert abs(box["width"] / box["height"] - 8 / 3) < 0.05
+    page.locator("#photo-zoom").fill("200")
+    wait_saved(page, app_url, item, lambda d: framing(d).get("zoom") == 2)
+    box = framed_photo(page)
+    middle = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    page.mouse.move(*middle)
+    page.mouse.down()
+    page.mouse.move(middle[0] + 40, middle[1], steps=4)
+    page.mouse.up()
+    wait_saved(page, app_url, item, lambda d: framing(d)["cx"] < 0.5)
+    page.locator("#close-editor").click()
+    expect(editor).to_be_hidden()
+    # The picker is still there; what it puts on the screens is the crop just made.
+    picker.get_by_role("button", name="Use", exact=True).click()
+    expect(picker).to_have_count(0)
+    expect(panel).to_contain_text("Wide view, split over 2 screens")
+    panel.get_by_role("button", name="Adjust crop").click()
+    expect(page.locator("#photo-zoom")).to_have_value("200")
+    page.locator("#preview-shape [data-shape=landscape]").click()
+    expect(page.locator("#photo-zoom")).to_have_value("100")  # one screen keeps its own
+    expect(editor.locator(".panel.wide")).to_have_count(0)
+    page.locator("#preview-shape .wide").click()
+    page.locator("#photo-centre").click()
+    wait_saved(page, app_url, item, lambda d: not framing(d))
     assert not errors, errors
 
 

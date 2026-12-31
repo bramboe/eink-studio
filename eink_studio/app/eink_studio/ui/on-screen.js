@@ -1,4 +1,4 @@
-import { touchFirst, $, state, enc, esc, icon, isPhoto, panelOf, isPortrait, itemPreview, isFrame, isWifi } from "./state.js";
+import { touchFirst, $, state, enc, esc, icon, isPhoto, panelOf, isPortrait, itemPreview, isFrame, isWifi, splitShape, splitOf } from "./state.js";
 import { api, json, toast, designById, playlistById, intervalLabel } from "./api.js";
 import { renderAll, refresh, setPage } from "./navigation.js";
 import { renderRules } from "./rules.js";
@@ -6,6 +6,7 @@ import { renderScreens, screenView, startDemo, stopDemo } from "./screens.js";
 import { openManage, pressScreen } from "./screen-settings.js";
 import { openPlaylist } from "./playlists.js";
 import { openScreenPage } from "./screen-page.js";
+import { openItemEditor } from "./editor.js";
 
 /* "On this screen": what the selected screen shows, and the ways to change it.
    Actions are grouped by kind so they do not all look alike:
@@ -70,7 +71,7 @@ export function picker(devices, mode = "content") {
   const hints = {
     content: `Choose what ${devices.length === 1 ? devices[0].name : devices.length + " screens"} should show.${touchFirst() ? "" : " Point at a choice to preview it on the screen."}`,
     temporary: "Shown for a while, then the screen goes back to its playlist or item.",
-    split: `One photo across ${devices.length} screens, left to right in the order of the screens list.`,
+    split: `One photo across ${devices.length} screens, left to right in the order of the screens list.${new Set(devices.map(isPortrait)).size > 1 ? " For one picture that runs on, hang them all the same way: landscape or portrait." : ""}`,
   };
   const dlg = el("dialog", "picker-dialog");
   dlg.innerHTML = `<form method="dialog" class="picker-sheet">
@@ -85,14 +86,19 @@ export function picker(devices, mode = "content") {
   // Tiles in the shape of the screens they are for: upright when every one of them hangs in portrait.
   grid.classList.toggle("portrait", devices.length > 0 && devices.every(isPortrait));
   let selected = null, kind = "item";
-  const use = el("button", "btn pri", "Use"); use.type = "button"; use.disabled = true; foot.append(use);
+  const use = el("button", "btn pri", "Use"); use.type = "button"; use.disabled = true;
+  // What of the photo shows is chosen in its editor, which opens on top; the cards here follow.
+  const adjust = el("button", "btn", "Adjust crop"); adjust.type = "button"; adjust.disabled = true;
+  adjust.onclick = () => adjustSplit(selected, splitShape(devices[0], devices.length));
+  if (mode === "split") foot.append(adjust);
+  foot.append(use);
 
   function preview(row) {
     const item = kind === "playlist" ? designById(row.design_ids[0]) : row;
     if (item) { state.preview = { item, split: mode === "split" }; renderScreens(); }
   }
   function fill(type) {
-    selected = null; kind = type; use.disabled = true; grid.replaceChildren(); state.preview = null; renderScreens();
+    selected = null; kind = type; use.disabled = adjust.disabled = true; grid.replaceChildren(); state.preview = null; renderScreens();
     for (const b of tabs.children) { const on = b.dataset.kind === type; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); }
     const rows = type === "playlist" ? state.playlists.filter(r => r.design_ids.length)
       : state.designs.filter(r => mode !== "split" || isPhoto(r));
@@ -115,6 +121,7 @@ export function picker(devices, mode = "content") {
         (type === "playlist" ? `<span class="meta">${row.design_ids.length} items · ${esc(intervalLabel(row.interval_seconds))}</span>` : "");
       card.onclick = () => {
         selected = row; preview(row); use.disabled = false;
+        adjust.disabled = !canAdjust(row);
         for (const c of grid.children) c.setAttribute("aria-selected", String(c === card));
       };
       card.onpointerenter = card.onfocus = () => preview(row);
@@ -150,6 +157,16 @@ export function picker(devices, mode = "content") {
   };
   dlg.onclose = () => { state.preview = null; dlg.remove(); renderAll(); };
   fill("item"); dlg.showModal();
+}
+/* A split photo is cut to the shape of the screens together; its editor shows where one screen ends and the next begins. */
+const canAdjust = item => (item?.template || "photo") === "photo" && !!item?.has_original;
+const adjustSplit = (item, shape) => openItemEditor(designById(item.id) || item, undefined, undefined, shape).catch(e => toast(e.message));
+function splitFact(dl, d, item) {
+  const part = splitOf(d, item);
+  if (!part) return false;
+  const dd = fact(dl, "Source", `Part ${part.index + 1} of ${part.count} of one photo`);
+  if (canAdjust(item)) inlineLink(dd, "Adjust crop", () => adjustSplit(item, splitShape(d, part.count)));
+  return true;
 }
 export async function command(d, data) { await post("devices/" + enc(d.id) + "/playback", data); await refresh("devices"); }
 
@@ -209,7 +226,7 @@ export function renderPanel() {
         });
         fact(dl, "Order", strip);
       }
-    } else if (base(d)?.type === "item") fact(dl, "Source", "A single item");
+    } else if (base(d)?.type === "item" && !splitFact(dl, d, designById(d.current_item?.id))) fact(dl, "Source", "A single item");
     const quiet = d.settings.quiet || {}, start = quiet.from || pl?.quiet_start, end = quiet.to || pl?.quiet_end;
     const q = fact(dl, "Quiet hours", start && end ? start + "–" + end : "Off"); inlineLink(q, "Edit", () => editQuiet(d));
     const n = state.rules.filter(r => r.enabled && r.target_device_ids?.includes(d.id)).length;
@@ -219,8 +236,11 @@ export function renderPanel() {
   } else {
     const names = el("div", "sp-names"); devices.forEach(x => names.append(el("span", "chip", x.name))); body.append(names);
     const same = devices.every(x => JSON.stringify(base(x)) === JSON.stringify(base(d)));
+    const item = designById(d.current_item?.id), part = splitOf(d, item);
+    const together = part && devices.every(x => x.current_item?.id === item.id && splitOf(x, item)?.count === part.count);
     const dl = el("dl", "sp-facts"); body.append(dl);
-    fact(dl, "Showing", same ? (pl ? "All play " + pl.name : "All show " + (d.current_item?.name || "nothing")) : "Different content");
+    const dd = fact(dl, "Showing", together ? `${item.name}, split over ${part.count} screens` : same ? (pl ? "All play " + pl.name : "All show " + (d.current_item?.name || "nothing")) : "Different content");
+    if (together && canAdjust(item)) inlineLink(dd, "Adjust crop", () => adjustSplit(item, splitShape(d, part.count)));
   }
 
   // A screen waiting to be cleared and removed: say so, and offer to keep it.

@@ -42,8 +42,13 @@ class CropTests(unittest.TestCase):
         self.assertEqual(clean_crop(None), {})
         self.assertEqual(clean_crop({"portrait": {"cx": 0.2, "cy": 0.5, "zoom": 2}})["portrait"]["zoom"], 2)
         self.assertEqual(clean_crop({"portrait": None}), {})
+        self.assertEqual(
+            clean_crop({"landscape-2": {"cx": 0.2}})["landscape-2"], {"cx": 0.2, "cy": 0.5, "zoom": 1}
+        )
         for bad in (
             {"square": {}},
+            {"landscape-1": {}},
+            {"landscape-5": {}},
             {"portrait": {"cx": 2}},
             {"portrait": {"zoom": 9}},
             {"portrait": {"x": 1}},
@@ -111,6 +116,136 @@ class TemplateFitTests(unittest.TestCase):
                         )
                         expected = (300, 400) if portrait else (400, 300)
                         self.assertEqual(image.size, tuple(v * resolution for v in expected))
+
+
+def _circle() -> bytes:
+    """2400×1600, white with a black circle of 600 across in the middle."""
+    image = Image.new("RGB", (2400, 1600), "white")
+    ImageDraw.Draw(image).ellipse((900, 500, 1500, 1100), fill="black")
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def _dark(image: Image.Image) -> tuple[int, int, int, int]:
+    return image.convert("L").point(lambda value: 255 if value < 90 else 0).getbbox()
+
+
+class SplitTests(unittest.TestCase):
+    """A photo over screens side by side is cut to their shape together, never stretched."""
+
+    def setUp(self):
+        self.tempdir = tempfile.TemporaryDirectory()
+        settings = Settings(
+            data_dir=Path(self.tempdir.name),
+            log_level="error",
+            install_integration=False,
+            supervisor_token=None,
+            ha_config_dir=None,
+        )
+        self.client = TestClient(create_app(settings))
+
+    def tearDown(self):
+        self.tempdir.cleanup()
+
+    def add(self, data: bytes, **values) -> str:
+        r = self.client.post(
+            "/api/designs", data={"name": "Photo", **values}, files={"file": ("p.png", data, "image/png")}
+        )
+        self.assertEqual(r.status_code, 201, r.text)
+        return r.json()["id"]
+
+    def picture(self, path: str) -> Image.Image:
+        r = self.client.get(path)
+        self.assertEqual(r.status_code, 200, r.text)
+        return Image.open(io.BytesIO(r.content)).convert("RGB")
+
+    def split(self, item: str, count: int = 2) -> list[dict]:
+        screens = [d["id"] for d in self.client.get("/api/devices").json()[:count]]
+        assignment = {"type": "item", "item_id": item, "slice": {"count": count}}
+        r = self.client.post("/api/devices/assign", json={"device_ids": screens, "assignment": assignment})
+        self.assertEqual(r.status_code, 200, r.text)
+        return screens
+
+    def on_screens(self, screens: list[str]) -> Image.Image:
+        parts = [self.picture(f"/api/devices/{id_}/preview") for id_ in screens]
+        together = Image.new("RGB", (sum(p.width for p in parts), parts[0].height))
+        for index, part in enumerate(parts):
+            together.paste(part, (index * part.width, 0))
+        return together
+
+    def test_a_circle_stays_a_circle(self):
+        item = self.add(_circle())
+        for style in ("classic", "measured", "better"):
+            self.client.put(f"/api/designs/{item}", json={"colour_style": style})
+            for shape, size in (("landscape", (800, 300)), ("portrait", (600, 400))):
+                with self.subTest(style=style, shape=shape):
+                    together = self.picture(f"/api/designs/{item}/preview?shape={shape}-2")
+                    self.assertEqual(together.size, size)
+                    left, top, right, bottom = _dark(together)
+                    self.assertAlmostEqual(right - left, bottom - top, delta=5)
+                    self.assertAlmostEqual((left + right) / 2, size[0] / 2, delta=3)
+
+    def test_the_screens_get_what_the_preview_shows(self):
+        item = self.add(_circle())
+        screens = self.split(item)
+        together = self.picture(f"/api/designs/{item}/preview?shape=landscape-2")
+        self.assertEqual(self.on_screens(screens).tobytes(), together.tobytes())
+        for index, id_ in enumerate(screens):
+            part = self.picture(f"/api/designs/{item}/preview-slice?index={index}&count=2")
+            self.assertEqual(self.picture(f"/api/devices/{id_}/preview").tobytes(), part.tobytes())
+
+    def test_another_crop_reaches_the_screens_and_leaves_the_others_alone(self):
+        item = self.add(_circle())
+        screens = self.split(item)
+        alone = self.picture(f"/api/designs/{item}/preview").tobytes()
+        crop = {"landscape-2": {"cx": 0.5, "cy": 0.5, "zoom": 2}}
+        r = self.client.put(f"/api/designs/{item}", json={"crop": crop})
+        self.assertEqual(r.json()["crop"], {"landscape-2": {"cx": 0.5, "cy": 0.5, "zoom": 2.0}})
+        self.assertEqual(self.picture(f"/api/designs/{item}/preview").tobytes(), alone)
+        left, _, right, _ = _dark(self.on_screens(screens))
+        self.assertAlmostEqual(right - left, 400, delta=6)  # twice as close
+        self.client.put(
+            f"/api/designs/{item}", json={"crop": {"landscape-2": {"cx": 0, "cy": 0.5, "zoom": 2}}}
+        )
+        self.assertGreater(_dark(self.on_screens(screens))[0], 500)  # moved to the right-hand screen
+        self.client.put(f"/api/designs/{item}", json={"crop": {"landscape-2": None}})
+        left, _, right, _ = _dark(self.on_screens(screens))
+        self.assertAlmostEqual((left + right) / 2, 400, delta=3)
+
+    def test_a_mat_goes_around_the_whole_picture(self):
+        item = self.add(_circle())
+        self.client.put(f"/api/designs/{item}", json={"mat": {"colour": "red", "line": False}})
+        together = self.picture(f"/api/designs/{item}/preview?shape=landscape-2")
+        self.assertEqual(together.getpixel((5, 150)), together.getpixel((795, 150)))
+        self.assertNotEqual(together.getpixel((5, 150)), together.getpixel((410, 40)))
+        left, top, right, bottom = _dark(together.crop((250, 20, 550, 260)))
+        self.assertAlmostEqual(right - left, bottom - top, delta=5)
+
+    def test_a_clock_stays_on_the_picture(self):
+        r = self.client.post(
+            "/api/designs/template",
+            data={"name": "Clock", "template_id": "photo_clock", "values": '{"time": "12:34"}'},
+            files={"file": ("p.png", _circle(), "image/png")},
+        )
+        self.assertLess(r.status_code, 300, r.text)
+        together = self.picture(f"/api/designs/{r.json()['id']}/preview?shape=landscape-2")
+        self.assertEqual(together.size, (800, 300))
+        for x in (300, 780):
+            self.assertLess(sum(together.getpixel((x, 295))), 120)  # its bar runs below both screens
+
+    def test_only_two_to_four_screens(self):
+        item = self.add(_circle())
+        for query in (
+            "preview?shape=landscape-5",
+            "preview-slice?index=2&count=2",
+            "preview-slice?index=0&count=5",
+        ):
+            self.assertEqual(self.client.get(f"/api/designs/{item}/{query}").status_code, 422, query)
+        slice_ = f"/api/designs/{item}/preview-slice?index=0&count=2"
+        self.assertEqual(self.client.get(slice_ + "&shape=square").status_code, 422)
+        self.assertEqual(self.client.get(slice_ + "&panel=none").status_code, 422)
+        self.assertEqual(self.picture(slice_ + "&shape=portrait&panel=spectra6_133").size, (1200, 1600))
 
 
 class FramingTests(unittest.TestCase):

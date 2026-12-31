@@ -9,13 +9,11 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import HTTPException
-from PIL import Image
 
 from . import activity, child_lock, insights, photo16, wifi_frames
 from .config import Settings
 from .storage import _read_json as _read, write_json as _write, transaction
-from .panels import DEFAULT_PANEL, ORIENTATIONS, PANELS, design_render, design_slice, panel_for, screen_photo
-from .render import item_colour_style
+from .panels import DEFAULT_PANEL, ORIENTATIONS, PANELS, design_render, design_slices, panel_for, screen_photo
 
 _SEED = (
     ("simulator", "Living room", "black", 0),
@@ -466,25 +464,8 @@ def display_item(
             raise HTTPException(422, "Invalid split assignment") from err
         if count < 2 or count > 4 or index < 0 or index >= count:
             raise HTTPException(422, "Split count must be 2–4 and the slice index must be valid")
-        classic = item_colour_style(design) == "classic"
-        if panel["id"] == DEFAULT_PANEL and orientation == "landscape" and classic:
-            # The PicPak keeps slicing its own 400×300 picture, as before.
-            from .render import fit_image, render_flat, render_rgb
-
-            source_path = design_root / "source.png"
-            source = Image.open(
-                source_path if source_path.is_file() else design_root / "preview.png"
-            ).convert("RGB")
-            left, right = source.width * index // count, source.width * (index + 1) // count
-            sliced = source.crop((left, 0, right, source.height)).resize(
-                source.size, Image.Resampling.LANCZOS
-            )
-            flat = design.get("type") not in {"photo"}
-            result = (render_flat if flat else render_rgb)(fit_image(sliced).tobytes())
-            frame, preview = result.frame, result.preview_png()
-        else:
-            sliced = design_slice(design_root, design, panel, index, count, orientation)
-            frame, preview = sliced.frame, sliced.preview
+        part = design_slices(design_root, design, panel, count, orientation, only=index)[0]
+        frame, preview = part.frame, part.preview
 
     folder = _state_dir(settings, device_id)
     folder.mkdir(parents=True, exist_ok=True)
