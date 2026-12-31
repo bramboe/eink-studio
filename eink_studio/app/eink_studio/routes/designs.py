@@ -9,11 +9,12 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import Body, File, Form, HTTPException, UploadFile
+from fastapi import Body, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, Response
 from PIL import Image, ImageEnhance
+from starlette.background import BackgroundTask
 
-from eink_studio import insights, item_bin
+from eink_studio import insights, item_bin, library_file
 from eink_studio.config import Settings
 from eink_studio.panels import (
     PANELS,
@@ -519,5 +520,41 @@ def build_router(settings: Settings):
         """Move an item to the bin, with what cannot do without it; the app names all of it before asking."""
         item_bin.delete_item(settings, design_id)
         return Response(status_code=204)
+
+    @router.get("/api/library/export")
+    def export_library() -> FileResponse:
+        """All items, playlists and rules in one file."""
+        folder = library_file.export_folder(settings)
+        away = BackgroundTask(shutil.rmtree, folder, ignore_errors=True)
+        try:
+            library_file.write(settings, folder / "library.zip")
+        except BaseException:
+            shutil.rmtree(folder, ignore_errors=True)
+            raise
+        name = f"eink-studio-library-{datetime.now():%Y-%m-%d}.zip"
+        return FileResponse(
+            folder / "library.zip", media_type="application/zip", filename=name, background=away
+        )
+
+    bringing_in = library_file.Import(settings)
+
+    @router.put("/api/library/import")
+    async def receive_library(request: Request, offset: int = 0) -> dict:
+        """One part of a library file; the parts come in order."""
+        data = b""
+        async for chunk in request.stream():
+            data += chunk
+            if len(data) > library_file.PART:
+                raise HTTPException(413, "This part is too large")
+        return {"received": bringing_in.take(offset, data)}
+
+    @router.post("/api/library/import", status_code=202)
+    def import_library() -> dict:
+        """Add what is in the file that was sent. It goes on in the background."""
+        return bringing_in.start(change_design)
+
+    @router.get("/api/library/import")
+    def library_import_state() -> dict:
+        return bringing_in.now
 
     return router

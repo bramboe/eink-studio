@@ -338,6 +338,29 @@ def check_lock(host):
     print("the child lock stops holding and quick presses, and never locks anyone out")
 
 
+def check_away(host):
+    """The mark on an image that nobody updated for a day."""
+    day = 86400
+    assert host.ask(f"away 0 {9 * day}") == "0", "the app answers"
+    assert [host.ask(f"away 1000 {1000 + n}") for n in (0, day - 1, day)] == ["0", "0", "1"]
+    sys.path.insert(0, str(ROOT / "eink_studio/app"))
+    from eink_studio.render import unpack
+
+    black, white, red = 0, 1, 3
+    codes = unpack(bytes.fromhex(host.ask("mark 255")))  # on a red image
+    rows = [codes[y * 400 : (y + 1) * 400] for y in range(300)]
+    dots = {(x, y): rows[y][x] for y in range(300) for x in range(400) if rows[y][x] != red}
+    left, top = min(x for x, _ in dots), min(y for _, y in dots)
+    side = max(x for x, _ in dots) - left + 1
+    assert (left + side, top + side) == (400 - 8, 300 - 8), "beside the border of the child lock"
+    assert max(y for _, y in dots) - top + 1 == side and set(dots.values()) == {black, white}
+    turned = {(left + side - 1 - (y - top), top + (x - left)): code for (x, y), code in dots.items()}
+    assert turned == dots, "the same whichever way the frame hangs"
+    edge = [code for (x, y), code in dots.items() if (x + 1, y) not in dots or (x, y + 1) not in dots]
+    assert set(edge) == {white}, "readable on a dark image"
+    print("an image that nobody updated for a day gets a mark")
+
+
 def check_restarts(host):
     for story, end in {
         "": "- start 0 0",
@@ -492,6 +515,7 @@ def main():
     check_presses(host)
     check_visits(host)
     check_lock(host)
+    check_away(host)
     check_restarts(host)
     check_clock(host)
     check_ahead(host)

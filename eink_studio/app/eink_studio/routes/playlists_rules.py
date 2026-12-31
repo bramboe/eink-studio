@@ -5,13 +5,11 @@ from datetime import datetime
 from fastapi import Body, HTTPException
 from fastapi.responses import Response
 
-from eink_studio import insights
+from eink_studio import insights, item_bin
 from eink_studio.config import Settings
 from eink_studio.render import render_flat
 from eink_studio.render.templates import create_template
 from eink_studio.schedule import (
-    delete_playlist,
-    delete_rule,
     list_playlists,
     list_rules,
     save_playlist,
@@ -53,8 +51,13 @@ def build_router(settings: Settings):
 
     @router.delete("/api/playlists/{playlist_id}", status_code=204)
     async def remove_playlist(playlist_id: str) -> Response:
-        delete_playlist(settings, playlist_id)
+        item_bin.delete_playlist_alone(settings, playlist_id)
         return Response(status_code=204)
+
+    @router.post("/api/playlists/{playlist_id}/undo-delete")
+    async def bring_playlist_back(playlist_id: str) -> dict:
+        """Undo, for an hour: with its place in the list and on its screens."""
+        return item_bin.undo(settings, "playlists", playlist_id)
 
     @router.get("/api/rules")
     async def get_rules() -> list[dict]:
@@ -83,8 +86,12 @@ def build_router(settings: Settings):
 
     @router.delete("/api/rules/{rule_id}", status_code=204)
     async def remove_rule(rule_id: str) -> Response:
-        delete_rule(settings, rule_id)
+        item_bin.delete_rule_alone(settings, rule_id)
         return Response(status_code=204)
+
+    @router.post("/api/rules/{rule_id}/undo-delete")
+    async def bring_rule_back(rule_id: str) -> dict:
+        return item_bin.undo(settings, "rules", rule_id)
 
     @router.post("/api/rules/{rule_id}/test")
     async def test_rule(rule_id: str) -> dict:

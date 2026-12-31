@@ -1,7 +1,12 @@
 import { $, state, plural } from "./state.js";
 
 /* ---------- helpers ---------- */
-const toast = message => { const el = $("#toast"); el.textContent = message; el.classList.add("show"); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove("show"), 3200); };
+/* A short message at the bottom. As a popover it is drawn over a window that is open, so what went wrong there shows. */
+const toast = (message, stays = 3200) => {
+  const el = $("#toast");
+  if (el.showPopover) { el.popover = "manual"; if (el.matches(":popover-open")) el.hidePopover(); el.showPopover(); }
+  el.textContent = message; el.classList.add("show"); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove("show"), stays);
+};
 async function api(path, options = {}) {
   const response = await fetch(`api/${path}`, options);
   if (!response.ok) { let detail = response.statusText; try { detail = (await response.json()).detail || detail; } catch (_) { /* not JSON */ } throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail)); }

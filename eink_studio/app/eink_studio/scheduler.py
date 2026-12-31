@@ -2,13 +2,15 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import datetime, time, timedelta
+import math
+from datetime import datetime, timedelta
 
 from fastapi import HTTPException
 
 from .config import Settings
 from .schedule import (
     _write as _write_schedule,
+    in_hours as _in_quiet_window,
     list_playlists,
     list_rules,
     trigger_entities,
@@ -30,35 +32,37 @@ from eink_studio.storage import _read_json
 _LOGGER = logging.getLogger(__name__)
 
 
-def _in_quiet_window(now: datetime, start: str | None, end: str | None) -> bool:
-    if not start or not end or start == end:
-        return False
-    current_time = now.timetz().replace(tzinfo=None)
-    start_time = time.fromisoformat(start)
-    end_time = time.fromisoformat(end)
-    return (
-        (start_time <= current_time < end_time)
-        if start_time < end_time
-        else (current_time >= start_time or current_time < end_time)
-    )
-
-
 # Home Assistant says this of an entity it cannot reach. Shortly after a restart that is no news about a lamp;
 # a lamp that stays away, such as one behind a wall switch, no longer counts.
 _NO_STATE = (None, "unavailable", "unknown")
 _GONE_AFTER = timedelta(minutes=5)
 
 
+def _meets(trigger: dict, observed: str | None) -> bool | None:
+    """Is this state of an entity the one the rule waits for? None: the entity has none now, or no number."""
+    if "to_state" in trigger:
+        return True if observed == trigger["to_state"] else None if observed in _NO_STATE else False
+    if observed in _NO_STATE:
+        return None
+    try:
+        value = float(observed)
+    except ValueError:
+        return False
+    if not math.isfinite(value):
+        return False
+    return value > trigger["above"] if "above" in trigger else value < trigger["below"]
+
+
 def _holds(trigger: dict, states: dict, missing: dict, now: datetime) -> bool | None:
     """Is what a rule waits for so now? None: that cannot be told, so it stays as it was."""
-    wanted, unsure, known = trigger["to_state"], False, []
+    unsure, known = False, []
     for entity in trigger_entities(trigger):
-        observed = states.get(entity)
-        if observed != wanted and observed in _NO_STATE:
+        met = _meets(trigger, states.get(entity))
+        if met is None:
             since = missing.get(entity)
             unsure = unsure or not since or now - datetime.fromisoformat(since) < _GONE_AFTER
         else:
-            known.append(observed == wanted)
+            known.append(met)
     if trigger.get("match") == "all":
         if False in known:
             return False
@@ -74,12 +78,18 @@ _LATE = timedelta(minutes=10)
 _GRACE = timedelta(minutes=10)
 
 
+def _days_of(rule: dict) -> list[int]:
+    return rule["trigger"].get("days") or list(range(7))
+
+
 def _due_since(rule: dict, now: datetime) -> datetime | None:
     """When the time of this rule came, while it is not too late to run it. None: not now."""
     hour, minute = map(int, rule["trigger"]["at"].split(":"))
     due = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
     if due > now:
         due -= timedelta(days=1)
+    if due.weekday() not in _days_of(rule):
+        return None
     late = now - due
     if late < timedelta(minutes=1):
         return due
@@ -164,6 +174,8 @@ def _from_rules(settings: Settings, device_id: str, now: datetime) -> tuple[list
         hour, minute = map(int, rule["trigger"]["at"].split(":"))
         at = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
         at += timedelta(days=at <= now)
+        while at.weekday() not in _days_of(rule):
+            at += timedelta(days=1)
         if not _in_quiet_window(at, rule.get("quiet_start"), rule.get("quiet_end")):
             moments.append(at)
     return moments, sure
@@ -494,6 +506,8 @@ def play(settings: Settings, now: datetime, states: dict | None = None) -> None:
 
 async def _test_rule(settings: Settings, rule: dict) -> None:
     """Run a saved rule immediately using the same temporary override path."""
+    if not rule.get("target_device_ids", ["simulator"]):
+        raise HTTPException(422, "Choose a screen for this rule first")
     runtime_path = settings.data_dir / "rule-runtime.json"
     runtime = _read_json(runtime_path, {})
     if not isinstance(runtime, dict):

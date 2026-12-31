@@ -25,9 +25,12 @@ from . import (
     frame_network,
     frame_restarts,
     insights,
+    low_battery,
     on_panel,
+    panel_marks,
     photo16,
     scheduler,
+    status_screen,
     wifi_frames,
 )
 from .bluetooth_visits import Visits
@@ -35,10 +38,8 @@ from .config import Settings
 from .devices import checkin, count_delivery, get_device, get_device_state, image_path, update_device
 from .frame_updates import Updates
 from .on_panel import etag_of
-from .render import FRAME_BYTES, render_flat, upside_down
+from .render import FRAME_BYTES, render_flat
 from .render.identify import identify_image
-from .render.lock_border import with_border
-from .render.shades import shades_upside_down
 from .render.updating import with_updating_label
 from .start_screen import start_screen
 
@@ -46,6 +47,7 @@ _LOGGER = logging.getLogger(__name__)
 MAX_BODY = 4096
 DOWNLOAD_FOR = 120
 PHOTO16_WAIT = 6  # seconds; the frame gives up after 10
+ONCE = {"identify", "status"}  # shown when asked for, and gone at the next check-in
 # The presses this firmware reports, and the button setting each one follows. "double" is new in 0.1.7.
 PRESSES = {"right": "single", "double": "double", "refresh": "long"}
 
@@ -116,6 +118,8 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
         path = image_path(settings, device["id"], "frame.bin")
         if device.get("identify"):
             data, shown = render_flat(identify_image(*device["identify"]).tobytes()).frame, "identify"
+        elif device.get("status_asked"):
+            data, shown = status_screen.frame(settings, device, datetime.now().astimezone()), "status"
         elif path.is_file():
             data, shown = path.read_bytes(), get_device_state(settings, device["id"]).get("updated_at")
         else:
@@ -124,24 +128,24 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
                 return None
             data, shown = start.frame, None
         # The frame draws this first and fetches the firmware after it.
-        if shown != "identify" and len(data) == FRAME_BYTES and updates.starts_now(device):
-            data = with_updating_label(data, device["settings"].get("orientation") == "portrait")
-        if shown != "identify" and len(data) == FRAME_BYTES and child_lock.shown(device):
-            data = with_border(data)
-        # This firmware does not turn the image itself, so an upside-down frame gets it turned.
-        return (upside_down(data) if device["settings"]["rotate_180"] else data), shown
+        if shown not in ONCE and len(data) == FRAME_BYTES:
+            if updates.starts_now(device):
+                data = with_updating_label(data, device["settings"].get("orientation") == "portrait")
+            data = panel_marks.marked(device, data)
+        return panel_marks.turned(device, data), shown
 
     def in_shades(device: dict, shown: str | None, data: bytes | None) -> bytes | None:
         """`data`, the photo in 16 shades, as this frame gets it. None when it should show something else first."""
         on_screen = shown == get_device_state(settings, device["id"]).get("updated_at")
         if data is None or not on_screen or updates.starts_now(device):
             return None
-        data = with_border(data) if child_lock.shown(device) else data
-        return shades_upside_down(data) if device["settings"]["rotate_180"] else data
+        return panel_marks.turned(device, panel_marks.marked(device, data))
 
     async def next_turns(device: dict, able: bool, patience: float) -> dict | None:
         """What comes next on this screen, for a frame that shows it by itself. See ahead.py."""
-        if device.get("removing") or device.get("identify") or updates.starts_now(device):
+        if device.get("removing") or device.get("identify") or device.get("status_asked"):
+            return None
+        if updates.starts_now(device):
             return None
         try:
             now = datetime.now().astimezone()
@@ -155,8 +159,8 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
     ) -> None:
         """`image`: what the frame draws now; None when it had it already."""
         got = {"sent_state": shown, "sent_photo16": in_16}
-        if shown == "identify":
-            got["identify"] = None  # once is enough; the next check-in brings its content back
+        if shown in ONCE:  # the next check-in brings its content back
+            got["identify" if shown == "identify" else "status_asked"] = None
         device = update_device(settings, device_id, got)
         scheduler.frame_has(settings, device_id, shown)
         if image:
@@ -289,7 +293,9 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
 
     def take_report(device: dict, payload: dict, over: str, coming: dict | None = None) -> dict:
         """`coming`: what comes next on this screen, for a visit that cannot bring a new list of it."""
-        labelled, bordered = updates.starts_now(device), child_lock.shown(device)
+        labelled, marks = updates.starts_now(device), panel_marks.marks(device)
+        # On the panel now, or in this visit: the frame should not sleep on its status for hours.
+        on_status = device.get("sent_state") == "status" or bool(device.get("status_asked"))
         seen = {"rssi": _number(payload.get("rssi"), -127, 0), "last_link": over}
         seen["bluetooth"] = payload.get("bluetooth") is True or over == "bluetooth"
         seen["double_press"] = payload.get("double_press") is True
@@ -306,6 +312,9 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
         seen["charging"] = charging if isinstance(charging, bool) else None
         if battery is not None:
             seen["battery_percent"] = battery
+            seen["battery_low"] = low_battery.after(
+                device.get("battery_low") is True, battery, seen["charging"]
+            )
             moves = _number(payload.get("moves"), 0, 999)
             pins = payload.get("pins")
             if not (
@@ -346,8 +355,11 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
         remember, offer = updates.after_report(device, payload.get("update_error"))
         if labelled and not offer:
             seconds = min(seconds, 60)  # it stopped: come back soon for the image without the label
-        if bordered != child_lock.shown(device):
-            seconds = min(seconds, 60)  # its firmware is new here, and the image still without the border
+        if marks != panel_marks.marks(device):
+            # The image went out before this report, so still with the border or battery icon of before.
+            seconds = min(seconds, 60)
+        if on_status:
+            seconds = min(seconds, status_screen.STAYS_FOR)
         wishes = frame_network.wishes(settings, device, payload)
         network = wishes.get("network")
         if network and "box" not in network and device.get("network_asked") != network["id"]:

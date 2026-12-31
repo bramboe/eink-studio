@@ -2,7 +2,7 @@ import { ago, itemTrouble, state, TILE_TYPES, $, typeInfo, icon, esc, setField, 
 import { toast, api, intervalLabel, playlistById, json, photoFile } from "./api.js";
 import { openMenu, closeMenu, showMenu } from "./menu.js";
 import { renderAll, refresh } from "./navigation.js";
-import { assign, undoToast } from "./on-screen.js";
+import { actionToast, assign, undoToast } from "./on-screen.js";
 import { selectedOrder } from "./screens.js";
 import { openPlaylist } from "./playlists.js";
 import { openItemEditor } from "./editor.js";
@@ -25,15 +25,14 @@ function renderTiles() {
 const drop = $("#drop");
 ["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
 ["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
-drop.addEventListener("drop", e => { const f = e.dataTransfer?.files?.[0]; if (f) uploadPhoto(f); });
+drop.addEventListener("drop", e => uploadPhotos(e.dataTransfer?.files));
 /* Upload buttons on Home and Library, and dropping a photo anywhere on the Library page. */
 $$("[data-upload]").forEach(b => b.addEventListener("click", () => $("#quick-upload").click()));
 const libDrop = $("#page-home"), hasFiles = e => state.page === "library" && e.dataTransfer?.types.includes("Files");
 ["dragenter", "dragover"].forEach(ev => libDrop.addEventListener(ev, e => { if (hasFiles(e)) { e.preventDefault(); libDrop.classList.add("drop-over"); } }));
 ["dragleave", "drop"].forEach(ev => libDrop.addEventListener(ev, e => { if (ev === "dragleave" && libDrop.contains(e.relatedTarget)) return; libDrop.classList.remove("drop-over"); }));
-libDrop.addEventListener("drop", e => { if (!hasFiles(e)) return; e.preventDefault(); const f = e.dataTransfer.files[0]; if (f?.type.startsWith("image/")) uploadPhoto(f); });
-$("#quick-upload").addEventListener("change", e => { const f = e.target.files[0]; if (f) uploadPhoto(f); setField(e.target, ""); });
-$("#camera-upload").addEventListener("change", e => { const f = e.target.files[0]; if (f) uploadPhoto(f); setField(e.target, ""); });
+libDrop.addEventListener("drop", e => { if (!hasFiles(e)) return; e.preventDefault(); uploadPhotos(e.dataTransfer.files); });
+["#quick-upload", "#camera-upload"].forEach(id => $(id).addEventListener("change", e => { uploadPhotos(e.target.files); setField(e.target, ""); }));
 $$("[data-camera]").forEach(b => b.addEventListener("click", () => $("#camera-upload").click()));
 
 /* "Photos on your phone?": a QR code with the address this page has in the browser. Inside Home Assistant that
@@ -54,14 +53,34 @@ export function renderPhoneQr() {
     ? "Scan this to open E-Ink Studio on your phone, then pick a photo or take one. Sign in to Home Assistant if it asks."
     : "Scan this to open E-Ink Studio on your phone, then pick a photo or take one. No app needed.";
 }
-async function uploadPhoto(file) {
-  if (!file.type.startsWith("image/")) return toast("Choose an image file.");
+async function sendPhoto(file) {
+  const body = new FormData(); body.append("name", file.name.replace(/\.[^.]+$/, "").slice(0, 80) || "Photo"); body.append("file", await photoFile(file));
+  return api("designs", { method: "POST", body });
+}
+/* One photo goes straight on to "Where and when". Several go into the library one after the other: together they can
+   be more than Home Assistant lets through at once. */
+let adding = false;
+async function uploadPhotos(list) {
+  const files = [...(list || [])], photos = files.filter(f => f.type.startsWith("image/"));
+  if (!files.length) return;
+  if (!photos.length) return toast("Choose an image file.");
+  if (adding) return toast("Wait until the other photos are in your library.");
+  adding = true;
+  const saved = [], lost = [];
   try {
-    toast("Adding photo…");
-    const body = new FormData(); body.append("name", file.name.replace(/\.[^.]+$/, "").slice(0, 80) || "Photo"); body.append("file", await photoFile(file));
-    const saved = await api("designs", { method: "POST", body }); state.designs = await api("designs");
-    renderAll(); toast("Photo added to your library."); openPlace(state.designs.find(d => d.id === saved?.id) || saved);
-  } catch (error) { toast(error.message); }
+    for (const [i, photo] of photos.entries()) {
+      toast(photos.length === 1 ? "Adding photo…" : `Adding photo ${i + 1} of ${photos.length}…`, 60000);
+      try { saved.push(await sendPhoto(photo)); } catch (error) { lost.push([photo.name, error.message]); }
+    }
+    if (saved.length) { state.designs = await api("designs"); renderAll(); }
+  } catch (error) { return toast(error.message); } finally { adding = false; }
+  if (photos.length === 1) {
+    if (lost.length) return toast(lost[0][1]);
+    toast("Photo added to your library."); openPlace(state.designs.find(d => d.id === saved[0].id) || saved[0]); return;
+  }
+  const missing = !lost.length ? "" : ` Not added: ${lost.slice(0, 3).map(([name]) => name).join(", ")}${lost.length > 3 ? ` and ${lost.length - 3} more` : ""}.`;
+  if (!saved.length) return toast(`No photo could be added. ${lost[0][1]}`, 8000);
+  actionToast(`${plural(saved.length, "photo", "photos")} added to your library.${missing}`, "Make a playlist", () => openPlaylist(null, { items: saved.map(d => d.id) }));
 }
 
 /* ---------- library ---------- */

@@ -1,4 +1,5 @@
-import { touchFirst, $, state, enc, esc, icon, isPhoto, panelOf, isPortrait, itemPreview, isFrame, isWifi } from "./state.js";
+import { touchFirst, $, state, enc, esc, icon, isPhoto, panelOf, isPortrait, itemPreview, isFrame, isWifi, base } from "./state.js";
+import { clock as time, dayTime } from "./times.js";
 import { api, json, toast, designById, playlistById, intervalLabel } from "./api.js";
 import { renderAll, refresh, setPage } from "./navigation.js";
 import { renderRules } from "./rules.js";
@@ -6,6 +7,7 @@ import { renderScreens, screenView, startDemo, stopDemo } from "./screens.js";
 import { openManage, pressScreen } from "./screen-settings.js";
 import { openPlaylist } from "./playlists.js";
 import { openScreenPage } from "./screen-page.js";
+import { closeBeside } from "./unsaved.js";
 
 /* "On this screen": what the selected screen shows, and the ways to change it.
    Actions are grouped by kind so they do not all look alike:
@@ -15,8 +17,6 @@ import { openScreenPage } from "./screen-page.js";
    - simulator strip: pretend presses of the round button, only for simulated screens */
 
 const picked = () => state.devices.filter(d => state.sel.has(d.id));
-const base = d => d.override?.assignment || d.assignment;
-const time = value => value ? new Date(value).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false }) : "";
 const post = (path, data) => api(path, json("POST", data));
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
 function button(parent, label, run, cls = "btn", iconId) {
@@ -32,8 +32,8 @@ function iconButton(parent, label, iconId, run) {
 
 export function screenStatus(d) {
   if (d.removing) return "Removing… (waiting for screen)";
+  if (d.available === false) return d.on_panel?.screen === "battery" ? "Battery empty" : "Out of reach";
   if (d.override || d.assignment?.rule_id) return d.assignment?.rule_id === "manual" ? "Temporary item" : "Rule active";
-  if (d.available === false) return "Out of reach";
   if (d.battery_percent != null && d.battery_percent <= 20) return "Battery " + d.battery_percent + "%";
   if (d.pending?.length) return "Waiting for screen";
   const pl = playlistById(base(d)?.playlist_id);
@@ -47,11 +47,22 @@ function statusTone(text) {
   if (/^▶/.test(text)) return "chip ok";
   return "chip";
 }
-export function undoToast(message, undo) {
+/* Why a frame is not heard from, as far as the app can tell, and what helps. */
+export function goneText(d) {
+  const seen = d.last_seen ? `Last seen ${dayTime(d.last_seen)}` : "Not seen yet", low = d.battery_percent != null && d.battery_percent <= 10 && !d.charging;
+  if (d.on_panel?.screen === "battery") return `${seen}. Its battery is empty. Charge it, then it goes on by itself.`;
+  if (low) return `${seen}, with ${d.battery_percent}% battery. It is probably empty now. Charge it, then it goes on by itself.`;
+  return `${seen}. Move it closer to your Wi-Fi or charge it, and tap its button.`;
+}
+/* The way back from a rule or a temporary item, named after what comes back. */
+export const backLabel = d => { const a = base(d); return a?.playlist_id ? "Back to playlist" : a?.item_id ? "Back to item" : "Stop showing this"; };
+/* A message with one thing to do about it, for ten seconds. */
+export function actionToast(message, label, run) {
   const t = $("#toast"); toast(message); clearTimeout(t._t);
-  const b = button(t, "Undo", async () => { clearTimeout(t._t); try { await undo(); toast("Change undone."); } catch (error) { toast(error.message); } }, "btn text undo");
+  const b = button(t, label, async () => { clearTimeout(t._t); t.classList.remove("show"); try { await run(); } catch (error) { toast(error.message); } }, "btn text undo");
   t._t = setTimeout(() => { b.remove(); t.classList.remove("show"); }, 10000);
 }
+export const undoToast = (message, undo) => actionToast(message, "Undo", async () => { await undo(); toast("Change undone."); });
 export async function assign(assignment, targets = picked()) {
   if (!targets.length) return;
   const result = await post("devices/assign", { device_ids: targets.map(d => d.id), assignment, offer_undo: true });
@@ -76,6 +87,7 @@ export function picker(devices, mode = "content") {
   dlg.innerHTML = `<form method="dialog" class="picker-sheet">
     <header class="picker-head"><div class="grow"><h2></h2><p class="hint"></p></div><button class="hbtn" value="cancel" aria-label="Close">${icon("x")}</button></header>
     <div class="seg picker-tabs" role="tablist" aria-label="Kind of content"></div>
+    <label class="search picker-find" hidden>${icon("search")}<input type="search" placeholder="Search" aria-label="Search these choices" autocomplete="off"></label>
     <div class="picker-grid" role="listbox"></div>
     <footer class="picker-foot"><div class="duration grow"></div><button class="btn text" value="cancel">Cancel</button></footer>
   </form>`;
@@ -85,6 +97,14 @@ export function picker(devices, mode = "content") {
   // Tiles in the shape of the screens they are for: upright when every one of them hangs in portrait.
   grid.classList.toggle("portrait", devices.length > 0 && devices.every(isPortrait));
   let selected = null, kind = "item";
+  const find = $(".picker-find", dlg), search = $("input", find);
+  search.onkeydown = e => { if (e.key === "Enter") e.preventDefault(); };
+  search.oninput = () => {
+    const q = search.value.trim().toLowerCase(), cards = [...grid.querySelectorAll(".choice-card[data-name]")];
+    cards.forEach(c => { c.hidden = !!q && !c.dataset.name.includes(q); });
+    grid.querySelectorAll(".choice-new").forEach(c => { c.hidden = !!q; });
+    $(".picker-none", grid)?.remove(); if (q && cards.every(c => c.hidden)) grid.append(el("p", "hint picker-none", "Nothing with that name."));
+  };
   const use = el("button", "btn pri", "Use"); use.type = "button"; use.disabled = true; foot.append(use);
 
   function preview(row) {
@@ -96,6 +116,7 @@ export function picker(devices, mode = "content") {
     for (const b of tabs.children) { const on = b.dataset.kind === type; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); }
     const rows = type === "playlist" ? state.playlists.filter(r => r.design_ids.length)
       : state.designs.filter(r => mode !== "split" || isPhoto(r));
+    search.value = ""; find.hidden = rows.length <= 8;
     // Something new instead: make it, upload it, or start a playlist; afterwards you are back on Screens.
     const create = (iconId, label, sub, run) => {
       const card = el("button", "choice-card choice-new"); card.type = "button";
@@ -110,7 +131,7 @@ export function picker(devices, mode = "content") {
     }
     for (const row of rows) {
       const thumbId = type === "playlist" ? row.design_ids[0] : row.id;
-      const card = el("button", "choice-card"); card.type = "button"; card.setAttribute("role", "option"); card.setAttribute("aria-selected", "false");
+      const card = el("button", "choice-card"); card.type = "button"; card.setAttribute("role", "option"); card.setAttribute("aria-selected", "false"); card.dataset.name = row.name.toLowerCase();
       card.innerHTML = `<img alt="" loading="lazy" src="${itemPreview(thumbId, devices.length === 1 ? devices[0] : null)}"><span class="name">${esc(row.name)}</span>` +
         (type === "playlist" ? `<span class="meta">${row.design_ids.length} items · ${esc(intervalLabel(row.interval_seconds))}</span>` : "");
       card.onclick = () => {
@@ -149,6 +170,7 @@ export function picker(devices, mode = "content") {
     } catch (e) { toast(e.message); use.disabled = false; }
   };
   dlg.onclose = () => { state.preview = null; dlg.remove(); renderAll(); };
+  closeBeside(dlg);
   fill("item"); dlg.showModal();
 }
 export async function command(d, data) { await post("devices/" + enc(d.id) + "/playback", data); await refresh("devices"); }
@@ -193,12 +215,12 @@ export function renderPanel() {
     else frame.append(el("span", "hint", "Nothing yet"));
     body.append(frame);
     const dl = el("dl", "sp-facts"); body.append(dl);
-    if (d.override) fact(dl, "Right now", (d.assignment?.rule_id === "manual" ? "Temporary item" : "Rule") + (d.override.waits_until ? ", as soon as the frame checks in" : d.override.expires_at ? " until " + time(d.override.expires_at) : ""));
+    if (d.override) fact(dl, "Right now", (d.assignment?.rule_id === "manual" ? "Temporary item" : "Rule") + (d.override.waits_until ? ", as soon as the frame checks in" : d.override.expires_at ? " until " + dayTime(d.override.expires_at) : ""));
     fact(dl, "Showing", d.current_item?.name || "Nothing");
     if (pl) {
       const dd = fact(dl, "Playlist", ""); dd.append(el("strong", "", pl.name), " · changes " + intervalLabel(pl.interval_seconds));
       if (items.length) {
-        fact(dl, "Next", d.paused || !pl.enabled ? "Paused" : d.playback?.next_id ? (designById(d.playback.next_id)?.name || "Item") + " at " + time(d.playback.next_at) : "This item stays");
+        fact(dl, "Next", d.paused || !pl.enabled ? "Paused" : d.playback?.next_id ? (designById(d.playback.next_id)?.name || "Item") + (d.playback.next_at ? " at " + dayTime(d.playback.next_at) : "") : "This item stays");
         const strip = el("div", "order-strip");
         items.forEach((id, i) => {
           const b = el("button", "order-dot", String(i + 1)); b.type = "button";
@@ -215,7 +237,7 @@ export function renderPanel() {
     const n = state.rules.filter(r => r.enabled && r.target_device_ids?.includes(d.id)).length;
     const r = fact(dl, "Rules", n ? n + (n === 1 ? " rule can interrupt" : " rules can interrupt") : "None can interrupt");
     if (n) inlineLink(r, "View", () => { state.ruleScreen = d.id; setPage("rules"); renderRules(); });
-    fact(dl, "Status", [d.last_seen ? "Seen " + time(d.last_seen) : "No check-in yet", d.battery_percent != null ? "battery " + d.battery_percent + "%" : "", isFrame(d) ? "over " + (isWifi(d) && d.last_link !== "bluetooth" ? "Wi-Fi" : "Bluetooth") : "simulated"].filter(Boolean).join(" · "));
+    fact(dl, "Status", [d.last_seen ? (d.available === false ? "Last seen " : "Seen ") + dayTime(d.last_seen) : "No check-in yet", d.battery_percent != null ? "battery " + d.battery_percent + "%" : "", isFrame(d) ? "over " + (isWifi(d) && d.last_link !== "bluetooth" ? "Wi-Fi" : "Bluetooth") : "simulated"].filter(Boolean).join(" · "));
   } else {
     const names = el("div", "sp-names"); devices.forEach(x => names.append(el("span", "chip", x.name))); body.append(names);
     const same = devices.every(x => JSON.stringify(base(x)) === JSON.stringify(base(d)));
@@ -226,7 +248,7 @@ export function renderPanel() {
   // A screen waiting to be cleared and removed: say so, and offer to keep it.
   if (single && d.removing) {
     const note = el("div", "banner sp-removing");
-    note.append(el("span", "grow", "This screen gets a blank image at its next check-in and is then removed. Check in now from Screen settings to finish sooner."));
+    note.append(el("span", "grow", "This screen gets a blank image at its next check-in and is then removed." + (isWifi(d) ? " Tap its button to finish sooner." : isFrame(d) ? "" : " Check in now from Screen settings to finish sooner.")));
     button(note, "Keep this screen", async () => {
       try { await post("devices/" + enc(d.id) + "/cancel-removal", {}); await refresh("devices", "playlists", "rules"); toast("The screen stays, with its content back."); }
       catch (error) { toast(error.message); }
@@ -240,7 +262,7 @@ export function renderPanel() {
   button(actions, "Change content", () => picker(devices), "btn pri", "edit");
   if (devices.length >= 2 && devices.length <= 4) button(actions, "Split a photo", () => picker(devices, "split"), "btn tint", "split");
   if (single) {
-    if (d.override) button(actions, "Back to playlist", () => command(d, { action: "return" }), "btn tint", "refresh");
+    if (d.override) button(actions, backLabel(d), () => command(d, { action: "return" }), "btn tint", "refresh");
     else button(actions, "Show something now", () => picker(devices, "temporary"), "btn tint", "show");
     if (pl) button(actions, d.paused ? "Resume" : "Pause", async () => {
       await command(d, { action: d.paused ? "resume" : "pause" });

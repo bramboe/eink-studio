@@ -16,10 +16,10 @@ from fastapi.responses import FileResponse, Response
 from eink_studio import (
     activity,
     battery_log,
-    child_lock,
     frame_network,
     insights,
     on_panel,
+    panel_marks,
     photo16,
     playlist_turns,
     wifi_frames,
@@ -61,14 +61,14 @@ from eink_studio.panels import (
     photo_style_compare,
     save_default_colour_style,
 )
-from eink_studio.render import COLOUR_STYLES, UNKNOWN_STYLE, lock_border, render_flat
+from eink_studio.render import COLOUR_STYLES, UNKNOWN_STYLE, render_flat
 from eink_studio.render.identify import identify_image
 from eink_studio.start_screen import app_address, save_app_address, start_screen, start_version
 
 from fastapi import APIRouter
 from eink_studio.designs_store import _design_path, _read_design, _save_simulator_state
 from eink_studio import ha_client
-from eink_studio.refresh import redraw_worded_items
+from eink_studio.refresh import redraw_worded_items, refresh_shown
 from eink_studio.render import words
 from eink_studio.storage import _read_json
 from eink_studio.scheduler import _detach_devices_from_playlists, _test_rule
@@ -931,7 +931,14 @@ def build_router(
         elif action == "toggle_pause":
             update_device(settings, device_id, {"paused": not device.get("paused", False)})
         elif action == "show_status":
-            update_device(settings, device_id, {"status_until": (now + timedelta(seconds=30)).isoformat()})
+            if wifi_frames.is_wifi_frame(device):  # on the panel itself, at this check-in or the next
+                update_device(settings, device_id, {"status_asked": now.isoformat()})
+            else:
+                update_device(
+                    settings, device_id, {"status_until": (now + timedelta(seconds=30)).isoformat()}
+                )
+        elif action == "refresh_now":
+            await refresh_shown(settings, device_id)
         update_device(settings, device_id, {"last_press": event})
         if settings.is_ha_app:
             await ha_client._ha_api_post(settings, "events/eink_studio_press", event)
@@ -1010,17 +1017,15 @@ def build_router(
     @router.get("/api/devices/{device_id}/preview")
     async def device_preview(device_id: str) -> Response:
         device = get_device(settings, device_id)
-        locked = child_lock.shown(device)
-        bordered = lock_border.on_preview if locked else bytes
         in_16 = photo16.preview_path(settings, device)
         path = in_16 or device_image_path(settings, device_id, "preview.png")
         if not path.is_file():
             start = start_screen(settings, get_device(settings, device_id))
             if start is None:
                 raise HTTPException(404, "This screen has no displayed item yet")
-            return Response(bordered(start.preview), media_type="image/png")
-        if locked:
-            return Response(bordered(path.read_bytes()), media_type="image/png")
+            return Response(panel_marks.on_preview(device, start.preview), media_type="image/png")
+        if panel_marks.marks(device):
+            return Response(panel_marks.on_preview(device, path.read_bytes()), media_type="image/png")
         return FileResponse(path, media_type="image/png")
 
     @router.get("/api/devices/{device_id}/panel-image")

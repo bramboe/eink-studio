@@ -19,6 +19,7 @@ from .config import Settings
 from .devices import CHECKIN_MINUTES
 from .gate import ask_app
 from .panels import PANELS
+from .schedule import DURATIONS
 from .render.templates import TEMPLATE_SPECS, WEATHER_DESIGNS
 
 _LOGGER = logging.getLogger(__name__)
@@ -876,6 +877,10 @@ async def save_playlist(call: Call, args: dict) -> Answer:
     return Answer(data, did=f"{'Changed' if old else 'Added'} the playlist {saved['name']}")
 
 
+# What a rule with entities waits for: one of these.
+_WAITS_FOR = ("to_state", "above", "below")
+
+
 @tool(
     "save_rule",
     "Prepare a rule",
@@ -887,16 +892,29 @@ async def save_playlist(call: Call, args: dict) -> Answer:
         "item": {"type": "string", "description": "Name or ID of the item to show"},
         "screens": _SCREENS,
         "at": {"type": "string", "description": "HH:MM, for a rule at a time of day"},
+        "days": {
+            "type": "array",
+            "items": {"type": "integer"},
+            "description": "Days for a rule at a time: 0 is Monday, 6 is Sunday. Leave out for every day",
+        },
         "entities": {
             "type": "array",
             "items": {"type": "string"},
             "description": "Entity IDs, instead of a time. find_sources lists them",
         },
         "to_state": {"type": "string", "description": "The state that starts the rule, such as on"},
+        "above": {
+            "type": "number",
+            "description": "Instead of to_state: starts when a sensor goes above this",
+        },
+        "below": {
+            "type": "number",
+            "description": "Instead of to_state: starts when a sensor goes below this",
+        },
         "match": {"type": "string", "enum": ["any", "all"]},
         "duration": {
             "type": "string",
-            "enum": ["60", "120", "600", "1800", "until_change"],
+            "enum": [*map(str, DURATIONS), "until_change"],
             "description": "Seconds, or until_change for a rule with entities",
         },
     },
@@ -912,16 +930,20 @@ async def save_rule(call: Call, args: dict) -> Answer:
     if args.get("at") and args.get("entities"):
         raise ToolError("A rule starts at a time or by entities, not both.")
     if args.get("at"):
-        trigger = {"type": "time", "at": args["at"]}
+        trigger = {"type": "time", "at": args["at"], "days": args.get("days")}
     elif args.get("entities"):
-        trigger = {"type": "state", "entity_ids": args["entities"], "to_state": args.get("to_state")}
-        trigger["match"] = args.get("match", "any")
+        trigger = {"type": "state", "entity_ids": args["entities"], "match": args.get("match", "any")}
+        trigger.update({key: args[key] for key in _WAITS_FOR if key in args})
     elif old:
         trigger = dict(old["trigger"])
         if trigger["type"] == "state":
-            trigger.update({key: args[key] for key in ("to_state", "match") if key in args})
+            if any(key in args for key in _WAITS_FOR):  # one of them, in place of what it was
+                trigger = {key: value for key, value in trigger.items() if key not in _WAITS_FOR}
+            trigger.update({key: args[key] for key in (*_WAITS_FOR, "match") if key in args})
+        elif "days" in args:
+            trigger["days"] = args["days"]
     else:
-        raise ToolError("Say when: a time (at), or entities with to_state.")
+        raise ToolError("Say when: a time (at), or entities with to_state, above or below.")
     payload = {"name": args.get("name", (old or {}).get("name")), "trigger": trigger, "enabled": False}
     payload["design_id"] = (
         (await call.pick_item(args["item"]))["id"] if args.get("item") else old["design_id"]
@@ -988,13 +1010,20 @@ async def update_screen(call: Call, args: dict) -> Answer:
 
 
 # ---------- calling them ----------
-_KINDS = {"string": str, "integer": int, "boolean": bool, "array": list, "object": dict}
+_KINDS = {
+    "string": str,
+    "integer": int,
+    "number": (int, float),
+    "boolean": bool,
+    "array": list,
+    "object": dict,
+}
 
 
 def _check(schema: dict, value, name: str) -> None:
     """The part of JSON Schema that the tools use."""
     kind = _KINDS[schema["type"]]
-    if not isinstance(value, kind) or (kind is int and isinstance(value, bool)):
+    if not isinstance(value, kind) or (kind is not bool and isinstance(value, bool)):
         raise ToolError(f"{name} must be of type {schema['type']}.")
     if "enum" in schema and value not in schema["enum"]:
         raise ToolError(f"{name} can be: {', '.join(str(option) for option in schema['enum'])}.")

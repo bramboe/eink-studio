@@ -180,11 +180,14 @@ void config_set_only_bluetooth(bool only) {
 
 void config_get_etag(char out[CONFIG_ETAG_MAX]) { read_str("etag", out, CONFIG_ETAG_MAX); }
 
-esp_err_t config_image_painted(const char *etag) {
+bool config_image_marked(void) { return config_get_splash() == SPLASH_NONE && read_u8("marked", 0) == 1; }
+
+esp_err_t config_image_painted(const char *etag, bool marked) {
     nvs_handle_t h;
     esp_err_t err = nvs_open(SPACE, NVS_READWRITE, &h);
     if (err != ESP_OK) return err;
     err = nvs_set_str(h, "etag", etag);
+    if (err == ESP_OK) err = nvs_set_u8(h, "marked", marked);
     if (err == ESP_OK) err = nvs_set_u8(h, "splash", SPLASH_NONE);
     return finish(h, err);
 }

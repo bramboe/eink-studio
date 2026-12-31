@@ -12,3 +12,4 @@
 void led_init(void);   // configure GPIO21 as an output; LED off
 void led_set(bool on); // drive the LED on/off
 void led_ack(void);    // one short blink (~80 ms), then off
+void led_missed(void); // three quick blinks: the press did not reach the app
