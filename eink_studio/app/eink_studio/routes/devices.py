@@ -149,7 +149,7 @@ def build_router(
     @router.delete("/api/devices/{device_id}/firmware-update")
     async def cancel_update(device_id: str):
         update = updates.for_screen(get_device(settings, device_id))
-        if update and update["state"] == "installing":
+        if update and update["state"] == "installing" and update["progress"] is not None:
             raise HTTPException(409, "The frame is already installing it")
         update_device(settings, device_id, {"firmware_update": None})
         return {"ok": True}

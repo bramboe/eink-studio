@@ -1334,7 +1334,8 @@ def test_update_firmware_over_wifi(page, app_url):
     expect(note).to_contain_text("fetches it at its next check-in")
     assert asked == ["POST", "DELETE", "POST"]
     for change, text in (
-        ({"state": "installing"}, "takes a few minutes"),
+        ({"state": "installing", "progress": 40}, "takes a few minutes"),
+        ({"progress": None}, "stopped halfway"),
         ({"state": "failed", "problem": "Nothing <b>changed</b>."}, "Nothing <b>changed</b>."),
         ({"state": None, "charge_first": True}, "at least 40%"),
         ({"how": "again"}, "Install it once more"),
@@ -1343,6 +1344,84 @@ def test_update_firmware_over_wifi(page, app_url):
         page.reload()
         expect(note).to_contain_text(text)
     expect(note.get_by_role("button")).to_have_count(0)
+    assert not errors
+
+
+def test_an_open_page_follows_the_frame(page, app_url):
+    """Nobody reloads the page while a frame updates, so what it says has to change by itself."""
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    row = {
+        "update": {"version": "0.1.9", "how": "wifi", "state": "waiting", "problem": None}
+        | {"charge_first": False, "progress": None},
+        "firmware": {"mode": "wifi", "version": "0.1.5"},
+        "battery_percent": 80,
+        "last_seen": "2026-12-31T09:00:00+00:00",
+        "next_checkin": "2099-01-01T10:30:00+00:00",
+        "waiting_for_checkin": True,
+    }
+
+    def devices(route):
+        rows = route.fetch().json()
+        rows[0] |= row
+        route.fulfill(json=rows)
+
+    page.route("**/api/devices", devices)
+    page.clock.install()
+    page.goto(app_url)
+    expect(page.locator("#greeting")).to_be_visible()
+    screen = page.evaluate("fetch('api/devices').then(r => r.json()).then(d => d[0].id)")
+    page.evaluate(f"location.hash = '#/screens/{screen}'")
+    note = page.locator(".sdp-update")
+    expect(note).to_contain_text("fetches it at its next check-in")
+
+    expect(page.locator(".sdp-meta")).to_contain_text("next at")
+
+    # It checked in: the page says so within seconds, and the button with the focus keeps it.
+    page.get_by_role("button", name="Identify").focus()
+    row["update"] |= {"progress": 0}
+    page.clock.run_for(6000)
+    expect(note).to_contain_text("Installing firmware 0.1.9.")
+    expect(note.get_by_role("button")).to_have_count(0)
+    expect(page.get_by_role("button", name="Identify")).to_be_focused()
+    expect(page.locator("#screen-detail")).to_contain_text("gets this after its firmware update")
+    expect(page.locator("#screen-detail")).not_to_contain_text("Tap its button")
+    expect(page.locator(".sdp-meta")).not_to_contain_text("next at")
+    row["update"] |= {"state": "installing", "progress": 40}
+    page.clock.run_for(6000)
+    expect(note).to_contain_text("40%")
+    expect(note.get_by_role("progressbar")).to_have_attribute("value", "40")
+    row["update"] |= {"progress": 100}
+    page.clock.run_for(6000)
+    expect(note).to_contain_text("restarts by itself")
+
+    # An open menu stays; the page follows once it is closed.
+    page.get_by_role("button", name=re.compile("^More for")).click()
+    row |= {"update": None, "firmware": {"mode": "wifi", "version": "0.1.9"}}
+    page.clock.run_for(6000)
+    expect(page.locator(".menu")).to_be_visible()
+    expect(note).to_be_visible()
+    page.keyboard.press("Escape")
+    page.clock.run_for(31000)
+    expect(note).to_have_count(0)
+    expect(page.locator("#screen-detail")).to_contain_text("E-Ink Studio 0.1.9")
+
+    # A form keeps what is in it, while the line above it follows.
+    page.get_by_role("tab", name="Display").click()
+    form = page.locator("#screen-detail form")
+    form.evaluate("form => { form.mark = true; }")
+    row["last_seen"] = "2026-12-31T10:15:00+00:00"
+    minutes = page.evaluate("new Date('2026-12-31T10:15:00Z').getMinutes()")
+    page.clock.run_for(31000)
+    expect(page.locator(".sdp-meta")).to_contain_text(re.compile(rf"checked in at \d\d:{minutes:02d}"))
+    assert form.evaluate("form => form.mark === true")
+
+    # Home follows too.
+    page.evaluate("location.hash = '#/home'")
+    page.locator("[data-page=dash]").first.click()
+    row["update"] = {"version": "0.2.0", "how": "wifi", "state": "failed", "problem": "Nothing changed."}
+    page.clock.run_for(31000)
+    expect(page.locator(".att-row", has_text="was not updated")).to_be_visible()
     assert not errors
 
 
@@ -1493,6 +1572,10 @@ def test_update_all_frames(page, app_url):
     expect(note.get_by_role("button")).to_have_count(0)
     expect(page.locator("#toast")).to_contain_text("2 frames will update at the next check-in.")
     assert asked == ["POST"]
+    updates[0]["progress"] = 0
+    page.reload()
+    expect(note).to_contain_text("Installing now: One.")
+    expect(note).to_contain_text("Starts at the next check-in: Two.")
     assert not errors
 
 

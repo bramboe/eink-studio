@@ -11,6 +11,7 @@ import { openManage, pressScreen, impactOf, connectionChoices, actionPairs, acti
 import { haMode } from "./library.js";
 import { loadEntities } from "./editor.js";
 import { openRestore } from "./add-screen.js";
+import { isUpdating } from "./updates.js";
 
 /* One screen on its own page: Overview (what it shows, what comes next, details), Content (its playlist
    or item), Display (how and when it updates), Button (what a press does) and Activity (what happened). Opened from Home and
@@ -46,12 +47,21 @@ export function renderScreenPage() {
   ({ overview, content, display, button: buttonTab, activity: activityTab })[state.screenTab](d, body);
 }
 
+/* After a check-in. A form stays as it is, and so does the line about Identify until the frame has been here. */
+let seen = null;
+export function syncScreenPage() {
+  const box = $("#screen-detail"), d = current(), note = $(".sdp-ident", box), before = seen;
+  if (state.page === "screen" && d && $("form", box)) renderHead(d); else renderScreenPage();
+  if (note && !note.hidden && d?.last_seen === before) $(".sdp-ident", box)?.replaceWith(note);
+}
+
 function renderHead(d) {
+  seen = d.last_seen;
   const box = $("#screen-detail"), wrap = $(".sdp-head-wrap", box), status = screenStatus(d);
   const pl = playlistById(base(d)?.playlist_id);
   wrap.innerHTML = `<nav class="sdp-crumb" aria-label="Breadcrumb"><button type="button" class="link-btn" data-crumb>Screens</button><span aria-hidden="true">/</span><span>${esc(d.name)}</span></nav>
     <div class="sdp-head"><div class="grow sdp-title"><div class="sdp-name"><h1>${esc(d.name)}</h1><span class="${statusChip(status)}">${esc(status)}</span><span class="chip">${esc(panelOf(d).colour_label)}</span></div>
-    <p class="sdp-meta">${esc([modelOf(d), connectionOf(d), d.last_seen ? "checked in at " + time(d.last_seen) : "no check-in yet", d.next_checkin && Date.parse(d.next_checkin) > Date.now() ? "next at " + time(d.next_checkin) : ""].filter(Boolean).join(" · "))}</p>
+    <p class="sdp-meta">${esc([modelOf(d), connectionOf(d), d.last_seen ? "checked in at " + time(d.last_seen) : "no check-in yet", !isUpdating(d.update) && d.next_checkin && Date.parse(d.next_checkin) > Date.now() ? "next at " + time(d.next_checkin) : ""].filter(Boolean).join(" · "))}</p>
     <p class="sdp-ident" hidden></p></div>
     <div class="sdp-actions"><button type="button" class="btn more" aria-label="More for ${esc(d.name)}" aria-haspopup="menu">⋯</button><button type="button" class="btn outline" data-identify>Identify</button><button type="button" class="btn pri" data-now>${d.override ? "Back to " + (pl ? "playlist" : "item") : "Show something now"}</button></div></div>`;
   $("[data-crumb]", wrap).onclick = () => setPage("home");
@@ -112,9 +122,13 @@ function updateNote(d) {
   };
   const start = label => act(label, "POST", "The frame updates at its next check-in.");
   if (u.how === "again") say(`Firmware ${u.version} is available.`, "The version on this frame cannot take it over Wi-Fi. Install it once more by hand; after that, updates arrive over Wi-Fi again. Do not remove this screen, so it keeps its name and content. Installed over Bluetooth? Hold the button for 20 seconds until the original firmware is back, open Add screen and install the firmware. Then choose Change Wi-Fi there. Installed over USB? The app cannot replace that version; it has to be installed from a computer.");
-  else if (u.state === "installing") say(`Installing firmware ${u.version}.`, "This takes a few minutes. The frame keeps showing its image and restarts by itself.");
-  else if (u.state === "waiting") {
-    say(`Firmware ${u.version} is ready.`, u.charge_first ? "The frame waits until its battery is at 40% or more. Charge it." : "The frame fetches it at its next check-in. Tap its button to start now.");
+  else if (isUpdating(u)) {
+    say(`Installing firmware ${u.version}.`, u.progress === 100 ? "The frame has all of it and restarts by itself." : "This takes a few minutes. The frame keeps showing its image and restarts by itself.");
+    const bar = el("progress"); bar.max = 100; bar.value = u.progress; bar.setAttribute("aria-label", "Firmware on the frame");
+    box.append(bar, el("span", "hint", u.progress + "%"));
+  } else if (u.state === "waiting" || u.state === "installing") {
+    const halfway = u.state === "installing";
+    say(halfway ? "The update stopped halfway." : `Firmware ${u.version} is ready.`, u.charge_first ? "The frame waits until its battery is at 40% or more. Charge it." : `The frame ${halfway ? "starts again" : "fetches it"} at its next check-in. Tap its button to start now.`);
     act("Cancel", "DELETE", "The update is cancelled.");
   } else if (u.state === "failed") { say("The frame was not updated.", u.problem); start("Try again"); }
   else {
@@ -166,7 +180,7 @@ function overview(d, body) {
   }
   if (d.waiting_for_checkin && !d.removing) {
     const due = d.next_checkin && Date.parse(d.next_checkin) > Date.now() ? ", around " + time(d.next_checkin) : "";
-    main.append(el("p", "banner", d.last_seen && d.next_checkin ? `The frame gets this at its next check-in${due}. Tap its button to wake it now.` : "Waiting for the frame to connect. It calls again within a minute or so; tap its button to wake it now."));
+    main.append(el("p", "banner", isUpdating(d.update) ? "The frame gets this after its firmware update." : d.last_seen && d.next_checkin ? `The frame gets this at its next check-in${due}. Tap its button to wake it now.` : "Waiting for the frame to connect. It calls again within a minute or so; tap its button to wake it now."));
   }
   const update = updateNote(d); if (update) main.append(update);
   const restarts = restartNote(d); if (restarts) main.append(restarts);

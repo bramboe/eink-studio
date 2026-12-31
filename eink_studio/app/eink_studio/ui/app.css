@@ -1227,6 +1227,8 @@ body[data-page=playlists] .content-head [data-upload],body[data-page=playlists] 
 #frame-updates[hidden]{display:none}
 #frame-updates p{white-space:pre-line}
 .sdp-send p{margin:0;flex:1 1 240px}
+.sdp-update progress{flex:0 1 160px;height:6px;accent-color:var(--primary)}
+.sdp-update progress+.hint{min-width:4ch;font-variant-numeric:tabular-nums}
 /* Three buttons do not fit beside each other on a phone. */
 @media (max-width:480px){#playlist-dialog .sheet-foot{flex-wrap:wrap}#playlist-dialog .sheet-foot .muted:empty{display:none}#playlist-dialog .sheet-foot .btn:not(.text){flex:1 1 auto}}
 /* Fewer device pixels than the panel has: smooth, or thin strokes of small digits drop out of the preview. */

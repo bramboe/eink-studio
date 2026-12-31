@@ -7,10 +7,11 @@ import { renderPlaylists } from "./playlists.js";
 import { renderRules } from "./rules.js";
 import { renderDash, syncViewToggles } from "./home.js";
 import { renderSideSources } from "./sources-nav.js";
-import { openScreenPage, renderScreenPage } from "./screen-page.js";
+import { openScreenPage, renderScreenPage, syncScreenPage } from "./screen-page.js";
 import { picker } from "./on-screen.js";
 import { renderVaultCards } from "./add-content.js";
 import { renderInsights } from "./insights.js";
+import { openMenu } from "./menu.js";
 import { firstRoute, onBack, writeRoute } from "./routes.js";
 
 /* ---------- navigation ----------
@@ -95,6 +96,25 @@ async function refresh(...keys) {
   keys.forEach((k, i) => { state[k] = values[i]; });
   renderAll();
 }
+/* What the frames did since the last look. Home and the page of a screen show it too, once nobody is busy there. */
+let drawnAt = 0, behind = false;
+async function syncDevices() {
+  const before = state.devices, now = await api("devices");
+  if (state.devices !== before) return; // you did something in the meantime, and that is newer
+  const changed = JSON.stringify(now) !== JSON.stringify(before);
+  state.devices = now; behind ||= changed;
+  if (changed || Date.now() - drawnAt >= 30000) { drawnAt = Date.now(); renderScreens(); renderPanel(); }
+  if (!behind || openMenu || $("dialog[open], .att-row button:disabled, .wl-step button:disabled, .sdp-send button:disabled")) return;
+  behind = false;
+  keepFocus(() => { renderDash(); syncScreenPage(); });
+}
+/* Drawing again replaces the buttons. Whoever was on one with the keyboard stays on it. */
+const nameOf = n => (n.closest(".att-row, .wl-step")?.querySelector("b")?.textContent || "") + (n.getAttribute("aria-label") || n.textContent.trim().replace(/\s*\d+$/, ""));
+function keepFocus(draw) {
+  const held = document.activeElement, box = held?.closest("#page-dash, #screen-detail"), name = box && nameOf(held);
+  draw();
+  if (box && !held.isConnected) [...box.querySelectorAll(held.tagName)].find(n => nameOf(n) === name)?.focus({ preventScroll: true });
+}
 /* Screens always has a screen selected: the first one, unless you picked another. */
 function defaultSelection() {
   if (state.page === "home" && state.devices.length && !state.sel.size) state.sel = new Set([state.devices[0].id]);
@@ -113,4 +133,4 @@ function openSources(card = "#set-sources") {
   requestAnimationFrame(() => $(card)?.scrollIntoView({ block: "start" }));
 }
 
-export { openSources, setPage, renderAll, refresh, setView, loadAll };
+export { openSources, setPage, renderAll, refresh, syncDevices, setView, loadAll };
