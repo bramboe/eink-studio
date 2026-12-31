@@ -7,6 +7,7 @@ import io
 import json
 import sys
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
@@ -198,9 +199,10 @@ class StatusTests(Locked, Paired, unittest.TestCase):
         self.assertEqual(status_screen.every(60), "Every hour")
         self.assertEqual(status_screen.every(360), "Every 6 hours")
         self.assertEqual(status_screen.every(90), "Every 90 minutes")
-        self.assertEqual(status_screen.when("2026-12-09T09:05:00+00:00", START), "10:05")
-        self.assertEqual(status_screen.when("2026-12-07T09:05:00+00:00", START), "7 December, 10:05")
-        self.assertIsNone(status_screen.when(None, START))
+        now = datetime(2026, 12, 9, 12, tzinfo=timezone(timedelta(hours=1)))  # whatever zone the tests run in
+        self.assertEqual(status_screen.when("2026-12-09T09:05:00+00:00", now), "10:05")
+        self.assertEqual(status_screen.when("2026-12-07T09:05:00+00:00", now), "7 December, 10:05")
+        self.assertIsNone(status_screen.when(None, now))
 
     def test_a_simulated_screen_shows_it_in_the_app(self):
         self.client.post(
