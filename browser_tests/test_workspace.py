@@ -1401,6 +1401,62 @@ def test_photos_in_16_shades(page, app_url):
     assert not errors
 
 
+def test_the_child_lock(page, app_url):
+    """Only a frame that can do it gets a switch that works, and its picture is fetched again with the border."""
+    errors, saved = [], []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    frame = {"child_lock": False, "child_lock_shown": False}
+
+    def devices(route):
+        rows = route.fetch().json()
+        rows[0] |= {"firmware": {"mode": "wifi", "version": "0.1.16"}, "double_press": True, **frame}
+        rows[0] |= {"updated_at": "2026-12-31T12:00:00+00:00"}
+        route.fulfill(json=rows)
+
+    def settings(route):
+        saved.append(route.request.post_data_json["child_lock"])
+        route.fallback()
+
+    page.route("**/api/devices", devices)
+    page.route("**/api/devices/*/settings", settings)
+    page.goto(app_url)
+    screen = page.evaluate("fetch('api/devices').then(r => r.json()).then(d => d[0].id)")
+    detail = page.locator("#screen-detail")
+    lock = detail.get_by_label("Lock this button for children")
+
+    def open_button():
+        page.goto(f"{app_url}/#/screens/{screen}/button")
+        page.reload()
+        expect(lock).to_be_visible()
+
+    open_button()
+    expect(lock).to_be_disabled()
+    expect(detail).to_contain_text("Needs newer firmware on this frame.")
+    frame["child_lock"] = True
+    open_button()
+    expect(lock).not_to_be_checked()
+    expect(detail).to_contain_text("A thin yellow border on the screen shows that the lock is on.")
+    lock.check()
+    detail.get_by_role("button", name="Save").click()
+    expect(page.locator("#toast")).to_contain_text("aved")
+    assert saved == [True]
+    frame["child_lock_shown"] = True
+    open_button()
+    expect(lock).to_be_checked()
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+    page.goto(f"{app_url}/#/screens/{screen}")
+    page.reload()
+    expect(page.locator("#screen-detail .sdp-panel img")).to_have_attribute("src", re.compile("&lock=1$"))
+    frame["child_lock"] = False  # it went back to older firmware: turning it off still works
+    open_button()
+    lock.uncheck()
+    detail.get_by_role("button", name="Save").click()
+    expect(page.locator("#toast")).to_contain_text("aved")
+    assert saved == [True, False]
+    assert not errors
+
+
 def test_update_all_frames(page, app_url):
     """One button for every frame that can update now, on Home and on Screens; the others say what they need."""
     errors, asked = [], []

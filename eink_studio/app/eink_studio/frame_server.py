@@ -21,6 +21,7 @@ from . import (
     __version__,
     ahead,
     battery_log,
+    child_lock,
     frame_network,
     frame_restarts,
     insights,
@@ -36,6 +37,7 @@ from .frame_updates import Updates
 from .on_panel import etag_of
 from .render import FRAME_BYTES, render_flat, upside_down
 from .render.identify import identify_image
+from .render.lock_border import with_border
 from .render.shades import shades_upside_down
 from .render.updating import with_updating_label
 from .start_screen import start_screen
@@ -124,6 +126,8 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
         # The frame draws this first and fetches the firmware after it.
         if shown != "identify" and len(data) == FRAME_BYTES and updates.starts_now(device):
             data = with_updating_label(data, device["settings"].get("orientation") == "portrait")
+        if shown != "identify" and len(data) == FRAME_BYTES and child_lock.shown(device):
+            data = with_border(data)
         # This firmware does not turn the image itself, so an upside-down frame gets it turned.
         return (upside_down(data) if device["settings"]["rotate_180"] else data), shown
 
@@ -132,6 +136,7 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
         on_screen = shown == get_device_state(settings, device["id"]).get("updated_at")
         if data is None or not on_screen or updates.starts_now(device):
             return None
+        data = with_border(data) if child_lock.shown(device) else data
         return shades_upside_down(data) if device["settings"]["rotate_180"] else data
 
     async def next_turns(device: dict, able: bool, patience: float) -> dict | None:
@@ -284,7 +289,7 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
 
     def take_report(device: dict, payload: dict, over: str, coming: dict | None = None) -> dict:
         """`coming`: what comes next on this screen, for a visit that cannot bring a new list of it."""
-        labelled = updates.starts_now(device)
+        labelled, bordered = updates.starts_now(device), child_lock.shown(device)
         seen = {"rssi": _number(payload.get("rssi"), -127, 0), "last_link": over}
         seen["bluetooth"] = payload.get("bluetooth") is True or over == "bluetooth"
         seen["double_press"] = payload.get("double_press") is True
@@ -292,6 +297,7 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
         # answer to this report makes a frame forget that when the setting is off.
         seen["photo16"] = payload.get("photo16") is True
         seen["photo16_stopped"] = payload.get("photo16_stopped") is True and device["settings"]["photo16"]
+        seen["child_lock"] = child_lock.reported(device, payload, over)
         battery = _number(payload.get("battery_pct"), 0, 100)
         # Older firmware only knows the percentage.
         seen["battery_mv"] = _number(payload.get("battery_mv"), 1, 9999)
@@ -340,6 +346,8 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
         remember, offer = updates.after_report(device, payload.get("update_error"))
         if labelled and not offer:
             seconds = min(seconds, 60)  # it stopped: come back soon for the image without the label
+        if bordered != child_lock.shown(device):
+            seconds = min(seconds, 60)  # its firmware is new here, and the image still without the border
         wishes = frame_network.wishes(settings, device, payload)
         network = wishes.get("network")
         if network and "box" not in network and device.get("network_asked") != network["id"]:
@@ -363,6 +371,7 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
                 # Without it the frame need not wait for a second press.
                 "double_press": device["settings"]["button"]["double"]["action"] != "none",
                 "photo16": device["settings"]["photo16"],
+                "child_lock": device["settings"]["child_lock"],
                 **wishes,
             },
             "next_poll_s": seconds,

@@ -11,7 +11,7 @@ from pathlib import Path
 from fastapi import HTTPException
 from PIL import Image
 
-from . import activity, insights, photo16, wifi_frames
+from . import activity, child_lock, insights, photo16, wifi_frames
 from .config import Settings
 from .storage import _read_json as _read, write_json as _write, transaction
 from .panels import DEFAULT_PANEL, ORIENTATIONS, PANELS, design_render, design_slice, panel_for, screen_photo
@@ -44,6 +44,7 @@ def initial_settings(settings: Settings) -> dict:
         "rotate_180": False,
         "orientation": "landscape",
         "photo16": False,
+        "child_lock": False,
         "button": {
             "single": {"action": "next_item"},
             "double": {"action": "show_status"},
@@ -155,7 +156,9 @@ def update_settings(settings: Settings, device_id: str, values: dict) -> dict:
         or values["checkin_minutes"] not in CHECKIN_MINUTES
         or values["connection"] not in panel_for(device)["connections"]
         or values["led"] not in ("on_press", "off")
-        or any(type(values[key]) is not bool for key in ("wake_on_motion", "rotate_180", "photo16"))
+        or any(
+            type(values[key]) is not bool for key in ("wake_on_motion", "rotate_180", "photo16", "child_lock")
+        )
         or values["orientation"] not in ORIENTATIONS
     ):
         raise HTTPException(422, "Invalid screen settings")
@@ -259,6 +262,7 @@ def _load_inventory(settings: Settings) -> list[dict]:
         item.setdefault("settings", initial_settings(settings))
         item["settings"].setdefault("orientation", "landscape")
         item["settings"].setdefault("photo16", False)
+        item["settings"].setdefault("child_lock", False)
         item.setdefault("applied_settings_version", item["settings"]["version"])
         item.setdefault("firmware", {"mode": "simulator", "version": None})
         item.setdefault("area_id", None)
@@ -336,6 +340,7 @@ def list_devices(settings: Settings) -> list[dict]:
                 "charging": device.get("charging"),
                 "ahead": _goes_on(device),
                 "photo16_shown": photo16.on_preview(settings, device),
+                "child_lock_shown": child_lock.shown(device),
                 "last_seen": device.get("last_seen") or state.get("updated_at"),
                 "expected_checkin_seconds": device["settings"]["checkin_minutes"] * 60,
                 "pending": device.get("pending", []),

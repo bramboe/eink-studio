@@ -24,6 +24,9 @@ btn_gesture_t power_boot_gesture(bool has_original, bool may_double);
 // The same for a press while the frame is awake; waits until it is released.
 btn_gesture_t power_press_now(bool has_original, bool may_double);
 
+// Holding does nothing now, unless there is a computer: then the light should not promise anything either.
+void power_lock_button(bool locked);
+
 // Watch for a quick second press from the moment the button wakes the frame.
 void power_watch_button(bool watch);
 

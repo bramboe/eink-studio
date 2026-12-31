@@ -41,6 +41,7 @@ static update_offer_t s_offer;
 static bool s_offered;
 RTC_DATA_ATTR static uint16_t s_moves;   // since the app last heard
 RTC_DATA_ATTR static bool s_no_double;   // kept while the frame sleeps; after any other start it waits
+RTC_DATA_ATTR static bool s_lock;
 RTC_DATA_ATTR static box_keys_t s_keys;  // for a new network, from when the app has one until it is here
 RTC_DATA_ATTR static bool s_keys_made;
 RTC_DATA_ATTR static uint32_t s_awake_ms;   // how long the last visit kept the frame awake
@@ -318,6 +319,7 @@ static char *make_report(press_t press, const char *problem, int rssi, bool brie
     cJSON_AddTrueToObject(body, "double_press");   // and knows this press
     cJSON_AddBoolToObject(body, "photo16", epd_photo_known());   // and draws photos in 16 shades on this panel
     if (epd_photo_stopped()) cJSON_AddTrueToObject(body, "photo16_stopped");   // but that kept going wrong
+    if (!brief) cJSON_AddTrueToObject(body, "child_lock");   // and can lock its button
     if (problem) cJSON_AddStringToObject(body, "update_error", problem);
     if (ahead_told(ahead)[0]) cJSON_AddStringToObject(body, "ahead", ahead);
     add_network(body);
@@ -385,6 +387,8 @@ static void take_wishes(const cJSON *json, const char *problem, uint32_t *next_s
     if (cJSON_IsNumber(sleep) && sleep->valueint > 0) config_set_sleep_s((uint32_t)sleep->valueint);
     if (cJSON_IsString(connection)) config_set_only_bluetooth(!strcmp(connection->valuestring, "ble"));
     if (cJSON_IsBool(twice)) s_no_double = cJSON_IsFalse(twice);
+    // An app that does not name the lock cannot take it off either.
+    if (config) s_lock = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(config, "child_lock"));
     if (cJSON_IsFalse(photos)) epd_photo_forgive();
     if (cJSON_IsNumber(next) && next->valueint > 0) *next_s = (uint32_t)next->valueint;
     if (cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(json, "ahead"))) ahead_forget();   // something else comes now
@@ -529,6 +533,7 @@ static int get_part(void *with, unsigned part, uint8_t *out, size_t cap) {
 }
 
 bool app_link_wants_double(void) { return !s_no_double; }
+bool app_link_wants_lock(void) { return s_lock; }
 
 bool app_link_update_offered(void) { return s_offered; }
 
