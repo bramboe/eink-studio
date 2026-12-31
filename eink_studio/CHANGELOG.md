@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.1.74
+
+### Added
+- *Adjust crop* for a photo that is split over screens. You see the photo as the screens show it together, with a line where one screen ends and the next begins. Drag to move it, zoom to cut it closer, before the photo goes to the screens or afterwards.
+- A small red battery on the image of a frame on Wi-Fi from 20% down, until it is charged.
+- *Show status* works on real frames: a press puts the battery, signal and content on the panel for about two minutes.
+- Rules for chosen days of the week, for a number that goes above or below a limit, and for persons and switches. A rule can also show its item for 1, 2 or 4 hours.
+- Add several photos at once.
+- *Settings → Library* saves your items, playlists and rules in one file, and brings such a file in. Bringing in only adds.
+- *Undo* for an hour after you delete a playlist or a rule, and a search field when you choose from many items.
+- Firmware 0.1.17 for the frames. Three quick blinks tell that a press did not reach the app. After a day without the app, an image gets a small cross in a circle.
+
+### Changed
+- Every setting of a screen has one place. *Screen settings* has the name, the area and maintenance; the rest is on the *Display* and *Button* tabs. Options that did nothing on a real frame are gone.
+- Windows ask before they drop what you typed. *Cancel* in the photo editor puts the photo back as it was.
+- The app says when it does not answer. A frame that stays away is *Out of reach*, with when it was last seen and how full its battery was.
+- On a phone, a tap selects one screen. *Select several* is there for more.
+
+### Fixed
+- A photo split over screens is no longer stretched. It is cut to the shape of the screens together.
+- After the app or Home Assistant was off, a playlist goes on where the frame is. Before, the app went on where it had stopped, and the frame went back to images it had already shown.
+- A frame that goes on with its playlist by itself shows each item on time, not half a minute late (firmware 0.1.17).
+- *Screen settings* told you to hold the button for 20 seconds to set up Wi-Fi again. It is 10 seconds; 20 seconds brings the original program back.
+- A rule without a screen can no longer be switched on, and quiet hours need both a start and an end.
+
+### Good to know
+- Playlists without Wi-Fi were tried on a real frame with firmware 0.1.15: every image in the right order, also while the app was off for a quarter of an hour. The rest of this version, and firmware 0.1.16 and 0.1.17, have not been on a real frame yet, so update one frame first.
+- Frames with 0.1.13 or newer can get the firmware over Wi-Fi: use *Update firmware* on the page of the screen. Older frames need one installation by hand first.
+- A photo that was already split over screens stays stretched until you show it again or adjust its crop. The space between two frames is not left out of the picture yet.
+- The integration only has a new version number. Home Assistant asks for a restart, but everything keeps working until then if you restarted it after 0.1.72.
+
 ## 0.1.73
 
 ### Added
