@@ -5,6 +5,11 @@ import { refresh } from "./navigation.js";
 /* Firmware over Wi-Fi for every frame at once. A frame that failed keeps its own "Try again", next to the reason. */
 const names = list => new Intl.ListFormat("en").format(list.map(d => d.name));
 const withUpdate = () => state.devices.filter(d => d.update && !d.removing);
+/* The frame is fetching it now. The app hears of that at the visit that starts it, before the first part. */
+export const isUpdating = u => u?.progress != null;
+const startsLater = u => ["waiting", "installing"].includes(u.state) && !isUpdating(u); // "installing": it stopped halfway
+/* Something can happen at any moment, so look more often. */
+export const updatesGoOn = () => withUpdate().some(d => isUpdating(d.update) || startsLater(d.update) && !d.update.charge_first);
 export const readyToUpdate = () => withUpdate().filter(d => d.update.how === "wifi" && !d.update.state && !d.update.charge_first);
 export async function updateAll() {
   const { asked } = await api("firmware-updates", { method: "POST" });
@@ -14,8 +19,8 @@ export async function updateAll() {
 export function renderUpdates() {
   const box = $("#frame-updates"), all = withUpdate(), ready = readyToUpdate();
   const pick = test => all.filter(d => d.update.how === "wifi" && test(d.update));
-  const installing = pick(u => u.state === "installing"), waiting = pick(u => u.state === "waiting" && !u.charge_first);
-  const failed = pick(u => u.state === "failed"), charge = pick(u => u.charge_first && u.state !== "failed" && u.state !== "installing");
+  const installing = pick(isUpdating), waiting = pick(u => startsLater(u) && !u.charge_first);
+  const failed = pick(u => u.state === "failed"), charge = pick(u => u.charge_first && u.state !== "failed" && !isUpdating(u));
   const again = all.filter(d => d.update.how === "again");
   box.hidden = !all.length; if (!all.length) return;
   const lines = [

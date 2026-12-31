@@ -266,11 +266,11 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
         device = screen_for(request, frame_id)
         text = request.query_params.get("part", "")
         number = int(text) if text.isascii() and text.isdigit() and len(text) < 5 else -1
-        asked, update = device.get("firmware_update"), updates.for_screen(device)
+        update = updates.for_screen(device)
         data = updates.part(number) if number >= 0 else b""
         if not data or not update or update["state"] not in ("waiting", "installing"):
             raise HTTPException(404, "There is no firmware for this frame")
-        changed = updates.after_part(asked, number)
+        changed = updates.after_part(device, number)
         if changed:
             update_device(settings, device["id"], {"firmware_update": changed})
         return Response(data, media_type="application/octet-stream")

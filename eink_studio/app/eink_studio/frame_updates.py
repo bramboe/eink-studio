@@ -8,6 +8,7 @@ is not in the app, so somebody who takes over the app still cannot put a program
 from __future__ import annotations
 
 import re
+import time
 from datetime import datetime, timezone
 
 from . import wifi_frames
@@ -17,6 +18,7 @@ PART = 28672  # UPDATE_PART in the firmware
 FIRST = (0, 1, 13)  # older versions trust a signing key that was lost, and before 0.1.5 there were no updates
 MIN_BATTERY = 40
 TRIES = 3
+QUIET = 180  # seconds; a frame that asks for nothing this long does not go on before its next visit
 
 PROBLEMS = {
     "version": "The frame already has this version or a newer one.",
@@ -41,6 +43,8 @@ def numbers(version) -> tuple[int, ...] | None:
 class Updates:
     def __init__(self, load=bundled_firmware) -> None:
         self._load, self._offer, self._image = load, None, b""
+        # Which frames fetch it right now: {id: (when it was asked for, percent, when it last asked for a part)}.
+        self._busy: dict[str, tuple[str | None, int, float]] = {}
 
     def offer(self) -> dict | None:
         """What a frame needs to know about the firmware in the app, or None when it cannot go over Wi-Fi."""
@@ -61,13 +65,22 @@ class Updates:
         return (len(self._image) - 1) // PART
 
     def for_screen(self, device: dict) -> dict | None:
-        """What the app shows: {"version", "how": "wifi" | "again", "state", "problem"}. None: nothing newer."""
+        """What the app shows: {"version", "how": "wifi" | "again", "state", "problem", "progress"}.
+
+        None: nothing newer. "progress" is a percentage from the visit that starts the update, so before the first part.
+        """
         offer = self.offer()
         now = numbers((device.get("firmware") or {}).get("version"))
         if not offer or not wifi_frames.is_wifi_frame(device) or not now or now >= numbers(offer["version"]):
             return None
         if now < FIRST:
-            return {"version": offer["version"], "how": "again", "state": None, "problem": None}
+            return {
+                "version": offer["version"],
+                "how": "again",
+                "state": None,
+                "problem": None,
+                "progress": None,
+            }
         asked = device.get("firmware_update") or {}
         if asked.get("version") != offer["version"]:
             asked = {}
@@ -80,7 +93,22 @@ class Updates:
             if asked.get("problem")
             else None,
             "charge_first": battery is not None and battery < MIN_BATTERY,
+            "progress": self._progress(device["id"], asked),
         }
+
+    def _progress(self, device_id: str, asked: dict) -> int | None:
+        if asked.get("state") not in ("waiting", "installing"):
+            return None
+        if asked.get("complete"):
+            return 100
+        asked_at, percent, heard = self._busy.get(device_id, (None, 0, 0.0))
+        if asked_at is None or asked_at != asked.get("asked_at") or time.monotonic() - heard > QUIET:
+            return None
+        return percent
+
+    def _goes_on(self, device: dict, percent: int) -> None:
+        asked_at = device["firmware_update"].get("asked_at")
+        self._busy[device["id"]] = (asked_at, percent, time.monotonic())
 
     def starts_now(self, device: dict) -> bool:
         """Whether the frame gets the update at this visit, as far as is known before it reports itself."""
@@ -111,10 +139,16 @@ class Updates:
             return {**asked, "state": "failed", "problem": "returned"}, None
         if asked["tries"] >= TRIES:
             return {**asked, "state": "failed", "problem": "download"}, None
-        return asked, None if update["charge_first"] else self.offer()
+        if update["charge_first"]:
+            self._busy.pop(device["id"], None)
+            return asked, None
+        self._goes_on(device, 0)
+        return asked, self.offer()
 
-    def after_part(self, asked: dict, number: int) -> dict | None:
+    def after_part(self, device: dict, number: int) -> dict | None:
         """What changed by handing out this part."""
+        asked = device["firmware_update"]
+        self._goes_on(device, 100 * number // (self.last_part() + 1))
         if number == 0:
             return {**asked, "state": "installing", "tries": asked["tries"] + 1}
         return {**asked, "complete": True} if number == self.last_part() else None
