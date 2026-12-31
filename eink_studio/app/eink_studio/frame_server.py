@@ -16,7 +16,17 @@ from datetime import datetime
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 
-from . import __version__, battery_log, insights, on_panel, photo16, scheduler, wifi_frames
+from . import (
+    __version__,
+    battery_log,
+    frame_network,
+    frame_restarts,
+    insights,
+    on_panel,
+    photo16,
+    scheduler,
+    wifi_frames,
+)
 from .bluetooth_visits import Visits
 from .config import Settings
 from .devices import checkin, count_delivery, get_device, get_device_state, image_path, update_device
@@ -277,6 +287,10 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
             )
             insights.battery(settings, device["id"], battery, seen["charging"])
         seen["on_panel"] = on_panel.reported(device.get("on_panel"), payload)
+        seen["network"] = frame_network.reported(payload)
+        seen["restarts"] = frame_restarts.take(settings, device, payload)
+        # Of the visit before this one; a visit over Bluetooth leaves it out when there is much to tell.
+        seen["awake_ms"] = _number(payload.get("awake_ms"), 1, 3_600_000) or device.get("awake_ms")
         version = payload.get("fw_version")
         if isinstance(version, str) and version:
             seen["firmware"] = {"mode": wifi_frames.MODE, "version": version[:20]}
@@ -295,11 +309,20 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
         remember, offer = updates.after_report(device, payload.get("update_error"))
         if labelled and not offer:
             seconds = min(seconds, 60)  # it stopped: come back soon for the image without the label
+        wishes = frame_network.wishes(settings, device, payload)
+        network = wishes.get("network")
+        if network and "box" not in network and device.get("network_asked") != network["id"]:
+            seconds = min(seconds, 60)  # it makes a key for the box now, and tells it at the next visit
         update_device(
             settings,
             device["id"],
-            {"next_checkin": wifi_frames.expected_at(seconds), "firmware_update": remember},
+            {
+                "next_checkin": wifi_frames.expected_at(seconds),
+                "firmware_update": remember,
+                "network_asked": network["id"] if network else None,
+            },
         )
+        frame_network.forget_password(settings)
         return {
             **({"update": offer} if offer else {}),
             "config": {
@@ -308,6 +331,7 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
                 # Without it the frame need not wait for a second press.
                 "double_press": device["settings"]["button"]["double"]["action"] != "none",
                 "photo16": device["settings"]["photo16"],
+                **wishes,
             },
             "next_poll_s": seconds,
             "server_time": int(time.time()),

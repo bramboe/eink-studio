@@ -463,7 +463,7 @@
   <dialog id="settings-dialog" class="sheet-dialog" aria-labelledby="settings-heading">
     <div class="sheet settings-sheet"><header class="sheet-head"><div class="grow"><p class="eyebrow">E-Ink Studio</p><h2 id="settings-heading">Settings</h2></div><button class="hbtn close-settings" aria-label="Close settings"><svg class="i"><use href="#i-x"/></svg></button></header>
     <nav class="set-nav" aria-label="Settings sections">
-      <a href="#set-appearance">Appearance</a><a href="#set-language">Language</a><a href="#set-photos" id="set-photos-link">PicPak colours</a><a href="#set-defaults">New screens</a><a href="#set-ha">Home Assistant</a><a href="#set-sources">Sources</a><a href="#set-ai">AI control</a><a href="#set-library">Library</a><a href="#set-about">About</a>
+      <a href="#set-appearance">Appearance</a><a href="#set-language">Language</a><a href="#set-photos" id="set-photos-link">PicPak colours</a><a href="#set-defaults">New screens</a><a href="#set-network" id="set-network-link">Wi-Fi of your frames</a><a href="#set-ha">Home Assistant</a><a href="#set-sources">Sources</a><a href="#set-ai">AI control</a><a href="#set-library">Library</a><a href="#set-about">About</a>
     </nav>
     <div class="sheet-body settings-body">
       <section class="set-card" id="set-appearance">
@@ -506,6 +506,14 @@
           <div class="set-address" id="app-address" hidden><h4 class="set-sub">Code on empty screens</h4><p class="hint">A screen without content shows a QR code that opens it on your phone, at <b id="app-address-now"></b>.</p><button type="button" class="btn" id="app-address-use" hidden></button></div>
           <div class="set-foot"><span id="defaults-status" class="hint grow" role="status"></span><button class="btn pri" type="submit" disabled>Save defaults</button></div>
         </form>
+      </section>
+      <section class="set-card" id="set-network" hidden>
+        <header><h3>New Wi-Fi for your frames</h3><p>Another router or password? Enter it here while the old network still works. Each frame gets it at its next check-in, and changes over by itself when the old network is gone. With a Bluetooth proxy nearby this also works afterwards.</p></header>
+        <form id="network-form">
+          <div class="form-grid"><label class="fld"><span class="lbl">Network name</span><input class="in" name="ssid" maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false" required></label><label class="fld"><span class="lbl">Password</span><input class="in" name="password" type="password" maxlength="64" autocomplete="new-password"></label></div>
+          <div class="set-foot"><span id="network-status" class="hint grow" role="status"></span><button class="btn pri" type="submit">Give to my frames</button></div>
+        </form>
+        <div id="network-given" hidden></div>
       </section>
       <section class="set-card" id="set-ha">
         <header><h3>Home Assistant</h3><p>The connection E-Ink Studio uses for sensors, calendars, lists and the E-Ink Studio integration.</p></header>

@@ -8,6 +8,7 @@
 #include "button_event.h"
 #include "charge.h"
 #include "config_store.h"
+#include "crash.h"
 #include "defaults.h"
 #include "led.h"
 #include "link_plan.h"
@@ -60,6 +61,8 @@ static void new_code(void) {
 }
 
 static void __attribute__((noreturn)) run_setup(void) {
+    crash_limit(0);   // it has limits of its own
+    crash_doing(DOING_SETUP);
     for (;;) {
         // The code on the panel stays good through a nap, so waking up to go on does not redraw it.
         if (s_code_accepted) {
@@ -86,6 +89,7 @@ static void __attribute__((noreturn)) run_setup(void) {
         break;
     }
     if (config_is_set_up()) esp_restart();   // cancelled a change: carry on as before
+    crash_ended_well();
     power_sleep_until_button();
     for (;;) vTaskDelay(portMAX_DELAY);
 }
@@ -102,6 +106,7 @@ static void battery_gate(btn_gesture_t gesture) {
 
 static link_result_t visit_wifi(press_t press, uint32_t *next_s, bool just_set_up, bool trial) {
     *next_s = 0;
+    crash_doing(DOING_WIFI);
     vTaskDelay(pdMS_TO_TICKS(WIFI_SETTLE_MS));
     link_result_t result = wifi_start_sta() == ESP_OK ? app_link_visit(press, next_s) : LINK_FAILED;
     for (int again = 0; trial && result == LINK_FAILED && again < TRIAL_VISITS; again++) {
@@ -116,6 +121,7 @@ static link_result_t visit_wifi(press_t press, uint32_t *next_s, bool just_set_u
             result = app_link_visit(press, next_s);
         }
     }
+    if (result != LINK_FAILED) wifi_worked();
     wifi_stop();
     return result;
 }
@@ -130,6 +136,7 @@ static link_result_t visit_one(via_t via, press_t press, uint32_t *next_s, bool 
     }
     if (result != LINK_FAILED) { *misses = 0; s_update_without_wifi = false; }
     else if (*misses < PLAN_MISSES) (*misses)++;
+    if (app_link_learned()) s_wifi_misses = 0;
     return result;
 }
 
@@ -148,10 +155,13 @@ static link_result_t visit(press_t press, uint32_t *next_s, bool just_set_up, bo
 static void __attribute__((noreturn)) update_wake(void) {
     uint32_t next_s = 0;
     s_update_next = false;
+    crash_limit(AWAKE_UPDATE_S);
+    crash_doing(DOING_WIFI);
     vTaskDelay(pdMS_TO_TICKS(WIFI_SETTLE_MS));
     if (wifi_start_sta() == ESP_OK) app_link_update(&next_s);
     else s_update_without_wifi = true;   // told at the next visit, or this would go on at every one
     wifi_stop();
+    crash_ended_well();
     power_deep_sleep(next_s ? next_s : config_get_sleep_s());
     for (;;) vTaskDelay(portMAX_DELAY);
 }
@@ -185,9 +195,11 @@ static btn_gesture_t look_for_computer(bool *computer) {
 static bool show_computer(const char *etag, btn_gesture_t *gesture) {
     *gesture = BTN_GESTURE_NONE;
     s_computer_seen = true;
+    crash_limit(AWAKE_LONG_S);
     led_ack();
     if (screen_show_computer(power_battery_pct(power_battery_mv())) != ESP_OK) return false;
     power_prepare_button();
+    crash_doing(DOING_WAIT);
     for (int shown = 0, gone = 0; shown < COMPUTER_SCREEN_S * 1000; shown += LOOK_MS) {
         vTaskDelay(pdMS_TO_TICKS(LOOK_MS));
         if (power_button_held()) {
@@ -204,9 +216,16 @@ static bool show_computer(const char *etag, btn_gesture_t *gesture) {
     return picture_load(etag) && picture_show() == ESP_OK && config_image_painted(etag) == ESP_OK;
 }
 
+// To the original program. Returns only when that failed.
+static void go_back(void) {
+    crash_limit(AWAKE_LONG_S);
+    crash_doing(DOING_UPDATE);
+    origin_restore();
+}
+
 static void obey_hold(btn_gesture_t gesture) {
     if (gesture == BTN_GESTURE_SETUP) s_charge_shown = false;
-    if (gesture == BTN_GESTURE_ORIGINAL) origin_restore();   // returns only when that failed
+    if (gesture == BTN_GESTURE_ORIGINAL) go_back();
     if (gesture == BTN_GESTURE_SETUP) run_setup();
 }
 
@@ -219,6 +238,7 @@ static void sleep_and_watch(uint32_t seconds) {
     if (follow && until > CHARGE_CHECK_S) until = CHARGE_CHECK_S;
     s_visit_due_s = power_clock_s() + seconds;
     s_short_sleep = until + SLEEP_INTERVAL_MIN_S < seconds;
+    crash_ended_well();
     power_deep_sleep(s_short_sleep ? until : seconds);
 }
 
@@ -316,6 +336,8 @@ static uint32_t sleep_after(link_result_t result, uint32_t asked_s) {
 void app_main(void) {
     esp_reset_reason_t reason = esp_reset_reason();
     ESP_LOGI(TAG, "E-Ink Studio frame %s, start reason %d", FW_VERSION, (int)reason);
+    crash_begin(reason);
+    crash_limit(AWAKE_MAX_S);
     esp_err_t settings = config_init();
     if (settings != ESP_OK) origin_restore();
     ESP_ERROR_CHECK(settings);
@@ -330,7 +352,7 @@ void app_main(void) {
     btn_gesture_t gesture = power_boot_gesture(origin_present(), app_link_wants_double());
     if (gesture == BTN_GESTURE_NONE && between && follow_charge(measure_charge(false))) sleep_on();
     if (gesture == BTN_GESTURE_MOVED) gesture = after_moving();
-    if (gesture == BTN_GESTURE_ORIGINAL) origin_restore();
+    if (gesture == BTN_GESTURE_ORIGINAL) go_back();
     if (s_charge_shown && (gesture == BTN_GESTURE_SINGLE || gesture == BTN_GESTURE_DOUBLE || gesture == BTN_GESTURE_LONG)) {
         // A press only takes the charging screen away, like the one of the computer.
         s_moving = (move_budget_t){0};
@@ -340,9 +362,13 @@ void app_main(void) {
     charge_event_t charge = measure_charge(false);
     if (reason == ESP_RST_BROWNOUT) {
         ESP_LOGW(TAG, "the supply dropped; resting first");
-        power_deep_sleep(BROWNOUT_RECOVERY_SLEEP_S);
+        power_deep_sleep(crash_rest_s() > BROWNOUT_RECOVERY_SLEEP_S ? crash_rest_s() : BROWNOUT_RECOVERY_SLEEP_S);
     }
     battery_gate(gesture);
+    if (crash_rest_s() && gesture == BTN_GESTURE_NONE && reason != ESP_RST_DEEPSLEEP && config_is_set_up()) {
+        ESP_LOGW(TAG, "it keeps going wrong; resting first");
+        power_deep_sleep(crash_rest_s());
+    }
     if (gesture == BTN_GESTURE_SETUP || s_code_accepted || !config_is_set_up()) {
         s_charge_shown = false;
         run_setup();
@@ -351,6 +377,7 @@ void app_main(void) {
     app_link_screen_stays(s_charge_shown && !charge_screen_over(charge));
 
     bool trial = config_is_set_up() && updater_on_trial();
+    if (trial || just_set_up) crash_limit(AWAKE_LONG_S);
     if (s_update_next && gesture == BTN_GESTURE_NONE && !trial) update_wake();
 
     press_t press = {0};
@@ -404,7 +431,11 @@ void app_main(void) {
         s_charge_shown = false;
         screen_show_ready();
     }
+    app_link_awake((uint32_t)(esp_timer_get_time() / 1000));
     s_update_next = app_link_update_offered();
-    if (s_update_next) power_nap();
+    if (s_update_next) {
+        crash_ended_well();
+        power_nap();
+    }
     sleep_and_watch(sleep_s);
 }

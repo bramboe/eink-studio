@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, wifi_frames
+from . import __version__, frame_network, wifi_frames
 from .config import Settings, load_settings
 from .frame_server import create_frame_app
 from .frame_updates import Updates
@@ -79,6 +79,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         seen = request.headers.get("x-eink-studio-integration")
         if seen:
             app.state.integration_seen = seen[:40]
+            frame_network.note_address(settings, request.headers.get("x-eink-studio-frames", ""))
         return await call_next(request)
 
     @app.get("/api/health")

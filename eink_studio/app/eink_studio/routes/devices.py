@@ -13,7 +13,16 @@ import io
 
 from fastapi.responses import FileResponse, Response
 
-from eink_studio import activity, battery_log, insights, on_panel, photo16, playlist_turns, wifi_frames
+from eink_studio import (
+    activity,
+    battery_log,
+    frame_network,
+    insights,
+    on_panel,
+    photo16,
+    playlist_turns,
+    wifi_frames,
+)
 from eink_studio.config import Settings
 from eink_studio.schedule import (
     _write as _write_schedule,
@@ -745,6 +754,25 @@ def build_router(
             return {"url": save_app_address(settings, payload.get("url"))}
         except ValueError as err:
             raise HTTPException(422, str(err)) from err
+
+    @router.get("/api/settings/frame-network")
+    async def get_frame_network() -> dict:
+        """The network the frames should know for later, and which of them have it. Never the password."""
+        return frame_network.overview(settings)
+
+    @router.put("/api/settings/frame-network")
+    async def set_frame_network(payload: dict = Body(...)) -> dict:
+        try:
+            frame_network.save(settings, payload.get("ssid"), payload.get("password"))
+        except ValueError as err:
+            raise HTTPException(422, str(err)) from err
+        return frame_network.overview(settings)
+
+    @router.delete("/api/settings/frame-network", status_code=204)
+    async def forget_frame_network():
+        """Stop handing it out. A frame that has it keeps it."""
+        frame_network.forget(settings)
+        return Response(status_code=204)
 
     @router.get("/api/settings/colours")
     async def get_photo_style() -> dict:

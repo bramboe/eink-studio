@@ -2190,6 +2190,65 @@ def test_language_on_the_screens(page, app_url):
     expect(card.get_by_role("radio", name="Nederlands")).to_have_attribute("aria-checked", "true")
 
 
+def test_new_wifi_for_the_frames(page, app_url):
+    """A network is typed once; the page follows which frames have it."""
+    screens = [
+        {"id": "a", "name": "Kitchen", "state": "waiting", "next_checkin": "2099-01-01T10:30:00+00:00"}
+    ]
+    screens.append({"id": "b", "name": "Hall", "state": "needs_update", "next_checkin": None})
+    now, sent = {"ssid": None, "frames": 2, "screens": []}, []
+
+    def answer(route):
+        if route.request.method == "PUT":
+            sent.append(route.request.post_data_json)
+            now.update(ssid=sent[-1]["ssid"], screens=screens)
+        if route.request.method == "DELETE":
+            now.update(ssid=None, screens=[])
+            return route.fulfill(status=204)
+        return route.fulfill(json=now)
+
+    page.route("**/api/settings/frame-network", answer)
+    page.goto(app_url)
+    expect(page.locator("#dash-screens .mini").first).to_be_visible()
+    page.locator("#settings-toggle").click()
+    card = page.locator("#set-network")
+    card.get_by_label("Network name").fill("Thuis 5G")
+    card.get_by_label("Password").fill("nieuw-wachtwoord")
+    card.get_by_role("button", name="Give to my frames").click()
+    expect(card.locator("li").first).to_contain_text("Gets it at its next check-in, around")
+    expect(card.locator("li").nth(1)).to_contain_text("Update its firmware first")
+    assert sent == [{"ssid": "Thuis 5G", "password": "nieuw-wachtwoord"}]
+    assert card.get_by_label("Password").input_value() == ""
+    for screen in screens:
+        screen["state"] = "has_it"
+    page.reload()
+    expect(page.locator("#dash-screens .mini").first).to_be_visible()
+    page.locator("#settings-toggle").click()
+    expect(card).to_contain_text("You can change the router now")
+    card.get_by_role("button", name="Enter another network").click()
+    expect(card.get_by_label("Network name")).to_be_visible()
+
+
+def test_a_frame_that_restarts_by_itself_says_so(page, app_url):
+    def with_restarts(route):
+        rows = route.fetch().json()
+        at = page.evaluate("new Date().toISOString()")
+        rows[0] |= {"firmware": {"mode": "wifi", "version": "0.1.15"}, "awake_ms": 4210}
+        rows[0]["restarts"] = [
+            {"at": at, "why": "panic", "doing": "app", "times": 1},
+            {"at": at, "why": "power", "doing": "draw", "times": 2},
+        ]
+        route.fulfill(json=rows)
+
+    page.route("**/api/devices", with_restarts)
+    page.goto(app_url)
+    page.locator("#dash-screens .mini").first.click()
+    detail = page.locator("#screen-detail")
+    expect(detail.locator(".sdp-restarts")).to_contain_text("restarted by itself 3 times in the past week")
+    expect(detail.locator(".sdp-restarts")).to_contain_text("the battery voltage dropped, while drawing")
+    expect(detail).to_contain_text("4.2 s awake")
+
+
 def test_items_about_days(page, app_url, tmp_path):
     """A countdown, birthdays and waste start with something to see, and can be changed and saved."""
     errors = []

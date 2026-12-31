@@ -8,6 +8,7 @@
 #include <stddef.h>
 
 esp_err_t wifi_start_sta(void);   // connect with the saved network (blocking, retried)
+void      wifi_worked(void);      // the app was there: when this is the spare network, it is the first from now on
 void      wifi_stop(void);
 bool      wifi_get_sta_ip(char *out, size_t out_sz);
 int       wifi_rssi(void);

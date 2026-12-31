@@ -4,6 +4,7 @@
 #include "screens.h"
 #include "board.h"
 #include "config_store.h"
+#include "crash.h"
 #include "defaults.h"
 #include "epd_driver.h"
 #include "framebuf.h"
@@ -40,6 +41,7 @@ static void compose(const uint8_t *base, const char *code) {
 
 static esp_err_t paint(splash_t which) {
     // First forget the image: if the power goes during the refresh, the next check brings it back.
+    crash_doing(DOING_DRAW);
     esp_err_t err = config_set_splash(SPLASH_UNKNOWN);
     if (err == ESP_OK) err = epd_present(framebuf());
     if (err == ESP_OK) err = config_set_splash(which);

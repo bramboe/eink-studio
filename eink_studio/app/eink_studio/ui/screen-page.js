@@ -124,6 +124,18 @@ function updateNote(d) {
   return box;
 }
 
+/* A frame that restarts goes on by itself. It says so at its next check-in, with what it was doing. */
+const RESTART_WHY = { panic: "something went wrong in the firmware", watchdog: "the firmware got stuck", stuck: "it stayed awake for too long", power: "the battery voltage dropped" };
+const RESTART_DOING = { start: "starting", wifi: "connecting to Wi-Fi", app: "talking to the app", bluetooth: "checking in over Bluetooth", store: "saving an image", draw: "drawing", update: "updating", setup: "in setup", wait: "connected to a computer" };
+const restartLine = r => [RESTART_WHY[r.why] || "for an unknown reason", RESTART_DOING[r.doing] ? "while " + RESTART_DOING[r.doing] : ""].filter(Boolean).join(", ");
+function restartNote(d) {
+  const week = (d.restarts || []).filter(r => Date.now() - Date.parse(r.at) < 7 * 864e5), times = week.reduce((n, r) => n + r.times, 0);
+  if (times < 3) return null;
+  const last = week.at(-1), box = el("div", "banner sdp-restarts");
+  box.textContent = `This frame restarted by itself ${times} times in the past week. Last time ${restartLine(last)}. ${last.why === "power" ? "Charge it, and bring it closer to your Wi-Fi if it stays." : "It goes on by itself. If it keeps happening, report it on GitHub with the lines from Activity."}`;
+  return box;
+}
+
 /* What is on the panel can differ from what the screen should show: a frame still has the image before it, or a screen of its own. */
 const OWN_SCREENS = { setup: "Enter this code in the app", accepted: "Code accepted", ready: "Connected to Wi-Fi", battery: "Battery empty", computer: "Connected to a computer", charging: "Charging", charged: "Fully charged" };
 function onPanel(d) {
@@ -157,6 +169,7 @@ function overview(d, body) {
     main.append(el("p", "banner", d.last_seen && d.next_checkin ? `The frame gets this at its next check-in${due}. Tap its button to wake it now.` : "Waiting for the frame to connect. It calls again within a minute or so; tap its button to wake it now."));
   }
   const update = updateNote(d); if (update) main.append(update);
+  const restarts = restartNote(d); if (restarts) main.append(restarts);
   const show = el("section", "card sdp-show"); show.setAttribute("aria-label", "What it shows");
   show.innerHTML = `<div class="sdp-stage"><button type="button" class="hbtn view-toggle sdp-orig"></button><div class="sdp-frame"><div class="sdp-panel"></div></div><span class="hint sdp-cap"></span></div>
     <div class="sdp-now"><div class="sdp-facts3"></div><div class="sdp-next"></div></div>`;
@@ -223,6 +236,7 @@ function overview(d, body) {
   row("Firmware", isWifi(d) ? "E-Ink Studio " + (d.firmware.version || "") : d.firmware?.version || (d.ble_address ? "" : "Simulator"));
   row("Battery", d.battery_percent != null ? d.battery_percent + "%" + (d.battery_mv ? ` · ${(d.battery_mv / 1000).toFixed(2)} V` : "") + (d.charging ? " · charging" : "") : "Not reported");
   if (d.rssi != null) row("Signal", (d.rssi >= -60 ? "Excellent" : d.rssi >= -70 ? "Good" : d.rssi >= -80 ? "Fair" : "Weak") + ` · ${d.rssi} dBm` + (d.last_link === "bluetooth" ? " · Bluetooth" : ""));
+  if (isWifi(d) && d.awake_ms) row("Last visit", `${(d.awake_ms / 1000).toFixed(1)} s awake`);
   row("Area", d.area_id || "No area");
   if (isWifi(d) && d.wifi?.mac) {
     const back = el("button", "link-btn", "Put the original firmware back…"); back.type = "button"; back.onclick = () => openRestore(d); det.append(back);
@@ -404,6 +418,7 @@ function describe(entry) {
       return { ic: "gear", title: lines.length === 1 ? lines[0] : "Settings changed", sub: lines.length > 1 ? lines.join(" · ") : "" };
     }
     case "renamed": return { ic: "edit", title: "Renamed to " + (entry.name || "") };
+    case "restarted": return { ic: "bolt", title: entry.times > 1 ? `Restarted by itself ${entry.times} times` : "Restarted by itself", sub: restartLine(entry) };
     default: return { ic: "check", title: entry.kind };
   }
 }

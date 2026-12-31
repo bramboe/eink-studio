@@ -9,9 +9,11 @@
 #include "board.h"
 #include "button_gesture.h"
 #include "charge.h"
+#include "crash_core.h"
 #include "frame_name.h"
 #include "link_plan.h"
 #include "move_budget.h"
+#include "network_box.h"
 #include "protocomm_security2.h"
 #include "screens.h"
 #include "setup_code.h"
@@ -95,6 +97,29 @@ int main(void) {
                 if (event == CHARGE_DONE) printf("%u", (unsigned)(charge.took_s / 60));
             }
             printf("\n"); fflush(stdout);
+        } else if (sscanf(line, "box %63s", a) == 1) {   // answers a public key; the next line is the box for it
+            box_keys_t keys;
+            char text[BOX_MAX + 1];
+            if (!box_make_keys(&keys)) return 10;
+            answer(keys.open, BOX_KEY);
+            if (!fgets(line, sizeof line, stdin)) return 11;
+            size_t n = from_hex(line, in);
+            printf("%s\n", box_open(&keys, a, in, n, text) ? text : "refused"); fflush(stdout);
+        } else if (sscanf(line, "crash %1023s", c) == 1) {   // what happens one after the other, see below
+            static crash_memory_t memory;   // whatever was there; the battery was out
+            memset(&memory, 0xA5, sizeof memory);
+            crash_started(&memory, CRASH_NONE);
+            for (char *s = c; *s; s++) {
+                if (*s >= '0' && *s <= '8') crash_now_doing(&memory, (doing_t)(*s - '0'));
+                else if (*s == 't') { memory.times = 0; crash_now_doing(&memory, memory.doing); }
+                else if (*s == '.') { memory.in_a_row = 0; crash_now_doing(&memory, DOING_START); }
+                else if (*s == 's') { memory.stuck = 1; crash_now_doing(&memory, memory.doing); crash_started(&memory, CRASH_PANIC); }
+                else if (*s == 'o') { memory.doing ^= 1; crash_started(&memory, CRASH_PANIC); }   // damaged
+                else crash_started(&memory, *s == 'p' ? CRASH_PANIC : *s == 'w' ? CRASH_WATCHDOG : *s == 'b' ? CRASH_POWER : CRASH_NONE);
+            }
+            printf("%s %s %u %u\n", memory.times ? crash_why(&memory) : "-", crash_during(&memory), memory.times,
+                   (unsigned)crash_rest(&memory));
+            fflush(stdout);
         } else if (sscanf(line, "minutes %u", &limit) == 1) {
             char text[24];
             screen_minutes(text, sizeof text, limit);

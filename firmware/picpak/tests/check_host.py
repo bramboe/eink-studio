@@ -143,6 +143,24 @@ def check_visits(host):
             assert got == ("refused" if round_ % 10 == 9 else wanted), (round_, got)
     print("the app and the frame understand each other over Bluetooth; a changed answer is refused")
 
+    from eink_studio import frame_network
+
+    network = {"ssid": "Thuis 5G é", "password": 'a "secret" \\ word'}
+    for round_ in range(60):
+        public = bytes.fromhex(host.ask(f"box {token}"))
+        secret = hashlib.sha256(token.encode()).digest()
+        box = bytearray(frame_network.seal(secret, public, network))
+        if round_ % 3 == 1:
+            box[round_] ^= 4
+        if round_ % 3 == 2:
+            box = frame_network.seal(hashlib.sha256(b"of another frame").digest(), public, network)
+        got = host.ask(bytes(box).hex())
+        assert got == "refused" if round_ % 3 else json.loads(got) == network, (round_, got)
+    for low in (0, 1):  # public keys that make the outcome known to anybody
+        host.ask(f"box {token}")
+        assert host.ask((bytes([low]) + bytes(31) + bytes(40)).hex()) == "refused"
+    print("a new network reaches the frame sealed; a changed box or one for another frame is refused")
+
     wifi, bluetooth = "1", "2"
     for (only, needs, wifi_misses, bluetooth_misses, wake), way in {
         (0, 0, 0, 0, 5): wifi + bluetooth,
@@ -284,6 +302,26 @@ def check_photos(path):
     print("a photo gets exactly the pulses that were tried, and after any failure four inks come first")
 
 
+def check_restarts(host):
+    for story, end in {
+        "": "- start 0 0",
+        "5p": "panic draw 1 0",
+        "1w": "watchdog wifi 1 0",
+        "2s": "stuck app 1 0",
+        "5b": "power draw 1 0",
+        "5pt": "- draw 0 0",  # the app knows
+        "5p1p": "panic wifi 2 600",
+        "5p5p5p": "panic draw 3 3600",
+        "5p5p5p5p5p5p": "panic draw 6 21600",
+        "5p5p.5p": "panic draw 3 0",  # a wake in between went well
+        "5p5ps": "stuck start 3 3600",
+        "5pn": "panic draw 1 0",  # an ordinary start in between keeps what is not told yet
+        "5p5po": "panic start 1 0",  # damaged memory: only what is certain
+    }.items():
+        assert host.ask(f"crash {story or 'n'}") == end, (story, host.ask(f"crash {story or 'n'}"))
+    print("a restart is remembered until the app knows it, and one that keeps coming back spares the battery")
+
+
 def main():
     host, rounds = Host(sys.argv[1]), int(sys.argv[2]) if len(sys.argv) > 2 else 300
     started = time.monotonic()
@@ -334,6 +372,7 @@ def main():
     check_photos(sys.argv[1])
     check_presses(host)
     check_visits(host)
+    check_restarts(host)
     check_updates(host)
 
 

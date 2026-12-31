@@ -42,3 +42,7 @@ CONFIG_ESP_PROTOCOMM_SUPPORT_SECURITY_VERSION_2=y
 
 # The first start of an update is a trial: without approval the previous version comes back.
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
+# Asking around whether someone else has the address the router just gave costs 1 to 2 seconds at every visit. The
+# router keeps track of that itself.
+CONFIG_LWIP_DHCP_DOES_NOT_CHECK_OFFERED_IP=y

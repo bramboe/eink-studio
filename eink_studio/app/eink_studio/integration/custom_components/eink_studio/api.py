@@ -28,6 +28,11 @@ class PicPakApi:
     def __init__(self, hass, base_url: str) -> None:
         self._session = async_get_clientsession(hass)
         self.base_url = base_url.rstrip("/")
+        self._headers = dict(HEADERS)
+
+    def frames_find_us_at(self, address: str) -> None:
+        """Tell the app, with every call, where a frame can always find it. See frame_network.py there."""
+        self._headers["X-EInk-Studio-Frames"] = address
 
     async def _request(self, method: str, path: str, **kwargs):
         try:
@@ -35,7 +40,7 @@ class PicPakApi:
                 method,
                 f"{self.base_url}{path}",
                 timeout=aiohttp.ClientTimeout(total=10),
-                headers=HEADERS,
+                headers=self._headers,
                 **kwargs,
             ) as response:
                 response.raise_for_status()

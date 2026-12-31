@@ -3,6 +3,7 @@
 // Copyright (C) 2026 bramboe <https://github.com/bramboe>
 #include "picture.h"
 #include "board.h"
+#include "crash.h"
 #include "defaults.h"
 #include "epd_driver.h"
 #include "epd_photo.h"
@@ -49,9 +50,13 @@ void picture_no_photo(void) {
 
 bool picture_is_photo(void) { return s_is_photo; }
 
-esp_err_t picture_show(void) { return s_is_photo ? epd_photo_present(s_photo) : epd_present(framebuf()); }
+esp_err_t picture_show(void) {
+    crash_doing(DOING_DRAW);
+    return s_is_photo ? epd_photo_present(s_photo) : epd_present(framebuf());
+}
 
 bool picture_save(const char *etag) {
+    crash_doing(DOING_STORE);
     return s_is_photo ? own_image_save(etag, s_photo, PHOTO16_BYTES) : own_image_save(etag, framebuf(), EPD_FB_BYTES);
 }
 
