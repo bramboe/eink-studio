@@ -6,12 +6,14 @@
 // The radios and the panel never run at the same time: together they pull the battery below what the board needs.
 #include "ahead.h"
 #include "app_link.h"
+#include "away.h"
 #include "button_event.h"
 #include "charge.h"
 #include "child_lock.h"
 #include "config_store.h"
 #include "crash.h"
 #include "defaults.h"
+#include "framebuf.h"
 #include "led.h"
 #include "link_plan.h"
 #include "lowbatt.h"
@@ -57,6 +59,15 @@ RTC_DATA_ATTR static char s_behind[CONFIG_ETAG_MAX];            // the image kep
 // Survives the restart that ends the setup.
 #define JUST_SET_UP 0x53545544u
 RTC_NOINIT_ATTR static uint32_t s_just_set_up;
+
+// Paint the image from the frame's own memory that is ready in picture.h. It gets a mark when the app has been out of
+// reach for a day. False: the frame no longer counts on having it, so the app sends it again.
+static bool paint_kept(const char *etag) {
+    bool mark = away_long(s_lock.alone_s, power_clock_s()) && !picture_is_photo();
+    if (mark) away_mark(framebuf());
+    if (config_set_splash(SPLASH_UNKNOWN) != ESP_OK || picture_show() != ESP_OK) return false;
+    return config_image_painted(etag, mark) == ESP_OK;
+}
 
 static void new_code(void) {
     snprintf(s_setup_code, sizeof s_setup_code, "%06lu", (unsigned long)(esp_random() % 1000000));
@@ -217,7 +228,7 @@ static bool show_computer(const char *etag, btn_gesture_t *gesture) {
         }
     }
     if (*gesture == BTN_GESTURE_SETUP || *gesture == BTN_GESTURE_ORIGINAL) return false;
-    return picture_load(etag) && picture_show() == ESP_OK && config_image_painted(etag) == ESP_OK;
+    return picture_load(etag) && paint_kept(etag);
 }
 
 // To the original program. Returns only when that failed.
@@ -289,8 +300,7 @@ static bool charge_screen_over(charge_event_t event) {
 static bool hide_charge(void) {
     s_charge_shown = false;
     s_charge_dismissed = s_charge.phase != CHARGE_NO;
-    return s_behind[0] && picture_load(s_behind) && picture_show() == ESP_OK &&
-           config_image_painted(s_behind) == ESP_OK;
+    return s_behind[0] && picture_load(s_behind) && paint_kept(s_behind);
 }
 
 // What a measurement between two visits brings to the panel. False: a visit has to follow.
@@ -314,8 +324,22 @@ static bool take_turn(void) {
     config_get_etag(now);
     if (!strcmp(now, etag)) return true;
     battery_gate(BTN_GESTURE_NONE);
-    if (!picture_load(etag) || config_set_splash(SPLASH_UNKNOWN) != ESP_OK || picture_show() != ESP_OK) return false;
-    return config_image_painted(etag) == ESP_OK;
+    return picture_load(etag) && paint_kept(etag);
+}
+
+// The app has been out of reach for a day: say so on the image, once.
+static void mark_old_image(void) {
+    char etag[CONFIG_ETAG_MAX];
+    if (!away_long(s_lock.alone_s, power_clock_s()) || config_get_splash() != SPLASH_NONE || config_image_marked()) return;
+    config_get_etag(etag);
+    if (picture_load(etag) && !picture_is_photo()) paint_kept(etag);
+}
+
+// The app is back and has nothing newer: the same image without the mark. False: the app has to send it.
+static bool take_mark_away(const char *etag) {
+    if (picture_load(etag)) return paint_kept(etag);
+    config_set_splash(SPLASH_UNKNOWN);   // or the app would think that all is well
+    return false;
 }
 
 // Woken by moving. Returns when a visit to the app has to follow.
@@ -421,6 +445,7 @@ void app_main(void) {
         if (result == LINK_FAILED) updater_go_back();
         else updater_approve();
     }
+    if (press.name && result == LINK_FAILED) led_missed();
     uint32_t sleep_s = sleep_after(result, asked_s);
     if (!usb_serial_jtag_is_connected()) s_computer_seen = false;
     if (press.name) s_moving = (move_budget_t){0};
@@ -455,6 +480,9 @@ void app_main(void) {
         }
     } else if (result == LINK_FAILED) {
         take_turn();   // the app is out of reach; the frame goes on by itself
+        mark_old_image();
+    } else if (result == LINK_SAME && config_image_marked()) {
+        if (!take_mark_away(etag)) sleep_s = SLEEP_INTERVAL_MIN_S;
     } else if (result == LINK_UNKNOWN && config_get_splash() != SPLASH_READY) {
         s_charge_shown = false;
         screen_show_ready();

@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "away.h"
 #include "ble_seal.h"
 #include "battpct.h"
 #include "board.h"
@@ -137,6 +138,12 @@ int main(void) {
             printf("%d\n", sign == 'p' ? (int)child_lock_lets(&lock, (btn_gesture_t)plan[0], plan[2], plan[1])
                                         : child_lock_holds(&lock, plan[2], plan[1] && sign == 'h'));
             fflush(stdout);
+        } else if (sscanf(line, "away %u %u", &plan[0], &plan[1]) == 2) {   // SINCE NOW
+            printf("%d\n", away_long(plan[0], plan[1])); fflush(stdout);
+        } else if (sscanf(line, "mark %u", &limit) == 1) {   // on an image of this byte
+            memset(fb, (int)limit, sizeof fb);
+            away_mark(fb);
+            answer(fb, sizeof fb);
         } else if (sscanf(line, "minutes %u", &limit) == 1) {
             char text[24];
             screen_minutes(text, sizeof text, limit);

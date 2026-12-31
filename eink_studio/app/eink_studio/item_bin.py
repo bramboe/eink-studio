@@ -2,6 +2,8 @@
 
 Deleting an item also takes combinations and rules that cannot do without it, and its places in playlists.
 All of that is kept in ``bin/<item>/``, so bringing the item back puts everything where it was.
+
+A playlist or rule that is deleted by itself does not go in the bin. It is only kept for an hour, for *Undo* right after.
 """
 
 from __future__ import annotations
@@ -17,7 +19,7 @@ from .config import Settings
 from .designs_store import _design_path, _read_design
 from .devices import list_devices
 from .panels import combo_ids
-from .schedule import _known_design, _write, delete_playlist, list_playlists, list_rules
+from .schedule import _known_design, _write, delete_playlist, delete_rule, list_playlists, list_rules
 from .storage import _read_json, file_lock, write_json
 
 _LOGGER = logging.getLogger(__name__)
@@ -240,6 +242,86 @@ def _play_again(settings: Settings, recreated: list[dict]) -> None:
                 if free and shown.get(device["id"]) == screen["item"]:
                     device["assignment"] = screen["assignment"]
         _write(path, inventory)
+
+
+# ---------- Undo, right after deleting a playlist or a rule ----------
+UNDO_FOR = timedelta(hours=1)
+_UNDO_MOST = 20
+
+
+def _undo_file(settings: Settings) -> Path:
+    return settings.data_dir / "undo.json"
+
+
+def _still_there(settings: Settings) -> list[dict]:
+    rows, now = _read_json(_undo_file(settings), []), datetime.now().astimezone()
+    return [r for r in rows if now - datetime.fromisoformat(r["deleted_at"]) < UNDO_FOR][-_UNDO_MOST:]
+
+
+def _delete(settings: Settings, kind: str, id_: str, delete, **more) -> None:
+    rows = list_playlists(settings) if kind == "playlists" else list_rules(settings)
+    index = next((i for i, row in enumerate(rows) if row.get("id") == id_), None)
+    delete(settings, id_)
+    if index is None:
+        return
+    at = datetime.now().astimezone().isoformat()
+    with file_lock(_undo_file(settings)):
+        kept = [r for r in _still_there(settings) if r["row"]["id"] != id_]
+        write_json(
+            _undo_file(settings),
+            [*kept, {"kind": kind, "row": rows[index], "index": index, "deleted_at": at, **more}],
+        )
+
+
+def delete_playlist_alone(settings: Settings, playlist_id: str) -> None:
+    screens = [
+        {"id": device["id"], "assignment": device["assignment"], "item": _shown(device)}
+        for device in list_devices(settings)
+        if (device.get("assignment") or {}).get("playlist_id") == playlist_id
+    ]
+    _delete(settings, "playlists", playlist_id, delete_playlist, screens=screens)
+
+
+def delete_rule_alone(settings: Settings, rule_id: str) -> None:
+    _delete(settings, "rules", rule_id, delete_rule)
+
+
+def undo(settings: Settings, kind: str, id_: str) -> dict:
+    """Put a playlist or rule back in its place, without the items and screens that are gone by now."""
+    with file_lock(_undo_file(settings)):
+        rows = _still_there(settings)
+        found = next((r for r in rows if (r["kind"], r["row"]["id"]) == (kind, id_)), None)
+        if found is None:
+            raise HTTPException(404, "This can no longer be undone")
+        inventory = {device["id"] for device in list_devices(settings)}
+        screens = [d for d in found["row"].get("target_device_ids", []) if d in inventory]
+        back = {
+            **found["row"],
+            "target_device_ids": screens,
+            # As if saved now, so a time that has just passed does not start it.
+            "updated_at": datetime.now().astimezone().isoformat(),
+        }
+        if kind == "playlists":
+            back["design_ids"] = ids = [i for i in back["design_ids"] if _known_design(settings, i)]
+            own = back.get("item_settings") or {}
+            back["item_settings"] = {key: value for key, value in own.items() if key in ids}
+            back["position"] = 0
+            if not ids:
+                raise HTTPException(409, "The items of this playlist are gone")
+        elif not _known_design(settings, back["design_id"]):
+            raise HTTPException(409, "The item of this rule is gone")
+        else:
+            back["enabled"] = back["enabled"] and bool(screens)
+        path = settings.data_dir / f"{kind}.json"
+        with file_lock(path):
+            there = _read_json(path, [])
+            if all(row["id"] != id_ for row in there):
+                there.insert(min(found["index"], len(there)), back)
+                _write(path, there)
+        if kind == "playlists":
+            _play_again(settings, [found])
+        write_json(_undo_file(settings), [r for r in rows if r is not found])
+    return back
 
 
 def bin_items(settings: Settings) -> list[dict]:

@@ -5,6 +5,8 @@ import { DAYS, ALL, WHEN, whenOf, presetOf, dayParts, clock, canBeEmpty, setting
 import {showMenu} from "./menu.js";
 import { openItemEditor } from "./editor.js";
 import {renderAll, setPage} from "./navigation.js";
+import { undoToast } from "./on-screen.js";
+import { askToClose, mayDrop } from "./unsaved.js";
 
 /* ---------- playlists ---------- */
 function renderPlaylists() {
@@ -25,8 +27,12 @@ function renderPlaylists() {
     more.onclick=()=>showMenu(more,[
       {label:pl.enabled?"Pause everywhere":"Resume everywhere",run:()=>change("PUT",{...pl,enabled:!pl.enabled})},
       {label:"Duplicate",run:()=>change("POST",{...pl,name:pl.name.slice(0,73)+" (copy)",target_device_ids:[]})},
-      {label:"Delete",run:()=>{if(confirm("Delete "+pl.name+"?"))change("DELETE");}}]);
-    async function change(method,data){try{await api("playlists"+(method==="POST"?"":"/"+pl.id),json(method,data));await refresh("playlists","devices");}catch(e){toast(e.message);}}
+      {label:"Delete",run:async()=>{
+        const on=screens.length?` ${screens.length===1?screens[0].name+" keeps":screens.length+" screens keep"} the last image until you choose something else.`:"";
+        if(!confirm(`Delete playlist “${pl.name}”? Its items stay in your library.${on}`)||!await change("DELETE"))return;
+        undoToast("Playlist deleted.",async()=>{await api(`playlists/${pl.id}/undo-delete`,{method:"POST"});await refresh("playlists","devices");});
+      }}]);
+    async function change(method,data){try{await api("playlists"+(method==="POST"?"":"/"+pl.id),json(method,data));await refresh("playlists","devices");return true;}catch(e){toast(e.message);return false;}}
     box.append(c);
   });
   const add = document.createElement("button"); add.type = "button"; add.className = "new-pl"; add.innerHTML = icon("plus") + "New playlist"; add.onclick = () => openPlaylist(); box.append(add);
@@ -63,8 +69,15 @@ function openPlaylist(pl = null, preset = {}) {
   fillForm(pl || { name: `Playlist ${state.playlists.length + 1}`, design_ids: preset.items });
   $("#playlist-missing").hidden = true; $("#playlist-status").textContent = "";
   showLibrary(false); renderStarters(!pl && !preset.items?.length); renderCheckin(pl);
-  $("#playlist-dialog").showModal();
+  $("#playlist-dialog").showModal(); opened = JSON.stringify(readPlaylist());
 }
+/* What the form says now, as the app saves it. */
+function readPlaylist() {
+  const existing = playlistById($("#playlist-id").value);
+  return { name: $("#playlist-name").value.trim(), interval_seconds: Number($("#playlist-interval").value), order: $("#playlist-order").value, design_ids: draft.ids, item_settings: draft.own, target_device_ids: existing?.target_device_ids || [], quiet_start: $("#playlist-quiet-start").value || null, quiet_end: $("#playlist-quiet-end").value || null, enabled: existing ? existing.enabled : true };
+}
+let opened = "";
+$("#playlist-dialog").addEventListener("cancel", e => { if (e.target === e.currentTarget && !mayDrop(JSON.stringify(readPlaylist()) !== opened)) e.preventDefault(); });
 function renderStarters(show) {
   const box = $("#playlist-starters"); box.hidden = !show; if (!show) return;
   $(".pl-starters", box).replaceChildren(...STARTERS.map(s => {
@@ -133,7 +146,7 @@ function itemRow(id) {
 /* The item editor opens over this window, which keeps what you changed in the playlist. */
 function editItem(id) {
   $("#editor").addEventListener("close", async () => {
-    await refresh("designs").catch(() => {}); // settings of a photo are saved right away, also without Save
+    await refresh("designs").catch(() => {}); // how a photo looks may have changed
     if ($("#playlist-dialog").open) renderDraft(`[data-id="${id}"] .pl-edit`);
   }, { once: true });
   openItemEditor(designById(id));
@@ -206,12 +219,13 @@ function renderDay() {
     : maybe ? "When everything planned at a time is empty, the last image stays." : "";
 }
 ["#playlist-order", "#playlist-quiet-start", "#playlist-quiet-end"].forEach(s => $(s).addEventListener("change", renderDay));
-$$(".close-playlist").forEach(el => el.addEventListener("click", () => $("#playlist-dialog").close()));
+$$(".close-playlist").forEach(el => el.addEventListener("click", () => askToClose($("#playlist-dialog"))));
 $("#browse-library").onclick = () => { browse = true; const form = $("#playlist-form"); if (form.reportValidity()) form.requestSubmit(); else browse = false; };
 $("#playlist-form").addEventListener("submit", async e => {
-  e.preventDefault(); const toLibrary = browse; browse = false; const id = $("#playlist-id").value, existing = id ? playlistById(id) : null;
+  e.preventDefault(); const toLibrary = browse; browse = false; const id = $("#playlist-id").value;
   if (!draft.ids.length) { $("#playlist-status").textContent = "Add one or more items first."; return; }
-  const body = { name: $("#playlist-name").value.trim(), interval_seconds: Number($("#playlist-interval").value), order: $("#playlist-order").value, design_ids: draft.ids, item_settings: draft.own, target_device_ids: existing?.target_device_ids || [], quiet_start: $("#playlist-quiet-start").value || null, quiet_end: $("#playlist-quiet-end").value || null, enabled: existing ? existing.enabled : true };
+  const body = readPlaylist();
+  if (!body.quiet_start !== !body.quiet_end) { $("#playlist-status").textContent = "Fill in both quiet hours, or leave both empty."; $(body.quiet_start ? "#playlist-quiet-end" : "#playlist-quiet-start").focus(); return; }
   try { const saved=await api(`playlists${id ? `/${id}` : ""}`, json(id ? "PUT" : "POST", body)); await refresh("playlists", "devices"); $("#playlist-dialog").close(); if(afterSave){const run=afterSave;afterSave=null;await run(saved);}else if(toLibrary){state.libraryPlaylist=saved.id;setPage("library");renderAll();}else setPage("playlists"); toast("Playlist saved."); }
   catch (error) { $("#playlist-status").textContent = error.message; }
 });

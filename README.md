@@ -25,11 +25,12 @@ Everything lives in one app. There is no separate server, firmware download or H
 - **Drawings:** draw on a landscape or portrait sheet. Drawings are kept at full size, so the 13.3″ screen gets them sharp; a sheet of the other shape is shown whole, centred on its own background. With a six-colour screen, the drawing palette also has blue and green (four-colour screens show them in black).
 - **Activity:** each screen has an Activity tab with what happened on it, newest first: what it showed and why (playlist, rule, button, chosen by hand), check-ins, button presses, changed settings. The last 300 events per screen are kept.
 - **On this screen:** select a screen to see what it shows, its playlist, the next change, quiet hours and rules that can interrupt it. Change content, show something now, jump ahead or pause, for each screen on its own.
-- **Screen settings:** check-in interval and connection (Wi-Fi with Bluetooth as backup, or Bluetooth only), with what is known about battery life. Also button actions, quiet hours and device info.
+- **Screen settings:** every setting has one place. The *Display* tab of a screen has its orientation, check-in interval, connection (Wi-Fi with Bluetooth as backup, or Bluetooth only), quiet hours and night mode, with what is known about battery life. The *Button* tab has what a press does.
+- **Low battery:** from 20% a frame on Wi-Fi shows a small red battery in the corner of its image, until it is charged. A frame that stays away says so in the app, with when it was last seen and how full its battery was.
 - **Removing a screen:** keep its last image, or clear it. A cleared screen gets a blank image at its next check-in and is removed then. Until then, *Keep this screen* undoes it.
 
 ### The round button
-- Single, double and long press each do what you choose: next item, show status, send an event to Home Assistant, or nothing.
+- Single, double and long press each do what you choose: next item, show status, send an event to Home Assistant, or nothing. *Show status* puts the battery, signal and content of the frame on its panel for about two minutes.
 - App-wide defaults, overridable per screen. Turn double press off and a single press acts at once.
 - **Child lock:** for a screen in a child's room, with firmware 0.1.16. Holding the button does nothing, so nobody starts setup by accident, and a short press works once a minute. A thin yellow border on the screen shows that it is on. Turn it on or off on the *Button* tab of the screen.
 - Presses arrive in Home Assistant as an `eink_studio_button` event and an event entity, ready for automations.
@@ -54,11 +55,12 @@ Content is made from items. Every item is rendered into the panel's four colours
 | Text | A note in your own words. |
 
 - **A bin:** a deleted item can come back for 30 days, with its rules and its places in playlists.
+- **A copy of your library:** *Settings → Library* saves your items, playlists and rules in one file, to keep or to bring into another E-Ink Studio. Bringing one in only adds.
 - **In your language:** the words that items add themselves, such as the days and the weather, can be English or Dutch (*Settings → Language*).
 - **Never an empty canvas:** new items open already filled in from your own Home Assistant data, such as your outdoor temperature, first calendar or shopping list. A new install starts with example items and an Examples playlist.
 - **Styling:** colours per element from the four panel colours, a choice of bundled open-source typefaces, weight, size and header style. Text always fits: it shrinks, then wraps, then shows "+N more".
 - **Live refresh:** items from Home Assistant, calendars and ICS update by themselves. A screen only refreshes when something changed. If a source fails, the last good image stays and the app tries again, first after a minute and then less often; after half an hour a strip on the image says since when it was not updated.
-- **Photo sources:** upload from a phone or computer, import a local folder, pick from Immich, or let an iCloud shared album fill one item that moves on to another photo by itself.
+- **Photo sources:** upload from a phone or computer, several at once if you like, import a local folder, pick from Immich, or let an iCloud shared album fill one item that moves on to another photo by itself.
 - **Obsidian:** a note in your vault says what a screen shows and how, such as the recipes of the week. See [Data sources](docs/Data%20sources.md#obsidian).
 
 ### Playlists
@@ -66,7 +68,7 @@ Content is made from items. Every item is rendered into the panel's four colours
 - Quiet hours, pause and resume, and a Demo that plays a playlist on the screen in the app, e-ink refresh flash included.
 
 ### Rules
-- **When → Show → Then.** When something happens (a time, or a Home Assistant entity changing state), show an item on chosen screens for a while or until it changes back, then return to the playlist.
+- **When → Show → Then.** When something happens (a time on the days you choose, a Home Assistant entity changing state, or a number going above or below a limit), show an item on chosen screens for a while or until it changes back, then return to the playlist.
 - Each rule reads as a sentence, for example "Front door opens · shows *Front door open* until it closes · on Hallway".
 - A rule can watch several lights or sensors: one of them turns on, or all of them are off.
 - Rules start with an example rule: in Home Assistant it uses your front door, otherwise a morning agenda. It stays off until you switch it on. *Test now* shows a rule right away.

@@ -1,8 +1,9 @@
 import { readyToUpdate, updateAll } from "./updates.js";
 import { startImage, panelImage, itemTrouble, upToDate, $, $$, state, esc, enc, plural, icon, HOUSINGS, panelOf, isPortrait, itemOriginal, previewV, isFrame, isWifi } from "./state.js";
 import { api, toast, designById } from "./api.js";
+import { clock, dayTime } from "./times.js";
 import { openSources, setPage, refresh, renderAll } from "./navigation.js";
-import { screenStatus, picker } from "./on-screen.js";
+import { screenStatus, picker, goneText } from "./on-screen.js";
 import { openScreenDialog } from "./add-screen.js";
 import { openScreenPage } from "./screen-page.js";
 import { openItemEditor } from "./editor.js";
@@ -12,7 +13,6 @@ import { haMode } from "./library.js";
    Greeting, four stat tiles from real data, the screens as small cards, and one list of things that need
    you. Every row in "Needs attention" carries the action that fixes it. */
 
-const clock = iso => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const minutesUntil = iso => Math.round((Date.parse(iso) - Date.now()) / 60000);
 function untilText(iso) {
   const m = minutesUntil(iso);
@@ -53,7 +53,8 @@ function renderStats() {
 /* "Agenda · next at 14:30": what the screen shows and when it next checks in. Status wins when something is off. */
 function miniLine(d) {
   const s = screenStatus(d);
-  if (d.removing || d.available === false || d.pending?.length || d.override || d.assignment?.rule_id) return s;
+  if (d.available === false && !d.removing) return d.last_seen ? `${s} · last seen ${dayTime(d.last_seen)}` : s;
+  if (d.removing || d.pending?.length || d.override || d.assignment?.rule_id) return s;
   const what = d.current_item?.name || "Nothing yet";
   return d.next_checkin && Date.parse(d.next_checkin) > Date.now() ? `${what} · next ${untilText(d.next_checkin)}` : what;
 }
@@ -98,14 +99,15 @@ function attentionItems() {
       await api(`devices/${enc(d.id)}/cancel-removal`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
       await refresh("devices", "playlists", "rules"); toast("The screen stays, with its content back.");
     } });
-    else if (d.available === false) rows.push({ tone: "warn", text: `${d.name} is out of reach`, sub: `Move it closer to ${isWifi(d) ? "your Wi-Fi" : "a Bluetooth proxy"}, or check its battery.`, label: "Open", run: () => openScreen(d) });
+    else if (d.available === false) rows.push({ tone: "warn", text: `${d.name} is out of reach`, sub: goneText(d), label: "Open", run: () => openScreen(d) });
     else if (d.update?.state === "failed") rows.push({ key: `update-${d.id}-${d.update.version}`, tone: "warn", text: `${d.name} was not updated`, sub: d.update.problem, label: "Open", run: () => openScreen(d) });
     else if (ready.length === 1 && ready[0] === d) rows.push({ key: `update-${d.id}-${d.update.version}`, tone: "info", text: `Firmware ${d.update.version} for ${d.name}`, sub: "It installs over Wi-Fi at the next check-in.", label: "Update", done: "The frame updates at its next check-in.",
       run: async () => { await api(`devices/${enc(d.id)}/firmware-update`, { method: "POST" }); await refresh("devices"); } });
-    else if (d.battery_percent != null && d.battery_percent <= 40) {
+    if (!d.removing && d.available !== false && d.battery_percent != null && d.battery_percent <= 40 && !d.charging) {
       const m = Number(d.settings?.checkin_minutes) || 30, conn = isWifi(d) ? "own" : d.settings?.connection;   // the same as in Screen settings
       const tone = d.battery_percent <= 20 ? "bad" : "warn", text = `${d.name} battery at ${d.battery_percent}%`;
-      if (m < 60) {
+      if (d.battery_percent <= 20) rows.push({ key: `battery-${d.id}`, tone, text, sub: "Charge it now. When the battery is empty, the frame stops updating.", label: "Open", run: () => openScreen(d) });
+      else if (m < 60) {
         const gain = (checkinCost(m, conn) / checkinCost(60, conn)).toFixed(1).replace(/\.0$/, "");
         rows.push({ key: `battery-${d.id}`, tone, text, sub: `It checks in every ${m} minutes. Every hour gives about ${gain}× the battery life.`, label: "Check in hourly",
           done: `${d.name} now checks in every hour.`, run: async () => { await putJson(`devices/${enc(d.id)}/settings`, { ...d.settings, checkin_minutes: 60 }); await refresh("devices"); } });

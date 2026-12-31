@@ -6,7 +6,7 @@ import asyncio
 import sys
 import tempfile
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "eink_studio" / "app"))
 
-from eink_studio import scheduler  # noqa: E402
+from eink_studio import item_bin, scheduler  # noqa: E402
 from eink_studio.config import Settings  # noqa: E402
 from eink_studio.main import create_app  # noqa: E402
 
@@ -194,6 +194,106 @@ class RuleTests(unittest.TestCase):
         ):
             response = self.client.post("/api/rules", json={**base, "trigger": wrong})
             self.assertEqual(response.status_code, 422, wrong)
+
+    def test_a_number_starts_a_rule(self):
+        warm = {"type": "state", "entity_id": "sensor.hall", "above": 25}
+        self.rule("Weather", "on", trigger=warm, duration="until_change")
+        self.states["sensor.hall"] = "24.5"
+        self.assertEqual(self.at("08:00"), "Menu")
+        self.states["sensor.hall"] = "25"
+        self.assertEqual(self.at("08:01"), "Menu")
+        self.states["sensor.hall"] = "25.1"
+        self.assertEqual(self.at("08:02"), "Weather")
+        self.states["sensor.hall"] = "unavailable"
+        self.assertEqual(self.at("08:03"), "Weather")
+        self.states["sensor.hall"] = "19"
+        self.assertEqual(self.at("08:04"), "Menu")
+
+    def test_below_for_every_sensor(self):
+        cold = {"type": "state", "entity_ids": ["sensor.a", "sensor.b"], "match": "all", "below": 5.5}
+        self.rule("Weather", "on", trigger=cold, duration="until_change")
+        self.states.update({"sensor.a": "5", "sensor.b": "6"})
+        self.assertEqual(self.at("08:00"), "Menu")
+        self.states["sensor.b"] = "-1"
+        self.assertEqual(self.at("08:01"), "Weather")
+        self.states["sensor.a"] = "a word"
+        self.assertEqual(self.at("08:02"), "Menu")
+
+    def test_a_time_on_some_days(self):
+        saved = self.rule("Weather", "on", trigger={"type": "time", "at": "07:30", "days": [1, 0, 1]})
+        self.assertEqual(saved["trigger"], {"type": "time", "at": "07:30", "days": [0, 1]})
+        self.assertEqual(self.at("07:00"), "Menu")
+        self.assertEqual(self.at("07:30"), "Weather")  # a Monday
+        self.assertEqual(self.at("07:41"), "Menu")
+        self.assertEqual(self.at(datetime(2026, 1, 7, 7, 30)), "Menu")  # Wednesday
+        with patch.object(scheduler, "datetime", Clock):
+            wednesday = datetime(2026, 1, 7, 7, 0).astimezone()
+            moments, sure = scheduler._from_rules(self.settings, self.screen, wednesday)
+        self.assertEqual([m.replace(tzinfo=None) for m in moments], [datetime(2026, 1, 12, 7, 30)])
+        self.assertTrue(sure)
+        every = self.rule("Photo", "on", trigger={"type": "time", "at": "07:30", "days": list(range(7))})
+        self.assertNotIn("days", every["trigger"])
+
+    def refused(self, words, path="rules", **changes):
+        body = {
+            "name": "R",
+            "design_id": self.items["Menu"],
+            "design_ids": [self.items["Menu"]],
+            "target_device_ids": [self.screen],
+            "trigger": {"type": "time", "at": "07:30"},
+            **changes,
+        }
+        response = self.client.post(f"/api/{path}", json=body)
+        self.assertEqual(response.status_code, 422, response.text)
+        self.assertIn(words, response.json()["detail"])
+
+    def test_what_can_never_work_is_refused(self):
+        self.refused("Choose a screen", target_device_ids=[])
+        self.refused("within the quiet hours", quiet_start="22:00", quiet_end="08:00")
+        for path in ("rules", "playlists"):
+            self.refused("both a start and an end", path, quiet_start="22:00")
+            self.refused("both a start and an end", path, quiet_end="07:00")
+        self.refused("at least one day", trigger={"type": "time", "at": "07:30", "days": []})
+        door = {"type": "state", "entity_id": "sensor.hall"}
+        for wrong in ({}, {"above": 1, "below": 3}, {"above": 1, "to_state": "on"}):
+            self.refused("Choose one state", trigger={**door, **wrong})
+        for wrong in (True, "25", [1]):
+            self.refused("Enter a number", trigger={**door, "above": wrong})
+        self.refused("Choose a duration", duration=3000)
+
+    def test_a_rule_without_screens_can_wait_switched_off(self):
+        rule = self.rule("Photo", "on", target_device_ids=[], enabled=False)
+        response = self.client.post(f"/api/rules/{rule['id']}/test")
+        self.assertEqual((response.status_code, "Choose a screen" in response.text), (422, True))
+        response = self.client.put(f"/api/rules/{rule['id']}", json={**rule, "enabled": True})
+        self.assertEqual(response.status_code, 422)
+
+    def test_undo_a_deleted_rule(self):
+        rules = [self.rule(name, "on") for name in ("Weather", "Photo")]
+        self.assertEqual(self.client.delete(f"/api/rules/{rules[0]['id']}").status_code, 204)
+        back = self.client.post(f"/api/rules/{rules[0]['id']}/undo-delete")
+        self.assertEqual(back.status_code, 200, back.text)
+        now = self.client.get("/api/rules").json()
+        self.assertEqual([r["id"] for r in now], [r["id"] for r in rules])
+        self.assertEqual({**now[0], "updated_at": ""}, {**rules[0], "updated_at": ""})
+        self.assertEqual(self.client.post(f"/api/rules/{rules[0]['id']}/undo-delete").status_code, 404)
+
+    def test_undo_a_deleted_playlist(self):
+        day = self.client.get("/api/playlists").json()[0]
+        self.client.delete(f"/api/playlists/{day['id']}")
+        self.assertIsNone(self.client.get("/api/devices").json()[0]["assignment"])
+        self.client.post(f"/api/playlists/{day['id']}/undo-delete")
+        self.assertEqual(self.client.get("/api/playlists").json()[0]["design_ids"], day["design_ids"])
+        self.assertEqual(
+            self.client.get("/api/devices").json()[0]["assignment"],
+            {"type": "playlist", "playlist_id": day["id"]},
+        )
+
+    def test_undo_does_not_last(self):
+        rule = self.rule("Weather", "on")
+        self.client.delete(f"/api/rules/{rule['id']}")
+        with patch.object(item_bin, "UNDO_FOR", timedelta(0)):
+            self.assertEqual(self.client.post(f"/api/rules/{rule['id']}/undo-delete").status_code, 404)
 
 
 if __name__ == "__main__":

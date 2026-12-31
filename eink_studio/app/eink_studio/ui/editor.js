@@ -419,7 +419,7 @@ async function openItemEditor(item = null, type = "photo", note = "", shape = ""
   if (item && photo) setOriginal(true);
   if (item) showSaved();
   showItemUse(item);
-  $("#item-status").textContent = ""; editor.dirty = false; $("#editor").showModal(); $("#editor .sheet-body").scrollTop = 0;
+  $("#item-status").textContent = ""; editor.dirty = false; editor.before = item ? lookOf(item) : null; $("#editor").showModal(); $("#editor .sheet-body").scrollTop = 0;
   const feedKnown = FEED_TYPES.includes(spec.id) ? checkFeed() : null;
   const placeKnown = spec.id === "weather" && !haMode() ? checkPlace() : null;
   if (item) { showDesigns(); if (await feedKnown) syncEditorFields(); return; }
@@ -662,11 +662,32 @@ async function previewTemplate() {
   }
 }
 const closeEditor = () => { editor.previewSeq++; setDrawFull(false); $("#item-preview").style.cssText = ""; $(".mat-window")?.setAttribute("hidden", ""); $("#item-preview").closest(".panel").classList.remove("framing", "wide"); $("#editor").close(); };
+/* How a photo looks (light, framing, passe-partout, colours) is saved as you change it, so a screen can show it.
+   Closing without saving puts it back to how it was when you opened it. */
+const framed = crop => Object.fromEntries(Object.entries(crop || {}).filter(([, f]) => f && !((f.cx ?? 0.5) === 0.5 && (f.cy ?? 0.5) === 0.5 && (f.zoom || 1) === 1)).sort());
+const lookOf = (item, adjust = item.adjust, crop = item.crop, mat = item.mat) => structuredClone({
+  adjust: { brightness: Number(adjust?.brightness) || 0, contrast: Number(adjust?.contrast) || 0 }, crop: framed(crop), mat: mat || null, colour_style: itemStyle(item) });
+const lookNow = () => framingPhoto() ? lookOf(state.edit, { brightness: $("#photo-brightness").value, contrast: $("#photo-contrast").value }, editor.crop, editor.mat) : lookOf(state.edit);
+const lookChanged = () => !!state.edit && !!editor.before && JSON.stringify(lookNow()) !== JSON.stringify(editor.before);
+async function putLookBack() {
+  [framingTimer, matTimer, adjustTimer].forEach(clearTimeout);
+  const { adjust, crop, mat, colour_style } = editor.before, path = `designs/${state.edit.id}`;
+  $("#item-status").textContent = "Putting it back…";
+  if (!framingPhoto()) return api(path, json("PUT", { colour_style }));
+  const shapes = Object.fromEntries([...new Set([...Object.keys(editor.crop), ...Object.keys(crop)])].map(shape => [shape, crop[shape] || null]));
+  await api(path, json("PUT", { adjust, colour_style, crop: shapes, mat: null }));
+  if (mat) await api(path, json("PUT", { mat }));
+}
 /* Closing without saving asks first, but only when you changed something yourself. */
-const leaveEditor = () => { if (!editor.dirty || confirm("Close without saving your changes?")) closeEditor(); };
+const leaveEditor = async () => {
+  const look = lookChanged();
+  if ((editor.dirty || look) && !confirm("Close without saving your changes?")) return;
+  if (look) try { await putLookBack(); } catch (error) { $("#item-status").textContent = error.message; return; }
+  closeEditor(); if (look) refresh("designs", "devices").catch(() => {});
+};
 $("#close-editor").addEventListener("click", leaveEditor); $("#cancel-editor").addEventListener("click", leaveEditor);
 $("#editor").addEventListener("cancel", e => { if (e.target !== e.currentTarget) return; e.preventDefault(); leaveEditor(); });
-// Photo settings (framing, passe-partout, light) are saved as you change them, so they do not count.
+// Photo settings have a check of their own, see lookChanged.
 ["input", "change"].forEach(type => $("#item-form").addEventListener(type, e => { if (e.isTrusted && !e.target.closest("#photo-adjust, .menu")) editor.dirty = true; }));
 $("#item-fields").addEventListener("click", e => { if (e.isTrusted && e.target.closest(".swatch, .design, .entity-menu .mi")) editor.dirty = true; });
 $("#draw-canvas").addEventListener("pointerdown", () => { editor.dirty = true; });
@@ -803,7 +824,7 @@ $("#item-form").addEventListener("submit", async e => {
 
 // Another photo from the album: it starts without the framing of the one before.
 onNextPhoto(saved => {
-  state.edit = saved; editor.crop = JSON.parse(JSON.stringify(saved.crop || {})); framingImage = null;
+  state.edit = saved; editor.crop = JSON.parse(JSON.stringify(saved.crop || {})); editor.before = lookOf(saved); framingImage = null;
   showAlbum(saved); showSaved(); showCompare();
 });
 

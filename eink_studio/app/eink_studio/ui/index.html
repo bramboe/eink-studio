@@ -70,10 +70,11 @@
   </aside>
 
   <main class="gut">
+    <div id="offline" class="offline" role="alert" hidden><span class="grow"><b></b> <span></span></span><button type="button" class="btn">Try again</button></div>
     <div id="page-dash" class="page">
       <div class="dash">
         <div class="dash-hero">
-          <div class="grow"><h1 id="greeting">Hello</h1><p class="lead" id="dash-sub"></p></div>
+          <div class="grow"><h1 id="greeting">Hello</h1><p class="lead" id="dash-sub">Loading your screens…</p></div>
           <button class="btn pri page-add" type="button" data-go="add"><svg class="i"><use href="#i-plus"/></svg>Add content</button>
         </div>
         <section class="card welcome" id="dash-welcome" aria-labelledby="h-welcome" hidden></section>
@@ -96,10 +97,10 @@
         <div class="page-head"><h1>Add content</h1><p>Start from something you already have. Everything opens filled in, and you choose the screens at the end.</p></div>
         <div class="create">
           <label class="card upload" id="drop">
-            <input type="file" accept="image/*" hidden id="quick-upload">
+            <input type="file" accept="image/*" multiple hidden id="quick-upload">
             <span class="ic" data-tone="blue" aria-hidden="true"><svg class="i"><use href="#i-upload"/></svg></span>
-            <span><b><span class="for-mouse">Drop a photo here</span><span class="for-touch">Add a photo</span></b><span>It is converted to the colours of your screen.</span></span>
-            <span class="btn pri" aria-hidden="true">Choose photo</span>
+            <span><b><span class="for-mouse">Drop photos here</span><span class="for-touch">Add photos</span></b><span>It is converted to the colours of your screen.</span></span>
+            <span class="btn pri" aria-hidden="true">Choose photos</span>
           </label>
           <input type="file" accept="image/*" capture="environment" hidden id="camera-upload">
           <button type="button" class="card camera-row" data-camera><span class="ic" data-tone="green" aria-hidden="true"><svg class="i"><use href="#i-camera"/></svg></span><span><b>Take a photo</b><span>Straight to a screen.</span></span></button>
@@ -126,7 +127,7 @@
 
     <div class="home page" id="page-home" hidden>
       <section class="col left" aria-labelledby="h-screens">
-        <div class="section-head"><h2 id="h-screens">Screens</h2><span class="chip" id="dev-count"></span></div>
+        <div class="section-head"><h2 id="h-screens">Screens</h2><span class="chip" id="dev-count"></span><span class="grow"></span><button type="button" class="btn text" id="several" aria-pressed="false" hidden>Select several</button></div>
         <p class="lead" id="screens-lead">Click a screen to select it; hold ⌘ or Ctrl to select more. Selected screens show the preview straight away.</p>
         <div class="card nearby-found" role="region" aria-label="New frames nearby" hidden></div>
         <div class="banner sdp-send" id="frame-updates" role="region" aria-label="Firmware updates" hidden><p role="status"></p><button type="button" class="btn tint"></button></div>
@@ -190,7 +191,7 @@
             <div id="rule-trigger-fields" class="form-span trigger-fields"></div>
             <h3 class="set-sub form-span">2 · Show</h3>
             <label class="fld"><span class="lbl">Item</span><select class="in" id="rule-item" required></select></label>
-            <label class="fld"><span class="lbl">Show it for</span><select class="in" id="rule-duration"><option value="60">1 minute</option><option value="120">2 minutes</option><option value="600" selected>10 minutes</option><option value="1800">30 minutes</option><option value="until_change">Until it changes back</option></select></label>
+            <label class="fld"><span class="lbl">Show it for</span><select class="in" id="rule-duration"><option value="60">1 minute</option><option value="120">2 minutes</option><option value="600" selected>10 minutes</option><option value="1800">30 minutes</option><option value="3600">1 hour</option><option value="7200">2 hours</option><option value="14400">4 hours</option><option value="until_change">Until it changes back</option></select></label>
             <div class="group form-span"><span class="lbl">On these screens</span><div id="rule-targets" class="toggles"></div><p class="hint" id="rule-frames" hidden></p></div>
             <h3 class="set-sub form-span">3 · Then</h3>
             <p class="hint form-span">Afterwards each screen goes back to its playlist or photo by itself.</p>
@@ -501,7 +502,7 @@
         <p class="hint" id="photo-style-status" role="status"></p>
       </section>
       <section class="set-card" id="set-defaults">
-        <header><h3>Defaults for new screens</h3><p>Every screen you add starts with these. Change one screen in its Screen settings.</p></header>
+        <header><h3>Defaults for new screens</h3><p>Every screen you add starts with these. Change one screen on its own page, under Display and Button.</p></header>
         <form id="default-form">
           <h4 class="set-sub">Round button</h4><div id="default-button" class="set-list"></div>
           <h4 class="set-sub">Behaviour</h4><div id="default-fields" class="set-grid"></div>
@@ -556,6 +557,12 @@
       <section class="set-card" id="set-library">
         <header><h3>Library</h3><p id="examples-hint"></p></header>
         <div class="set-row"><span class="grow"></span><button type="button" class="btn text" data-bin hidden></button><button class="btn tint" id="add-examples" type="button">Add examples</button></div>
+        <h4 class="set-sub">Copy of your library</h4>
+        <p class="hint">One file with your items, playlists and rules, to keep or to take to another E-Ink Studio. Not in it: your screens, connected sources, keys and the bin. Photos go along in high quality, not as the original file, and an album as the photo it shows now.</p>
+        <p class="hint">Bringing in a copy only adds. Nothing you have is replaced or removed.</p>
+        <div class="set-row"><span class="grow"></span><a class="btn" id="library-export" href="api/library/export" download>Save a copy</a><button class="btn" id="library-import" type="button">Bring in a copy…</button><input type="file" accept=".zip,application/zip" hidden id="library-file" aria-label="Library file"></div>
+        <progress id="library-progress" max="100" hidden aria-label="Library file"></progress>
+        <div id="library-status" class="hint" role="status"></div>
       </section>
       <section class="set-card" id="set-about">
         <header><h3>About</h3><p id="about-version"></p></header>

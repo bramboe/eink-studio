@@ -1,4 +1,6 @@
 
+import { dayTime } from "./times.js";
+
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 const icon = id => `<svg class="i"><use href="#i-${id}"/></svg>`;
@@ -77,17 +79,19 @@ const usualShape = () => state.devices.filter(isPortrait).length * 2 > state.dev
 const itemScreen = item => state.devices.find(d => d.current_item?.id === item?.id || (d.assignment?.type === "item" && d.assignment.item_id === item?.id))
   || { panel: "picpak_42", settings: { orientation: usualShape() } };
 /* What a screen shows, in the shades its frame draws. The second image of a photo comes a little later, at its own address. */
-const panelImage = d => `api/devices/${enc(d.id)}/preview?updated=${enc(d.updated_at || "")}${d.photo16_shown ? "&photo16=1" : ""}${d.child_lock_shown ? "&lock=1" : ""}`;
+const panelImage = d => `api/devices/${enc(d.id)}/preview?updated=${enc(d.updated_at || "")}${d.photo16_shown ? "&photo16=1" : ""}${d.child_lock_shown ? "&lock=1" : ""}${d.battery_low_shown ? "&battery=1" : ""}`;
+/* What a screen goes back to after a rule or a temporary item. */
+const base = d => d.override ? d.override.assignment : d.assignment;
 /* A screen without content shows a code that opens it here. */
 const startImage = d => `api/devices/${enc(d.id)}/preview?start=${enc(d.start_image)}`;
-/* "just now", "11 min ago", "14:32 yesterday": short enough for a chip. */
+/* "just now", "11 min ago", "28 Dec 14:32": short enough for a chip. */
 function ago(iso) {
   const then = new Date(iso), m = Math.round((Date.now() - then) / 60000);
   if (!Number.isFinite(m)) return "";
   if (m < 1) return "just now";
   if (m < 60) return `${m} min ago`;
   if (m < 1440) return `${Math.round(m / 60)} h ago`;
-  return then.toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  return dayTime(then);
 }
 /* Why a live item is not being updated, since when, and where to fix that. null when all is well. */
 function itemTrouble(item) {
@@ -111,7 +115,7 @@ const isFrame = d => !!d.ble_address || isWifi(d);
 const connectionOf = d => d.ble_address ? "Bluetooth" : isWifi(d) && !d.bluetooth ? "Wi-Fi" : CONNECTIONS[d.settings.connection] || "Bluetooth";
 const INK_HEX = { black: "#17171a", white: "#f4f3ee", red: "#d8342a", yellow: "#f2c230", blue: "#2f5fb3", green: "#2f8a4c" };
 
-export { isWifi, isFrame, connectionOf, startImage, panelImage, ago, itemTrouble, upToDate, $, state, plural, icon, esc, $$, setField, enc, HOUSINGS, touchFirst, TILE_TYPES, typeInfo, typeOf, TYPES, isPhoto, pointer, panelOf, panelById, hasPicPak, hasOtherPanel, isPortrait, ORIENTATIONS, shapeOf, splitShape, splitOf, splitShapes, itemPreview, previewV, itemOriginal, usualShape, itemScreen, CONNECTIONS, INK_HEX };
+export { base, isWifi, isFrame, connectionOf, startImage, panelImage, ago, itemTrouble, upToDate, $, state, plural, icon, esc, $$, setField, enc, HOUSINGS, touchFirst, TILE_TYPES, typeInfo, typeOf, TYPES, isPhoto, pointer, panelOf, panelById, hasPicPak, hasOtherPanel, isPortrait, ORIENTATIONS, shapeOf, splitShape, splitOf, splitShapes, itemPreview, previewV, itemOriginal, usualShape, itemScreen, CONNECTIONS, INK_HEX };
 
 /* The version in an item's preview address: it changes when the item changes or is rendered again. */
 const previewV = item => encodeURIComponent((item?.updated_at || "") + (item?.rendered_at ? "~" + item.rendered_at : ""));

@@ -17,6 +17,20 @@ from eink_studio.rain import RainError
 from eink_studio.vault import VaultError
 
 
+# For items: weather up to script. For rules: the others.
+DOMAINS = (
+    "weather",
+    "sensor",
+    "calendar",
+    "todo",
+    "script",
+    "light",
+    "person",
+    "switch",
+    "input_boolean",
+)
+
+
 def build_router(settings: Settings):
     router = APIRouter()
 
@@ -32,10 +46,8 @@ def build_router(settings: Settings):
     @router.get("/api/home-assistant/entities")
     async def home_assistant_entities(domain: str = "weather") -> list[dict]:
         """List supported Home Assistant entities for live item data."""
-        if domain not in {"weather", "sensor", "calendar", "todo", "script", "light"}:
-            raise HTTPException(
-                422, "Supported Home Assistant domains: weather, sensor, calendar, todo, light"
-            )
+        if domain not in DOMAINS:
+            raise HTTPException(422, f"Supported Home Assistant domains: {', '.join(DOMAINS)}")
         states = await ha_client._ha_api_get(settings, "states")
         return [
             {

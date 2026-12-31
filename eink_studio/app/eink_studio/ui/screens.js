@@ -7,6 +7,7 @@ import { openPlaylist } from "./playlists.js";
 import { moveScreen } from "./screen-settings.js";
 import { openScreenDialog } from "./add-screen.js";
 import { renderUpdates } from "./updates.js";
+import { clock, later } from "./times.js";
 
 /* ---------- screens ---------- */
 const rowMQ = matchMedia("(max-width:880px)"), isRow = () => rowMQ.matches, reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
@@ -45,7 +46,7 @@ function screenView(device) {
     return { src: `api/identify-image?number=${ident.number}&colour=${enc(ident.colour || "")}`, key: `id${ident.number}`, tags: `<span class="tag prev">Identify ${ident.number}</span>` };
   if (state.demo && state.demo.deviceIds.includes(device.id)) {
     const { playlist, index } = state.demo, id = playlist.design_ids[index], item = designById(id);
-    return { src: `api/designs/${enc(id)}/preview?v=${previewV(item)}`, key: `demo${id}`,
+    return { src: itemPreview(item || id, device), key: `demo${id}`,
       tags: `<span class="tag prev">${icon("play")}Demo ${index + 1}/${playlist.design_ids.length}</span>` };
   }
   if (state.preview && state.sel.has(device.id)) {
@@ -58,7 +59,7 @@ function screenView(device) {
   if (!device.current_item && !device.updated_at) return { src: "", key: "" };
   const shown = device.current_item && designById(device.current_item.id);
   if (state.showOriginals && shown?.has_original) return { src: itemOriginal(shown, device), key: `o${shown.id}${shown.updated_at || ""}` };
-  return { src: panelImage(device), key: `d${device.updated_at || ""}${device.photo16_shown ? "+" : ""}${device.child_lock_shown ? "l" : ""}` };
+  return { src: panelImage(device), key: `d${device.updated_at || ""}${device.photo16_shown ? "+" : ""}${device.child_lock_shown ? "l" : ""}${device.battery_low_shown ? "b" : ""}` };
 }
 function renderScreens() {
   renderUpdates();
@@ -77,19 +78,18 @@ function renderScreens() {
     if (device.applied_settings?.rotate_180) panel.querySelector("img")?.style.setProperty("transform","rotate(180deg)");
     if (Date.parse(device.status_until)>Date.now()) {
       const status=document.createElement("div"); status.className="panel-status";
-      status.textContent=device.name+" · Simulated · "+(device.paused?"Paused":"Ready");
+      status.textContent=[device.name, device.current_item?.name || "Nothing showing", device.paused ? "Paused" : later(device.playback?.next_at) ? "Next change at " + clock(device.playback.next_at) : ""].filter(Boolean).join(" · ");
       panel.append(status);
       setTimeout(()=>status.remove(),Date.parse(device.status_until)-Date.now());
     }
     lastKey[device.id] = view.key;
-    // A click selects just this screen; ⌘ or Ctrl (or Shift) adds or removes it. Touch screens have no such key,
-    // so a tap there adds or removes. Clicking the only selected screen again clears the selection.
-    el.addEventListener("pointerdown", e => { el.dataset.touch = String(e.pointerType === "touch" || e.pointerType === "pen"); });
+    // A click or a tap selects just this screen; ⌘ or Ctrl (or Shift) adds or removes it. Touch screens have no
+    // such key, so "Select several" does that there.
     el.onclick = e => {
       stopDemo(false);
-      const multi = e.metaKey || e.ctrlKey || e.shiftKey || el.dataset.touch === "true";
+      const multi = e.metaKey || e.ctrlKey || e.shiftKey || state.several;
+      if (selected && state.sel.size === 1) return; // Screens always keeps one screen selected
       if (multi) { if (selected) state.sel.delete(device.id); else state.sel.add(device.id); }
-      else if (selected && state.sel.size === 1) return; // Screens always keeps one screen selected
       else { state.sel.clear(); state.sel.add(device.id); }
       if (!state.sel.size) state.preview = null;
       renderAll();
@@ -109,9 +109,21 @@ function renderScreens() {
     wrap.append(el); list.append(wrap);
   });
   const add = document.createElement("button"); add.type = "button"; add.className = "add-screen"; add.innerHTML = icon("plus") + "Add screen"; add.title = "Add a PicPak or a simulated screen"; add.onclick = () => openScreenDialog(); list.append(add);
-  $("#dev-count").textContent = String(state.devices.length);
+  $("#dev-count").textContent = String(state.devices.length); syncScreenHint();
   if (isRow()) list.scrollLeft = keep; else list.scrollTop = keep;
 }
+/* How to select here: a mouse has the ⌘ and Ctrl keys, a touch screen has a button. */
+function syncScreenHint() {
+  const button = $("#several"), touch = touchFirst(), several = touch && state.devices.length > 1;
+  if (!several && state.several) state.several = false;
+  button.hidden = !several; button.setAttribute("aria-pressed", String(!!state.several)); button.textContent = state.several ? "Done" : "Select several";
+  $("#screens-lead").textContent = touch ? (state.several ? "Tap screens to add or remove them." : "Tap a screen to select it.") : "Click a screen to select it. Hold ⌘ or Ctrl to select more.";
+}
+$("#several").addEventListener("click", () => {
+  state.several = !state.several;
+  if (!state.several) { state.sel = new Set(selectedOrder().slice(0, 1)); state.preview = null; }
+  renderAll();
+});
 const selectedOrder = () => state.devices.filter(d => state.sel.has(d.id)).map(d => d.id);
 
 /* Magnetic scroll: you pull the cards against a spring; past the threshold the next one falls into place. */
@@ -161,4 +173,4 @@ function showIdentify(deviceId, number, colour) {
   document.querySelector(`[data-screen-id="${CSS.escape(deviceId)}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
   setTimeout(renderScreens, 15100);
 }
-export {showIdentify, renderScreens, selectedOrder, screenView, startDemo, stopDemo};
+export {syncScreenHint, showIdentify, renderScreens, selectedOrder, screenView, startDemo, stopDemo};

@@ -554,4 +554,4 @@ link_result_t app_link_update(uint32_t *next_s) {
 
 const char *app_link_new_etag(void) { return s_new_etag; }
 
-void app_link_painted(void) { config_image_painted(s_new_etag); }
+void app_link_painted(void) { config_image_painted(s_new_etag, false); }

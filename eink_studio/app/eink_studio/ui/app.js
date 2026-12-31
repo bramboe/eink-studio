@@ -15,6 +15,7 @@ import "./screen-page.js";
 import "./add-content.js";
 import "./album.js";
 import "./insights.js";
+import "./library-file.js";
 import "./ai-settings.js";
 import { start } from "./settings.js";
 start();

@@ -1,4 +1,6 @@
-import { $, state, ago, enc, esc, icon, HOUSINGS, panelOf, isPortrait, ORIENTATIONS, itemPreview, CONNECTIONS, INK_HEX, isFrame, isWifi, connectionOf, plural } from "./state.js";
+import { $, state, setField, ago, enc, esc, icon, HOUSINGS, panelOf, isPortrait, ORIENTATIONS, itemPreview, CONNECTIONS, INK_HEX, isFrame, isWifi, connectionOf, plural, base } from "./state.js";
+import { clock as time, dayTime, later } from "./times.js";
+import { mayLeavePage } from "./unsaved.js";
 import { checkinChoices, api, json, toast, designById, playlistById, intervalLabel } from "./api.js";
 import { settingsLabel } from "./playlist-times.js";
 import { renderAll, refresh, setPage } from "./navigation.js";
@@ -6,8 +8,8 @@ import { renderRules } from "./rules.js";
 import { writeRoute } from "./routes.js";
 import { screenView, showIdentify } from "./screens.js";
 import { showMenu } from "./menu.js";
-import { screenStatus, picker, command } from "./on-screen.js";
-import { openManage, pressScreen, impactOf, connectionChoices, actionPairs, actionLabels, gestureLabels, options } from "./screen-settings.js";
+import { screenStatus, picker, command, goneText, backLabel } from "./on-screen.js";
+import { openManage, pressScreen, checkinLine, impactOf, connectionChoices, actionPairs, actionLabels, gestureLabels, options } from "./screen-settings.js";
 import { haMode } from "./library.js";
 import { loadEntities } from "./editor.js";
 import { openRestore } from "./add-screen.js";
@@ -20,8 +22,6 @@ import { isUpdating } from "./updates.js";
 const TABS = [["overview", "Overview"], ["content", "Content"], ["display", "Display"], ["button", "Button"], ["activity", "Activity"]];
 const tabsFor = d => TABS.filter(([id]) => id !== "button" || panelOf(d).button);
 const inksOf = d => panelOf(d).colours.map(c => [c[0].toUpperCase() + c.slice(1), INK_HEX[c]]);
-const base = d => d.override?.assignment || d.assignment;
-const time = v => v ? new Date(v).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false }) : "";
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
 const current = () => state.devices.find(d => d.id === state.screenId);
 const minutesLabel = n => n >= 60 ? (n === 60 ? "Every hour" : `Every ${n / 60} hours`) : `Every ${n} minutes`;
@@ -36,7 +36,7 @@ export function openScreenPage(d, tab = "overview", options) {
 export function renderScreenPage() {
   const box = $("#screen-detail"); if (!box || state.page !== "screen") return;
   const d = current();
-  if (!d) { setPage("home", { replace: true }); return; }
+  if (!d) { box.replaceChildren(); setPage("home", { replace: true }); return; }
   if (!tabsFor(d).some(([id]) => id === state.screenTab)) state.screenTab = "overview";
   const keep = box.dataset.for === d.id + "/" + state.screenTab && box.querySelector("form[data-dirty='true']");
   if (keep) { renderHead(d); return; }
@@ -61,13 +61,14 @@ function renderHead(d) {
   const pl = playlistById(base(d)?.playlist_id);
   wrap.innerHTML = `<nav class="sdp-crumb" aria-label="Breadcrumb"><button type="button" class="link-btn" data-crumb>Screens</button><span aria-hidden="true">/</span><span>${esc(d.name)}</span></nav>
     <div class="sdp-head"><div class="grow sdp-title"><div class="sdp-name"><h1>${esc(d.name)}</h1><span class="${statusChip(status)}">${esc(status)}</span><span class="chip">${esc(panelOf(d).colour_label)}</span></div>
-    <p class="sdp-meta">${esc([modelOf(d), connectionOf(d), d.last_seen ? "checked in at " + time(d.last_seen) : "no check-in yet", !isUpdating(d.update) && d.next_checkin && Date.parse(d.next_checkin) > Date.now() ? "next at " + time(d.next_checkin) : ""].filter(Boolean).join(" · "))}</p>
+    <p class="sdp-meta">${esc([modelOf(d), connectionOf(d), d.last_seen ? (d.available === false ? "last seen " : "checked in at ") + dayTime(d.last_seen) : "no check-in yet", !isUpdating(d.update) && d.available !== false && later(d.next_checkin) ? "next at " + dayTime(d.next_checkin) : ""].filter(Boolean).join(" · "))}</p>
     <p class="sdp-ident" hidden></p></div>
-    <div class="sdp-actions"><button type="button" class="btn more" aria-label="More for ${esc(d.name)}" aria-haspopup="menu">⋯</button><button type="button" class="btn outline" data-identify>Identify</button><button type="button" class="btn pri" data-now>${d.override ? "Back to " + (pl ? "playlist" : "item") : "Show something now"}</button></div></div>`;
+    <div class="sdp-actions"><button type="button" class="btn more" aria-label="More for ${esc(d.name)}" aria-haspopup="menu">⋯</button><button type="button" class="btn outline" data-identify>Identify</button><button type="button" class="btn pri" data-now>${d.override ? backLabel(d) : "Show something now"}</button></div></div>`;
   $("[data-crumb]", wrap).onclick = () => setPage("home");
   const more = $(".more", wrap);
   more.onclick = () => showMenu(more, [
-    { label: "Check in now", icon: "refresh", run: () => api("devices/" + enc(d.id) + "/refresh", { method: "POST" }).then(() => refresh("devices")).then(() => toast("Checked in.")).catch(e => toast(e.message)) },
+    // Only a simulated screen comes when the app calls. A frame sleeps until its next check-in, or a tap on its button.
+    ...(isFrame(d) ? [] : [{ label: "Check in now", icon: "refresh", run: () => api("devices/" + enc(d.id) + "/refresh", { method: "POST" }).then(() => refresh("devices")).then(() => toast("Checked in.")).catch(e => toast(e.message)) }]),
     { label: "Name, area and more…", icon: "gear", run: () => openManage(d) },
     ...(state.rules.some(r => r.target_device_ids?.includes(d.id)) ? [{ label: "Rules for this screen", icon: "bolt", run: () => { state.ruleScreen = d.id; setPage("rules"); renderRules(); } }] : []),
   ]);
@@ -80,8 +81,7 @@ function renderHead(d) {
     const n = id === "content" ? count : id === "activity" ? d.activity_today || 0 : 0;
     b.innerHTML = esc(label) + (n ? ` <span class="n"${id === "activity" ? ' title="Today"' : ""}>${n}</span>` : "");
     b.onclick = () => {
-      const dirty = $("#screen-detail form[data-dirty='true']");
-      if (dirty && !confirm("Discard unsaved changes?")) return;
+      if (id === state.screenTab || !mayLeavePage()) return;
       state.screenTab = id; renderScreenPage(); writeRoute(true);
     };
     tabs.append(b);
@@ -178,8 +178,9 @@ function overview(d, body) {
     const send = el("button", "btn tint", "Send to frame"); send.type = "button"; send.onclick = () => sendToFrame(d, text, send);
     box.append(text, send); main.append(box);
   }
-  if (d.waiting_for_checkin && !d.removing) {
-    const due = d.next_checkin && Date.parse(d.next_checkin) > Date.now() ? ", around " + time(d.next_checkin) : "";
+  if (d.available === false && !d.removing) main.append(el("p", "banner sdp-gone", goneText(d) + (d.waiting_for_checkin ? " It gets the newest image when it is back." : "")));
+  else if (d.waiting_for_checkin && !d.removing) {
+    const due = later(d.next_checkin) ? ", around " + dayTime(d.next_checkin) : "";
     main.append(el("p", "banner", isUpdating(d.update) ? "The frame gets this after its firmware update." : d.last_seen && d.next_checkin ? `The frame gets this at its next check-in${due}. Tap its button to wake it now.` : "Waiting for the frame to connect. It calls again within a minute or so; tap its button to wake it now."));
   }
   const update = updateNote(d); if (update) main.append(update);
@@ -200,9 +201,9 @@ function overview(d, body) {
   const facts = $(".sdp-facts3", show);
   const quiet = d.settings.quiet || {}, qs = quiet.from || pl?.quiet_start, qe = quiet.to || pl?.quiet_end;
   const fact = (label, value, sub) => { const f = el("div", "f3"); f.append(el("span", "l", label), el("strong", "", value), el("span", "s", sub || "")); facts.append(f); };
-  fact("Showing", d.current_item?.name || "Nothing", d.override ? (d.assignment?.rule_id === "manual" ? "for now" : "by a rule") + (d.override.waits_until ? ", at the next check-in" : d.override.expires_at ? " until " + time(d.override.expires_at) : "") : d.updated_at ? "since " + time(d.updated_at) : "");
+  fact("Showing", d.current_item?.name || "Nothing", d.override ? (d.assignment?.rule_id === "manual" ? "for now" : "by a rule") + (d.override.waits_until ? ", at the next check-in" : d.override.expires_at ? " until " + dayTime(d.override.expires_at) : "") : d.updated_at ? "since " + dayTime(d.updated_at) : "");
   const nextAt = pl && !d.paused && pl.enabled ? d.playback?.next_at : null;
-  fact("Next change", nextAt ? time(nextAt) : pl ? (d.paused || !pl.enabled ? "Paused" : "—") : "None", qs && qe ? `quiet ${qs}–${qe}` : "");
+  fact("Next change", nextAt ? dayTime(nextAt) : pl ? (d.paused || !pl.enabled ? "Paused" : "—") : "None", qs && qe ? `quiet ${qs}–${qe}` : "");
   if (pl) fact("Playlist", pl.name, `${items.length} ${items.length === 1 ? "item" : "items"} · ${intervalLabel(pl.interval_seconds)}`);
   else fact("Source", base(d)?.item_id ? "One item" : "Nothing", base(d)?.item_id ? "stays until you change it" : "");
 
@@ -250,7 +251,7 @@ function overview(d, body) {
   row("Firmware", isWifi(d) ? "E-Ink Studio " + (d.firmware.version || "") : d.firmware?.version || (d.ble_address ? "" : "Simulator"));
   row("Battery", d.battery_percent != null ? d.battery_percent + "%" + (d.battery_mv ? ` · ${(d.battery_mv / 1000).toFixed(2)} V` : "") + (d.charging ? " · charging" : "") : "Not reported");
   if (d.rssi != null) row("Signal", (d.rssi >= -60 ? "Excellent" : d.rssi >= -70 ? "Good" : d.rssi >= -80 ? "Fair" : "Weak") + ` · ${d.rssi} dBm` + (d.last_link === "bluetooth" ? " · Bluetooth" : ""));
-  if (isWifi(d) && d.ahead && Date.parse(d.ahead.last) > Date.now()) row("Goes on by itself", `until ${new Date(d.ahead.last).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false })} · ${plural(d.ahead.images, "image", "images")} on the frame`);
+  if (isWifi(d) && d.ahead && Date.parse(d.ahead.last) > Date.now()) row("Goes on by itself", `until ${new Date(d.ahead.last).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })} · ${plural(d.ahead.images, "image", "images")} on the frame`);
   if (isWifi(d) && d.awake_ms) row("Last visit", `${(d.awake_ms / 1000).toFixed(1)} s awake`);
   row("Area", d.area_id || "No area");
   if (isWifi(d) && d.wifi?.mac) {
@@ -264,9 +265,18 @@ function overview(d, body) {
   ck.innerHTML = `<h2>Check-in</h2><div class="sdp-big">${esc(minutesLabel(m))}</div>
     <div class="sdp-bar" role="img" aria-label="Battery life compared with the default"><i style="width:${Math.round(Math.min(1, ratio / 3) * 100)}%"></i></div>
     <p class="hint">${esc(impact.line)}</p>`;
+  if (isWifi(d) && !d.removing && !isUpdating(d.update) && d.available !== false) ck.append(el("p", "hint sdp-asleep", [checkinLine({ ...d, pending: [] }), whyLater(d)].filter(Boolean).join(" ")));
   const edit = el("button", "link-btn", "Change in Display"); edit.type = "button"; edit.onclick = () => { state.screenTab = "display"; renderScreenPage(); writeRoute(true); };
   ck.append(edit);
   if (d.firmware?.mode !== "stock") aside.append(ck); // stock firmware never checks in by itself
+}
+
+/* A frame can sleep longer than its interval: through the night, or because nothing changes before then. */
+function whyLater(d) {
+  if (!later(d.next_checkin) || !d.last_seen) return "";
+  const minutes = (Date.parse(d.next_checkin) - Date.parse(d.last_seen)) / 60000;
+  if (minutes <= d.settings.checkin_minutes * 1.1 + 2) return "";
+  return time(d.next_checkin) === d.settings.night?.to ? "That is when night mode ends." : "Nothing changes before then, so it sleeps longer than usual to save its battery.";
 }
 
 function renderOverviewImage(d) {
@@ -351,14 +361,13 @@ function display(d, body) {
       ${fld("Connect over", sel("connection", connectionChoices(d).pairs, s.connection))}</div><small class="hint">${esc(connectionChoices(d).hint)}</small><small class="hint" data-impact></small>
       <h3>Quiet hours</h3><p class="hint">No changes reach the screen between these times. Leave empty to use the playlist's.</p><div class="form-grid">${fld("From", timeIn("quietFrom", s.quiet?.from))}${fld("To", timeIn("quietTo", s.quiet?.to))}</div>
       <h3>Night mode</h3><p class="hint">The screen sleeps and skips check-ins.</p><div class="form-grid">${fld("From", timeIn("nightFrom", s.night?.from))}${fld("To", timeIn("nightTo", s.night?.to))}</div>
-      <h3>Status light</h3><div class="form-grid">${fld("Light", sel("led", [["on_press", "On press"], ["off", "Off"]], s.led))}</div>
       ${isWifi(d) ? "" : `<label class="check"><input type="checkbox" class="sw" name="wake_on_motion" ${s.wake_on_motion ? "checked" : ""}> Wake on motion</label>`}`;
     const est = () => { const c = form.elements; $("[data-impact]", box).textContent = impactOf(d, c.minutes.value, c.connection.value).line; };
     est(); box.addEventListener("change", est);
   }, (cfg, c) => {
     cfg.orientation = c.orientation.value; cfg.rotate_180 = c.rotate_180.checked; if (c.wake_on_motion) cfg.wake_on_motion = c.wake_on_motion.checked;
     if (c.photo16) cfg.photo16 = c.photo16.checked;
-    cfg.checkin_minutes = Number(c.minutes.value); cfg.connection = c.connection.value; cfg.led = c.led.value;
+    cfg.checkin_minutes = Number(c.minutes.value); cfg.connection = c.connection.value;
     cfg.quiet = { from: c.quietFrom.value || null, to: c.quietTo.value || null };
     const nf = c.nightFrom.value || null, nt = c.nightTo.value || null; cfg.night = nf || nt ? { from: nf, to: nt } : null;
     return cfg;
@@ -366,11 +375,11 @@ function display(d, body) {
 }
 
 function buttonTab(d, body) {
-  const s = d.settings;
+  const s = structuredClone(d.settings);
   const pairs = Object.entries(actionLabels).filter(([a]) => haMode() || !["send_to_ha", "run_script"].includes(a));
   settingsForm(d, body, "Button", isWifi(d) ? "What a press on the round button does. For a long press, hold it until the light stays on, after about 5 seconds, and let go." + (d.double_press ? " For a double press, press twice. If that counts as a single press, wait for the light to flash before you press again." : " A double press needs newer firmware on this frame.") : isFrame(d) ? "What a press on the round button does." : "What a press does. This screen is simulated, so Try presses it here.", (box, form) => {
     box.innerHTML = Object.entries(gestureLabels).map(([g, label]) => `<div class="sdp-gesture"${isWifi(d) && !d.double_press && g === "double" ? " hidden" : ""}><div class="grow">${fld(label, sel(g, actionPairs(g, pairs), s.button[g].action))}<div data-target="${g}"></div></div><button type="button" class="btn outline" data-try="${g}">Try</button></div>`).join("") +
-      `<small class="hint">Hold 10 seconds: setup mode (${isWifi(d) && d.child_lock ? "always, except with the child lock on" : "always"}).` + (haMode() ? " Every press is also sent to Home Assistant." : "") + "</small>" + lockPart(d);
+      '<button type="button" class="btn text sdp-defaults">Use defaults</button>' + (isWifi(d) || haMode() ? `<small class="hint">${isWifi(d) ? `Always there${d.child_lock ? ", except with the child lock on" : ""}: hold 10 seconds to set up the Wi-Fi again. Hold 20 seconds, on a frame installed over Bluetooth, to put its original firmware back.` : ""}${haMode() ? " Every press is also sent to Home Assistant." : ""}</small>` : "") + lockPart(d);
     const target = async g => {
       const action = form.elements[g].value, t = $(`[data-target="${g}"]`, box); t.replaceChildren();
       let values, key;
@@ -388,6 +397,13 @@ function buttonTab(d, body) {
         pressScreen(d.id, g, choice).catch(e => toast(e.message));
       };
     }
+    // The defaults for new screens, from Settings. They count once you save.
+    $(".sdp-defaults", box).onclick = async () => {
+      try {
+        const { button } = await api("settings/new-screens"); s.button = structuredClone(button);
+        for (const g of Object.keys(gestureLabels)) { const c = form.elements[g]; setField(c, button[g].action); c.dispatchEvent(new Event("change", { bubbles: true })); }
+      } catch (e) { toast(e.message); }
+    };
   }, (cfg, c) => {
     for (const g of Object.keys(gestureLabels)) {
       const t = c[g + "Target"]; cfg.button[g] = { action: c[g].value };

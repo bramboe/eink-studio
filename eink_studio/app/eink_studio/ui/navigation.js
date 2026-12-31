@@ -13,6 +13,7 @@ import { renderVaultCards } from "./add-content.js";
 import { renderInsights } from "./insights.js";
 import { openMenu } from "./menu.js";
 import { firstRoute, onBack, writeRoute } from "./routes.js";
+import { mayLeavePage } from "./unsaved.js";
 
 /* ---------- navigation ----------
    Home is the dashboard; Screens and Library share the workspace (Library scrolls to the content);
@@ -20,6 +21,7 @@ import { firstRoute, onBack, writeRoute } from "./routes.js";
 const PAGE_EL = { dash: "#page-dash", home: "#page-home", library: "#page-home", playlists: "#page-home", add: "#page-add", rules: "#page-rules", insights: "#page-insights", screen: "#page-screen" };
 function setPage(page, { replace = false } = {}) {
   if (!PAGE_EL[page]) page = "dash";
+  if (state.page === "screen" && page !== "screen" && !mayLeavePage()) return;
   if (page !== "add") state.returnTo = null;
   state.page = page;
   $$("[data-page]").forEach(b => { const on = b.dataset.page === (page === "screen" ? "home" : page); b.classList.toggle("on", on); if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
@@ -89,7 +91,15 @@ async function loadAll() {
     $("#app-status").hidden = true;
     await knowAddress();
     renderTiles(); renderAll(); if (state.page) setPage(state.page, { replace: true }); else openRoute(firstRoute());
-  } catch (error) { $("#app-status").textContent = `Could not connect · ${error.message}`; }
+    return true;
+  } catch (error) { $("#app-status").textContent = "Could not connect"; $("#dash-sub").textContent = error.message; return false; }
+}
+/* The app is back after it did not answer. Everything may have changed; what you were typing stays. */
+async function catchUp() {
+  if (!state.info) return loadAll();
+  const before = state.info.version; state.info = await api("info");
+  await refresh("devices", "designs", "playlists", "rules", "bin");
+  return state.info.version === before || "updated";
 }
 async function refresh(...keys) {
   const values = await Promise.all(keys.map(k => api(k)));
@@ -133,4 +143,4 @@ function openSources(card = "#set-sources") {
   requestAnimationFrame(() => $(card)?.scrollIntoView({ block: "start" }));
 }
 
-export { openSources, setPage, renderAll, refresh, syncDevices, setView, loadAll };
+export { catchUp, openSources, setPage, renderAll, refresh, syncDevices, setView, loadAll };

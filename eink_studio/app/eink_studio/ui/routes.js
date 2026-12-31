@@ -1,4 +1,5 @@
-import { state, $, enc } from "./state.js";
+import { state, enc } from "./state.js";
+import { askToClose, mayLeavePage } from "./unsaved.js";
 
 /* ---------- a link per page ----------
    The part of the address after # says which page is open (#/library, #/screens/<id>/display), so the browser's
@@ -66,10 +67,10 @@ export function onBack(go) {
     const open = [...document.querySelectorAll("dialog[open]")].pop();
     if (open) {
       writeRoute();
-      if (open.dispatchEvent(new Event("cancel", { cancelable: true }))) open.close();
+      askToClose(open);
       return;
     }
-    if (state.page === "screen" && $("#screen-detail form[data-dirty='true']") && !confirm("Discard unsaved changes?")) { writeRoute(); return; }
+    if (state.page === "screen" && !mayLeavePage()) { writeRoute(); return; }
     go(parsePath(location.hash) || { page: "dash" });
   });
 }
