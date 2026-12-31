@@ -1885,7 +1885,7 @@ def test_delete_warns_and_cleans_up(page, app_url):
         expect(dialog).to_be_visible()
 
     ask()
-    expect(dialog).to_contain_text("Deleting is permanent")
+    expect(dialog).to_contain_text("For 30 days you can bring it back")
     expect(dialog.locator("li")).to_have_text(
         [
             "It is also removed from playlist “Both of them”.",
@@ -1908,6 +1908,41 @@ def test_delete_warns_and_cleans_up(page, app_url):
     assert made["b"] in now["designs"] and not {made["a"], made["c"]} & set(now["designs"])
     assert made["both"] in now["playlists"] and made["only"] not in now["playlists"]
     assert made["rule"] not in now["rules"]
+
+    # Undo right away, and later from the bin: everything is back both times.
+    everything = {"designs": {made["a"], made["b"], made["c"]}, "rules": {made["rule"]}}
+    everything["playlists"] = {made["both"], made["only"]}
+
+    def expect_all_back():
+        expect(page.get_by_role("button", name="More actions for Going", exact=True)).to_be_visible()
+        now = page.evaluate(left)
+        assert all(ids <= set(now[kind]) for kind, ids in everything.items()), now
+        expect(page.locator("#page-home [data-bin]")).not_to_be_visible()
+
+    page.locator("#toast").get_by_role("button", name="Undo").click()
+    expect(page.locator("#toast")).to_have_text("Change undone.")
+    expect_all_back()
+    ask()
+    dialog.get_by_role("button", name="Delete", exact=True).click()
+    page.locator("#page-home [data-bin]").click()
+    box = page.locator("#bin-dialog")
+    expect(box.locator("li")).to_have_count(1)
+    expect(box.locator("li")).to_contain_text("30 days left")
+    assert box.evaluate("el => el.scrollWidth <= el.clientWidth")
+    box.get_by_role("button", name="Bring back Going").click()
+    expect(box).not_to_be_visible()
+    expect_all_back()
+
+    # Deleting for good asks once more.
+    ask()
+    dialog.get_by_role("button", name="Delete", exact=True).click()
+    page.locator("#page-home [data-bin]").click()
+    page.once("dialog", lambda asked: asked.dismiss())
+    box.get_by_role("button", name="Delete Going for good").click()
+    expect(box.locator("li")).to_have_count(1)
+    page.once("dialog", lambda asked: asked.accept())
+    box.get_by_role("button", name="Delete Going for good").click()
+    expect(box.locator("#bin-empty")).to_be_visible()
     assert not errors, errors
 
 

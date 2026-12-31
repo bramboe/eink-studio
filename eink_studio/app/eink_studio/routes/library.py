@@ -5,8 +5,9 @@ import logging
 
 import segno
 from fastapi import HTTPException
-from fastapi.responses import Response
+from fastapi.responses import FileResponse, Response
 
+from eink_studio import item_bin
 from eink_studio.config import Settings
 
 from fastapi import APIRouter
@@ -39,6 +40,30 @@ def build_router(settings: Settings):
                 except HTTPException:
                     _LOGGER.warning("Skipping unreadable design: %s", folder.name)
         return sorted(designs, key=lambda item: item.get("updated_at", ""), reverse=True)
+
+    @router.get("/api/bin")
+    def list_bin() -> list[dict]:
+        """Deleted items that can still come back."""
+        return item_bin.bin_items(settings)
+
+    @router.get("/api/bin/{item_id}/picture")
+    def bin_picture(item_id: str) -> FileResponse:
+        return FileResponse(item_bin.picture(settings, item_id), media_type="image/png")
+
+    @router.post("/api/bin/{item_id}/restore")
+    def restore_from_bin(item_id: str) -> dict:
+        """Bring an item back, with its rules, its combinations and its places in playlists."""
+        return item_bin.restore_item(settings, item_id)
+
+    @router.delete("/api/bin/{item_id}", status_code=204)
+    def delete_for_good(item_id: str) -> Response:
+        item_bin.delete_for_good(settings, item_id)
+        return Response(status_code=204)
+
+    @router.delete("/api/bin", status_code=204)
+    def empty_bin() -> Response:
+        item_bin.empty_bin(settings)
+        return Response(status_code=204)
 
     @router.get("/api/qr")
     async def qr_code(text: str) -> Response:

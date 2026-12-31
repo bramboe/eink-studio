@@ -13,14 +13,13 @@ from fastapi import Body, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 from PIL import Image, ImageEnhance
 
-from eink_studio import insights
+from eink_studio import insights, item_bin
 from eink_studio.config import Settings
 from eink_studio.panels import (
     PANELS,
     SHAPES,
     clean_crop,
     clean_mat,
-    combo_ids,
     design_image,
     design_render,
     draw_template,
@@ -42,15 +41,9 @@ from eink_studio.render import (
     render_rgb,
 )
 from eink_studio.render.templates import TEMPLATE_SPECS, create_template, font_catalog
-from eink_studio.schedule import (
-    _write as _write_schedule,
-    delete_playlist,
-    list_playlists,
-    list_rules,
-)
 
 from fastapi import APIRouter
-from eink_studio.storage import _read_json, file_lock, write_json
+from eink_studio.storage import file_lock, write_json
 from eink_studio.designs_store import (
     MAX_UPLOAD,
     _design_path,
@@ -523,45 +516,8 @@ def build_router(settings: Settings):
 
     @router.delete("/api/designs/{design_id}", status_code=204)
     def delete_design(design_id: str) -> Response:
-        """Delete an item and what cannot do without it; the app names all of it before asking.
-
-        Combinations with the item go too, and so do rules that show it. It is taken out of
-        playlists; a playlist left empty is removed.
-        """
-        path = _design_path(settings, design_id)
-        _read_design(path)
-        gone = {design_id}
-        for other in path.parent.glob("*/design.json"):
-            combo = _read_json(other, None) or {}
-            if combo.get("template") == "combo" and design_id in combo_ids(combo.get("config")):
-                gone.add(other.parent.name)
-        rules = list_rules(settings)
-        kept = [item for item in rules if item.get("design_id") not in gone]
-        if len(kept) != len(rules):
-            _write_schedule(settings.data_dir / "rules.json", kept)
-        playlists = list_playlists(settings)
-        emptied, changed = [], False
-        for item in playlists:
-            ids = item.get("design_ids", [])
-            left = [value for value in ids if value not in gone]
-            if len(left) == len(ids):
-                continue
-            changed = True
-            item["design_ids"] = left
-            for value in gone:
-                (item.get("item_settings") or {}).pop(value, None)
-            if left:
-                item["position"] = int(item.get("position", 0)) % len(left)
-            else:
-                emptied.append(item["id"])
-        if changed:
-            _write_schedule(settings.data_dir / "playlists.json", playlists)
-        for playlist_id in emptied:
-            delete_playlist(settings, playlist_id)
-        # The item itself last: if something fails before this, deleting can be tried again.
-        for value in sorted(gone, key=lambda value: value == design_id):
-            with file_lock(path.parent / value / "design.json"):
-                shutil.rmtree(path.parent / value)
+        """Move an item to the bin, with what cannot do without it; the app names all of it before asking."""
+        item_bin.delete_item(settings, design_id)
         return Response(status_code=204)
 
     return router

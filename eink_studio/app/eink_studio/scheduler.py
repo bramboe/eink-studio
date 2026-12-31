@@ -22,7 +22,7 @@ from .devices import (
     set_assignment,
 )
 
-from eink_studio import ha_client, insights, playlist_turns, vault, wifi_frames
+from eink_studio import ha_client, insights, item_bin, playlist_turns, vault, wifi_frames
 from eink_studio.albums import refresh_albums
 from eink_studio.refresh import _refresh_dynamic_designs
 from eink_studio.storage import _read_json
@@ -448,9 +448,16 @@ def _detach_devices_from_playlists(
 
 
 async def _run_scheduler(settings: Settings) -> None:
+    emptied = None
     while True:
         try:
             await _schedule_tick(settings)
         except Exception:  # noqa: BLE001 - keep the service alive after one bad rule
             _LOGGER.exception("PicPak playback scheduler could not complete this cycle")
+        if emptied != (today := datetime.now().date()):
+            emptied = today
+            try:
+                await asyncio.to_thread(item_bin.empty_old, settings)
+            except OSError:
+                _LOGGER.exception("Could not remove old items from the bin")
         await asyncio.sleep(15)
