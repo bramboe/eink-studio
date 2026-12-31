@@ -14,7 +14,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from urllib.parse import quote, urlencode
 
-from . import activity, ai
+from . import activity, ai, rain
 from .config import Settings
 from .devices import CHECKIN_MINUTES
 from .gate import ask_app
@@ -181,7 +181,7 @@ _OPTIONS = {
     "size": ["S", "M", "L", "XL"],
     "alignment": ["left", "center", "right"],
     "show": ["today", "3 days", "week"],
-    "period": ["3 hours", "day", "week"],
+    "period": [rain.PERIOD, "3 hours", "day", "week"],
     "layout": ["side", "stacked"],
     "split": ["even", "first", "second"],
     "highlight_today": ["true", "false"],
@@ -200,7 +200,7 @@ _TYPES = {
     "reminders": (("items",), ("todo",)),
     "weekly_menu": (("days",), ("todo", "calendar", "note")),
     "sensor": (("friendly_name", "value"), ("sensor",)),
-    "weather": ((), ("weather",)),
+    "weather": ((), ("weather", "rain")),
     "countdown": (("title", "until"), ()),
     "birthdays": (("people",), ()),
     "waste": (("events",), ("calendar", "feed")),
@@ -215,6 +215,7 @@ _REFRESH = {
     "weather": "weather_entity",
     "note": "obsidian",
     "feed": "ics",
+    "rain": "rain",
 }
 _SOURCE_NAMES = {
     ("agenda", "calendar"): "Home Assistant calendar",
@@ -246,7 +247,8 @@ def _options(key: str, default: str) -> list[str] | None:
     if key in _OPTIONS:
         return _OPTIONS[key]
     if key.endswith("_colour"):
-        return _COLOURS + [extra for extra in ("auto", "none") if extra == default or extra == "auto"]
+        off = default == "none" or key == "warning_colour"
+        return [*_COLOURS, "auto", *(["none"] if off else [])]
     return None
 
 
@@ -269,7 +271,7 @@ def _clean_values(type_: str, values: dict) -> dict[str, str]:
     return {**design["values"], **clean} if design else clean
 
 
-async def _refresh_of(call: Call, type_: str, source: dict) -> tuple[dict, dict]:
+async def _refresh_of(call: Call, type_: str, source: dict, given: dict) -> tuple[dict, dict]:
     """A source as the app saves it, and the values that name it."""
     kind, id_ = source.get("kind"), source.get("id") or ""
     if kind == "none":
@@ -278,10 +280,11 @@ async def _refresh_of(call: Call, type_: str, source: dict) -> tuple[dict, dict]
         kinds = ", ".join(_TYPES[type_][1]) or "none: write its values yourself"
         raise ToolError(f'"{type_}" can follow these kinds of source: {kinds}.')
     call.need("sources")
-    if kind != "feed" and not id_:
+    if kind not in ("feed", "rain") and not id_:
         raise ToolError("Give the id of the source, as find_sources lists it.")
-    refresh = {"enabled": True, "interval_minutes": source.get("interval_minutes", 60)}
-    refresh[_REFRESH[kind]] = True if kind == "feed" else id_
+    soon = kind == "rain" or given.get("period") == rain.PERIOD  # a shower does not wait for an hour
+    refresh = {"enabled": True, "interval_minutes": source.get("interval_minutes", 15 if soon else 60)}
+    refresh[_REFRESH[kind]] = True if kind in ("feed", "rain") else id_
     name = _SOURCE_NAMES.get((type_, kind))
     return refresh, {"source": name} if name else {}
 
@@ -314,7 +317,7 @@ async def _compose(call: Call, type_: str, args: dict, item: dict | None) -> tup
                 values[key] = _fields(type_)[key]["default"]
         refresh, named = None, {}
     if args.get("source"):
-        refresh, named = await _refresh_of(call, type_, args["source"])
+        refresh, named = await _refresh_of(call, type_, args["source"], given)
     follows = bool(refresh and refresh.get("enabled"))
     values.update({**named, **given})
     if not item and not follows:
@@ -613,11 +616,12 @@ async def save_item(call: Call, args: dict) -> Answer:
     "find_sources",
     "Find data to show",
     "Sensors, calendars, to-do lists and weather from Home Assistant, the calendar feed, and screen notes from "
-    "Obsidian. Use the id as source in save_item, or as entity in save_rule.",
+    "Obsidian. Use the id as source in save_item, or as entity in save_rule. The kinds feed and rain have no id; "
+    "rain is the rain of the next two hours at home, for a weather item with period 2 hours.",
     {
         "kind": {
             "type": "string",
-            "enum": ["sensor", "calendar", "todo", "weather", "light", "note", "feed"],
+            "enum": ["sensor", "calendar", "todo", "weather", "light", "note", "feed", "rain"],
         },
         "query": {"type": "string", "description": "Only names, areas and ids with this text"},
     },
@@ -628,6 +632,8 @@ async def find_sources(call: Call, args: dict) -> Answer:
     kind, query = args["kind"], args.get("query", "").casefold()
     if kind == "feed":
         return Answer({"connected": bool((await call.api("GET", "sources/ics/status")).get("connected"))})
+    if kind == "rain":
+        return Answer({"connected": bool((await call.api("GET", "sources/rain/status")).get("connected"))})
     if kind == "note":
         found = [
             {"id": n["path"], "name": n["title"], "layout": n["layout"]}

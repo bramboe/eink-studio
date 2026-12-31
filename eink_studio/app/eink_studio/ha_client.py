@@ -10,10 +10,11 @@ from urllib.parse import quote, urlencode
 
 from fastapi import HTTPException
 
-from . import vault
+from . import rain, vault
 from .config import Settings
 from .prices import day_prices
 from .render.dates import waste_ink
+from .render.weather import worst
 from .ics import IcsError, fetch as fetch_ics, load_url as load_ics_url, parse_events as parse_ics_events
 
 
@@ -399,10 +400,30 @@ def _rain(steps: list[dict]) -> str:
     return f"{amount:.1f} mm" if amount >= 0.05 else ""
 
 
+_STRONG_GUST = 60  # km/h; gusts below this are not worth a line on a screen
+_TO_KMH = {"km/h": 1, "m/s": 3.6, "mph": 1.609, "kn": 1.852, "ft/s": 1.097}
+
+
+def _gust(source: dict, unit) -> int:
+    """The gusts in km/h, to the nearest five so a small change is not a new picture; 0 when they are not strong."""
+    speed = source.get("wind_gust_speed")
+    if isinstance(speed, bool) or not isinstance(speed, (int, float)):
+        return 0
+    speed *= _TO_KMH.get(str(unit or "km/h"), 1)
+    return round(speed / 5) * 5 if speed >= _STRONG_GUST else 0
+
+
+def _worst_sky(steps: list[dict], gust: int) -> str:
+    skies = [str(step.get("condition") or "") for step in steps]
+    if gust:
+        skies.append("windy")  # rain, hail and thunder still go before it
+    return worst(skies)
+
+
 async def _forecast_text(
     settings: Settings, entity_id: str, period: str, attrs: dict, current: datetime
 ) -> str:
-    """One line per step, "when|sky|temperature|low|rain": three hours, a day in steps of three, or a week."""
+    """One line per step, "when|sky|temperature|low|rain|gusts": three hours, a day in steps of three, or a week."""
     weekly = period == "week"
     if not int(attrs.get("supported_features") or 0) & (1 if weekly else 2):
         kind = "daily" if weekly else "hourly"
@@ -433,10 +454,23 @@ async def _forecast_text(
             when = "Today" if moment.date() == current.astimezone().date() else moment.strftime("%a")
         else:
             when = moment.strftime("%H:%M")
-        rain = _rain([s for _, s in steps[index : index + size]])
+        part = [s for _, s in steps[index : index + size]]
+        gust = max(_gust(s, attrs.get("wind_speed_unit")) for s in part)
         warm, low = _degrees(step.get("temperature")), _degrees(step.get("templow"))
-        lines.append("|".join((when, str(step.get("condition") or ""), warm, low, rain)))
+        line = "|".join((when, _worst_sky(part, gust), warm, low, _rain(part)))
+        lines.append(f"{line}|{gust}" if gust else line)
     return "\n".join(lines)
+
+
+async def rain_place(settings: Settings) -> tuple[float, float]:
+    """The place to ask the rain for: the home location of Home Assistant, or without it the one in Settings."""
+    if settings.supervisor_token:
+        config = await _ha_api_get(settings, "config")
+        return rain.rounded(config.get("latitude"), config.get("longitude"))
+    place = rain.load_place(settings.data_dir)
+    if not place:
+        raise rain.RainError("No location for the rain forecast is set")
+    return place
 
 
 async def _live_values(
@@ -462,6 +496,8 @@ async def _live_values(
             found.pop("title")
         return {**values, **found, "obsidian_note": note}
     days = _SHOW_DAYS.get(str(values.get("show", "")), 3)
+    if refresh.get("rain"):
+        values["period"] = rain.PERIOD  # without a weather service there is nothing else to show
     weather_entity = refresh.get("weather_entity")
     if weather_entity:
         state = await _ha_api_get(settings, f"states/{quote(weather_entity, safe='.')}")
@@ -477,9 +513,15 @@ async def _live_values(
             values["weather_entity_id"] = weather_entity
             temperature = attrs.get("temperature")
             values["temperature"] = _degrees(temperature)
-            values["forecast"] = await _forecast_text(
-                settings, weather_entity, str(values.get("period", "day")), attrs, current
-            )
+            values["gust"] = str(_gust(attrs, attrs.get("wind_speed_unit")) or "")
+            values["forecast"] = values["rain"] = ""
+            if values.get("period") != rain.PERIOD:
+                values["forecast"] = await _forecast_text(
+                    settings, weather_entity, str(values.get("period", "day")), attrs, current
+                )
+    if template_id == "weather" and values.get("period") == rain.PERIOD:
+        answer = await asyncio.to_thread(rain.fetch, await rain_place(settings))
+        values["rain"] = rain.rain_text(answer)
 
     calendar_entity = refresh.get("calendar_entity")
     if calendar_entity:

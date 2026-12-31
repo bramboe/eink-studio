@@ -24,6 +24,7 @@ sys.path.insert(0, str(ROOT / "eink_studio" / "app"))
 from eink_studio import ai, ai_keys, ai_tools
 from eink_studio.config import Settings
 from eink_studio.main import create_app
+from eink_studio.rain import save_place
 from eink_studio.routes import ai as ai_routes
 
 EVERYTHING = dict.fromkeys(ai.PERMISSIONS, True)
@@ -370,6 +371,19 @@ class ToolTests(AiCase):
                     key,
                 )
             self.assertIsInstance(self.call("save_item", type=type_, name=type_, values=values), dict, type_)
+
+    def test_the_rain_needs_no_weather_service(self):
+        self.assertEqual(self.call("find_sources", kind="rain"), {"connected": False})
+        save_place(self.settings.data_dir, (52.1, 5.18))
+        self.assertEqual(self.call("find_sources", kind="rain"), {"connected": True})
+        with patch("eink_studio.rain.fetch", return_value="109|13:00\n000|13:05"):
+            made = self.call("save_item", type="weather", name="Rain", source={"kind": "rain"})
+        saved = self.client.get(f"/api/designs/{made['id']}").json()
+        self.assertEqual(saved["config"]["period"], "2 hours")
+        self.assertEqual(len(saved["config"]["rain"].splitlines()), 2)
+        self.assertEqual(saved["source_refresh"]["interval_minutes"], 15)  # a shower does not wait an hour
+        self.assertIsInstance(self.call("save_item", item="Rain", values={"warning_colour": "none"}), dict)
+        self.assertIn("can be", self.call("save_item", item="Rain", values={"accent_colour": "none"}))
 
     def test_photos_are_not_changed(self):
         out = io.BytesIO()

@@ -41,6 +41,7 @@ Content is made from items. Every item is rendered into the panel's four colours
 | Photo | Any photo, dithered for the panel, with adjustments and an original/panel toggle. Can be split across up to four screens. |
 | Drawing | Draw with a finger, mouse or pen. Tools: pen, line, arrow, shapes, text and eraser. Fullscreen on phones and tablets too. |
 | Agenda | Upcoming events from a Home Assistant calendar or a direct ICS feed, recurring events included. |
+| Weather | The next hours, the day or the week from a Home Assistant weather service, with storm and hail where they fall, in red when it gets severe. Or the rain of the next two hours per five minutes, from Buienradar (the Netherlands and Belgium), also without Home Assistant. |
 | Reminders | Open items from a to-do list, such as the shopping list. |
 | Weekly menu | Seven days of meals from a to-do list, a calendar, a note in Obsidian or your own text. |
 | Countdown | The nights or days until a date, such as a holiday. |

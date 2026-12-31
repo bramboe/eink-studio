@@ -323,6 +323,8 @@
           <small class="hint" id="item-album-hint"></small>
         </section>
         <section id="feed-missing" class="feed-missing" hidden><span class="grow"><b>No calendar feed yet</b><small>Connect a calendar link from Google, Outlook or iCloud, or of your waste collector, once. <span id="feed-until"></span></small></span><button type="button" class="btn pri" id="feed-connect">Connect a feed</button></section>
+        <section id="place-missing" class="feed-missing" hidden><span class="grow"><b>No location yet</b><small>Enter once where you live, in the Netherlands or Belgium. Until then there is no rain to show.</small></span><button type="button" class="btn pri" id="place-set">Set location</button></section>
+        <small id="rain-hint" class="hint wide" hidden>Rain in steps of five minutes, from the radar of <a href="https://www.buienradar.nl" target="_blank" rel="noopener">Buienradar.nl</a>, for the Netherlands and Belgium. Buienradar gets the location of your home, rounded to about a kilometre.</small>
         <section id="live-options" class="live-options" hidden>
           <label class="check"><input id="live-refresh" type="checkbox" class="sw"> Keep this item up to date</label>
 
@@ -522,7 +524,7 @@
         <div class="set-row"><span class="hint grow">Sensor, calendar and list choices are remembered for speed. Refresh after adding them in Home Assistant.</span><button class="btn" id="reload-entities" type="button">Refresh lists</button></div>
       </section>
       <section class="set-card" id="set-sources">
-        <header><h3>Sources</h3><p>Calendars and photo libraries outside Home Assistant.</p></header>
+        <header><h3>Sources</h3><p>Calendars, notes, photo libraries and rain outside Home Assistant.</p></header>
         <div id="source-settings" class="source-list"></div>
       </section>
       <section class="set-card" id="set-ai">

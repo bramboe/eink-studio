@@ -8,7 +8,7 @@ from urllib.parse import urlencode
 from fastapi import Body, HTTPException
 from fastapi.responses import Response
 
-from eink_studio import vault
+from eink_studio import ha_client, rain, vault
 from eink_studio.config import Settings
 from eink_studio.battery import (
     BatteryProfileError,
@@ -84,6 +84,34 @@ def build_router(settings: Settings):
     @router.delete("/api/sources/ics", status_code=204)
     async def disconnect_ics() -> Response:
         (settings.data_dir / "ics-source.json").unlink(missing_ok=True)
+        return Response(status_code=204)
+
+    @router.post("/api/sources/rain/connect")
+    async def connect_rain(payload: dict = Body(...)) -> dict:
+        """The place to show the rain for, without Home Assistant. Buienradar is asked whether it covers it."""
+        if settings.supervisor_token:
+            raise HTTPException(409, "The location comes from Home Assistant: Settings, System, General")
+        try:
+            place = rain.parse_place(payload.get("location"))
+            await asyncio.to_thread(rain.fetch, place)
+        except rain.RainError as err:
+            raise HTTPException(422, str(err)) from err
+        await asyncio.to_thread(rain.save_place, settings.data_dir, place)
+        retry_feed_items(settings, "rain")
+        return {"connected": True, "location": f"{place[0]}, {place[1]}"}
+
+    @router.get("/api/sources/rain/status")
+    async def rain_status() -> dict:
+        """Whether there is a place to ask the rain for. In Home Assistant that is its home location."""
+        try:
+            place = await ha_client.rain_place(settings)
+        except (rain.RainError, HTTPException):
+            return {"connected": False}
+        return {"connected": True, "location": f"{place[0]}, {place[1]}"}
+
+    @router.delete("/api/sources/rain", status_code=204)
+    async def disconnect_rain() -> Response:
+        rain.forget_place(settings.data_dir)
         return Response(status_code=204)
 
     def ask_vault(function, *args):

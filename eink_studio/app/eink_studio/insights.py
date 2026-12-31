@@ -232,7 +232,7 @@ def source_of(refresh: dict) -> str:
         return "obsidian"
     if refresh.get("ics"):
         return "ics"
-    return "weather" if refresh.get("weather_entity") else "home_assistant"
+    return "weather" if refresh.get("weather_entity") or refresh.get("rain") else "home_assistant"
 
 
 @_counts

@@ -29,7 +29,7 @@ const TYPES = {
   agenda: { label: "Agenda", plural: "Agendas", icon: "cal", sub: "Live from HA", subLocal: "Your events", tone: "blue" },
   weather_calendar: { label: "Weather and calendar", plural: "Weather and calendar", icon: "cal", tone: "blue" },
   drawing: { label: "Drawing", plural: "Drawings", icon: "edit", sub: "Draw by hand", tone: "yellow" },
-  weather: { label: "Weather", plural: "Weather", icon: "cloud", sub: "Hours, day or week", tone: "blue" },
+  weather: { label: "Weather", plural: "Weather", icon: "cloud", sub: "Hours, day or week", subLocal: "Rain, the next two hours", tone: "blue" },
   combo: { label: "Combination", plural: "Combinations", icon: "split", sub: "Two items on one screen", tone: "ink" },
   weekly_menu: { label: "Weekly menu", plural: "Weekly menus", icon: "food", sub: "What we eat", tone: "yellow" },
   obsidian: { label: "Obsidian", plural: "Obsidian", icon: "type", sub: "A note says what and how", tone: "blue" },
@@ -93,7 +93,7 @@ function itemTrouble(item) {
   const error = (item?.source_refresh?.enabled || item?.album) && item.source_refresh_error;
   if (!error) return null;
   const last = item.source_refreshed_at, reason = String(error).replace(/[.\s]+$/, "");
-  return { reason: `${reason}. ${last ? `Last updated ${ago(last)}.` : "Not updated yet."}`, feed: !!item.source_refresh?.ics, vault: !!item.source_refresh?.obsidian, missing: /no (ics feed|obsidian vault) is connected/i.test(error) };
+  return { reason: `${reason}. ${last ? `Last updated ${ago(last)}.` : "Not updated yet."}`, feed: !!item.source_refresh?.ics, vault: !!item.source_refresh?.obsidian, missing: /no (ics feed|obsidian vault) is connected|no location for the rain/i.test(error), place: !!item.source_refresh?.rain };
 }
 /* A screen that shows something, and shows it as it is now. */
 const upToDate = d => d.available !== false && !d.removing && !d.pending?.length && !!d.current_item

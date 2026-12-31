@@ -21,7 +21,9 @@ from eink_studio.panels import PANELS, combo_image
 from eink_studio.refresh import _refresh_dynamic_designs
 from eink_studio.render import PALETTE
 from eink_studio.render.templates import WEATHER_DESIGNS, create_template
-from eink_studio.render.weather import summary
+from eink_studio.render.weather import gusts, said, summary
+
+BLACK, WHITE, YELLOW, RED = (0, 0, 0), (255, 255, 255), (255, 255, 0), (255, 0, 0)
 
 
 def _forecast(kind):
@@ -152,6 +154,108 @@ class WeatherTests(Base):
         self.assertNotEqual(rainy, sunny)
         steps[7]["condition"] = "snowy"
         self.assertNotEqual(screen_after(2.2), rainy)
+
+    def day_of(self, hours, **attributes):
+        """The day view for these hours, from the next one on, as rows."""
+        start = datetime.now().astimezone().replace(minute=0, second=0, microsecond=0)
+        steps = [
+            {"datetime": (start + timedelta(hours=i + 1)).isoformat(), "temperature": 6, **hour}
+            for i, hour in enumerate(hours)
+        ]
+        state = {"state": "cloudy", "attributes": {"temperature": 6, "supported_features": 3, **attributes}}
+        answer = {"service_response": {"weather.home": {"forecast": steps}}}
+        with (
+            patch("eink_studio.ha_client._ha_api_get", new=AsyncMock(return_value=state)),
+            patch("eink_studio.ha_client._ha_api_post", new=AsyncMock(return_value=answer)),
+        ):
+            filled = self.client.post(
+                "/api/home-assistant/fill",
+                json={
+                    "template_id": "weather",
+                    "values": {"period": "day"},
+                    "refresh": {"weather_entity": "weather.home"},
+                },
+            ).json()
+        return filled, [line.split("|") for line in filled["forecast"].splitlines()]
+
+    def test_a_step_of_three_hours_shows_its_worst_weather(self):
+        """It showed the first hour only, so hail and thunder in the next two never got to the screen."""
+        skies = "cloudy hail lightning-rainy sunny rainy cloudy sunny partlycloudy cloudy".split()
+        _, rows = self.day_of([{"condition": sky} for sky in skies])
+        self.assertEqual([row[1] for row in rows], ["lightning-rainy", "rainy", "sunny"])
+
+    def test_strong_gusts_show_in_the_step_and_in_words(self):
+        calm = {"condition": "sunny", "wind_gust_speed": 10}
+        hours = [calm] * 4 + [{"condition": "sunny", "wind_gust_speed": 23.4}] + [calm] * 4
+        filled, rows = self.day_of(hours, wind_speed_unit="m/s", wind_gust_speed=12)
+        self.assertEqual([row[1] for row in rows], ["sunny", "windy", "sunny"])
+        self.assertEqual([row[5:] for row in rows], [[], ["85"], []])  # km/h, to the nearest five
+        self.assertEqual(filled["gust"], "")
+        at = rows[1][0]
+        self.assertEqual(gusts("", rows), f"Gusts 85 km/h around {at}")
+        self.assertEqual(gusts("90", rows), "Gusts 90 km/h")
+        self.assertEqual(gusts("", rows[:1]), "")
+        filled, _ = self.day_of(hours, wind_speed_unit="km/h", wind_gust_speed=88)
+        self.assertEqual(filled["gust"], "90")
+
+    def test_the_poster_warns_for_storm_and_keeps_every_step(self):
+        rows = [["13:00", "cloudy", "6°", "", "", "75"], ["16:00", "hail", "5°", "", "4.0 mm", ""]]
+        self.assertEqual(summary(rows), ["Hail around 16:00", "Gusts 75 km/h around 13:00"])
+        # A day has room for every other step, so each drawing stands for two of them.
+        lines = [f"{hour:02}:00|cloudy|6°||" for hour in range(0, 24, 3)]
+        poster = {**WEATHER_DESIGNS[1]["values"], "condition": "cloudy", "temperature": "6°"}
+        before = create_template("weather", {**poster, "forecast": "\n".join(lines)}).crop((0, 226, 400, 300))
+        lines[3] = "09:00|lightning|6°||"
+        after = create_template("weather", {**poster, "forecast": "\n".join(lines)}).crop((0, 226, 400, 300))
+        self.assertNotEqual(before.tobytes(), after.tobytes())
+
+    def drawn(self, design, forecast, **values):
+        """What fills the corner of the header, and how much red there is below it."""
+        chosen = next(d["values"] for d in WEATHER_DESIGNS if d["id"] == design)
+        calm = {"condition": "cloudy", "temperature": "6°", "location": "Home"}
+        image = create_template("weather", {**chosen, **calm, "forecast": forecast, **values})
+        below = image.crop((0, 226, 400, 300))
+        return image.getpixel((2, 2)), sum(pixel == RED for pixel in below.getdata())
+
+    def test_severe_weather_colours_the_screen_when_it_is_near(self):
+        def day(**at):
+            return "\n".join(f"{hour:02}:00|{at.get(f'h{hour}', 'cloudy|6°||')}" for hour in range(0, 24, 3))
+
+        for bad in ("hail|6°||", "lightning|6°||", "pouring|6°||", "rainy|6°||10.0 mm", "windy|6°|||75"):
+            near, far = day(h3=bad), day(h12=bad)
+            for design in ("now", "poster", "curve", "cards", "bars", "classic"):
+                self.assertEqual(self.drawn(design, near)[0], RED, (design, bad))
+                self.assertNotEqual(self.drawn(design, far)[0], RED, (design, bad))
+            self.assertGreater(self.drawn("poster", far)[1], 3000, bad)  # the step itself is red
+        for fine in ("rainy|6°||9.9 mm", "snowy|1°||1.0 mm", "windy|6°|||70", "rainy|6°||100%"):
+            self.assertEqual(self.drawn("poster", day(h3=fine)), (BLACK, 0), fine)
+        for now in ({"condition": "hail"}, {"gust": "75"}):
+            self.assertEqual(self.drawn("poster", day(), **now)[0], RED, now)
+
+    def test_of_a_week_only_today_colours_the_screen(self):
+        today, later = "Today|hail|6°|2°|\nFri|cloudy|6°|2°|", "Today|cloudy|6°|2°|\nFri|hail|6°|2°|"
+        self.assertEqual([self.drawn("poster", week)[0] for week in (today, later)], [RED, BLACK])
+        # A day has more rain than an hour, so there it takes more to be warned of.
+        for amount, colour in (("12.0", BLACK), ("25.0", RED)):
+            self.assertEqual(self.drawn("poster", f"Today|rainy|6°|2°|{amount} mm")[0], colour)
+
+    def test_the_warning_colour_can_be_another_or_none(self):
+        storm = "13:00|hail|6°||\n16:00|cloudy|6°||"
+        self.assertEqual(self.drawn("poster", storm, warning_colour="none"), (BLACK, 0))
+        self.assertEqual(self.drawn("poster", storm, warning_colour="yellow")[0], YELLOW)
+        # Where the item is red already, red would not warn.
+        self.assertEqual(self.drawn("poster", storm, header_colour="red")[0], YELLOW)
+        self.assertEqual(self.drawn("cards-red", storm)[0], YELLOW)
+        # Text in the warning colour would disappear in it.
+        loud = {"header_text_colour": "red", "header_colour": "white"}
+        image = create_template("weather", {**loud, "design": "bars", "location": "Home", "forecast": storm})
+        self.assertIn(WHITE, image.crop((14, 5, 200, 29)).getdata())
+
+    def test_the_words_tell_what_the_colour_warns_of(self):
+        rows = [["13:00", "cloudy", "6°", "", "", ""], ["16:00", "rainy", "6°", "", "14.0 mm", ""]]
+        self.assertEqual(said({"condition": "cloudy"}, rows, False), "Heavy rain around 16:00")
+        self.assertEqual(said({"condition": "hail"}, rows, False), "Hail")
+        self.assertEqual(summary(rows), ["Heavy rain around 16:00"])
 
     def test_a_service_without_hours_says_so(self):
         response = self.fill("day", features=1)

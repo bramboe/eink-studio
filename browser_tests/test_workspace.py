@@ -764,6 +764,20 @@ def test_weather_and_a_frame_that_hides_its_colour(page, app_url):
     expect(page.locator("#item-name")).to_have_value("Weather · week")
     page.wait_for_function("() => document.querySelector('#item-status').textContent === ''")
     assert asked == ["day", "week"]
+    # The rain of the next two hours: it says who gets the location, is read more often, and offers colours only.
+    expect(page.locator("#rain-hint")).to_be_hidden()
+    page.locator("#item-fields [name=period]").select_option("2 hours", force=True)
+    expect(page.locator("#item-name")).to_have_value("Weather · rain")
+    expect(page.locator("#rain-hint")).to_contain_text("rounded to about a kilometre")
+    expect(page.locator("#place-missing")).to_be_hidden()
+    expect(page.locator("#live-interval")).to_have_value("15")
+    expect(page.locator(".design:visible")).to_have_count(6)
+    expect(page.locator(".design[aria-checked=true]")).to_have_text("Follows the weather")
+    page.locator("#item-fields [name=period]").select_option("week", force=True)
+    expect(page.locator("#live-interval")).to_have_value("60")
+    expect(page.locator("#rain-hint")).to_be_hidden()
+    page.wait_for_function("() => document.querySelector('#item-status').textContent === ''")
+    assert asked == ["day", "week", "2 hours", "week"]
     # New weather starts with a ready-made design, and each one shows the item's own forecast.
     chosen = page.locator(".design[aria-checked=true]")
     expect(chosen).to_have_text("Follows the weather")
@@ -779,6 +793,13 @@ def test_weather_and_a_frame_that_hides_its_colour(page, app_url):
     expect(chosen).to_have_text("Sunny cards")
     page.locator(".design", has_text="Classic").click()
     expect(page.locator('[aria-label="Accent"]')).to_be_hidden()
+    # Severe weather is red unless you say otherwise, and another design leaves that choice alone.
+    severe = page.locator('[aria-label="Severe weather"]')
+    expect(severe.locator("[aria-checked=true]")).to_have_attribute("aria-label", "Red")
+    severe.locator('[aria-label="None"]').click()
+    page.locator(".design", has_text="Poster").click()
+    expect(chosen).to_have_text("Poster")
+    expect(page.locator("#item-fields [name=warning_colour]")).to_have_value("none")
     page.locator("#close-editor").click()
     if page.locator("#editor").is_visible():
         page.evaluate("document.querySelector('#editor').close()")
@@ -792,6 +813,58 @@ def test_weather_and_a_frame_that_hides_its_colour(page, app_url):
     expect(page.locator("#screen-status")).to_have_text("Choose the colour of the case.")
     page.locator("#screen-colors .tg", has_text="Blue").click()
     expect(page.locator("#screen-colors-hint")).to_be_hidden()
+    assert not errors, errors
+
+
+def test_rain_without_home_assistant(page, app_url):
+    """The location is typed once, without leaving the editor. Buienradar's answers are faked."""
+    errors, place, sent = [], {"connected": False}, []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.set_viewport_size({"width": 1280, "height": 900})
+
+    def connect(route):
+        sent.append(route.request.post_data_json)
+        if "52" not in sent[-1]["location"]:
+            route.fulfill(status=422, json={"detail": "Buienradar covers the Netherlands and Belgium"})
+            return
+        place.update(connected=True, location="52.1, 5.18")
+        route.fulfill(json=place)
+
+    def fill(route):
+        asked = route.request.post_data_json
+        assert asked["refresh"] == {"rain": True}
+        route.fulfill(json={**asked["values"], "rain": "13:00|0.0\n13:05|3.9\n13:10|0.0"})
+
+    page.route("**/api/sources/rain/status", lambda route: route.fulfill(json=place))
+    page.route("**/api/sources/rain/connect", connect)
+    page.route("**/api/home-assistant/fill", fill)
+    page.goto(app_url)
+    _open_editor(page, "weather")
+    expect(page.locator("#item-fields [name=period] option")).to_have_text(["Rain, next 2 hours"])
+    expect(page.locator("#place-missing")).to_be_visible()
+    expect(page.locator("#live-options")).to_be_hidden()
+    page.locator("#place-set").click()
+    row = page.locator("#source-settings .source-row").filter(has_text="Rain forecast")
+    expect(row.locator(".source-state")).to_have_text("No location")
+    row.get_by_role("button", name="Set…").click()
+    row.locator("input").fill("40.71, -74.01")
+    row.get_by_role("button", name="Save").click()
+    expect(row.locator(".source-msg")).to_contain_text("Netherlands and Belgium")
+    row.locator("input").fill("52.10123, 5.18456")
+    row.get_by_role("button", name="Save").click()
+    expect(row.locator(".source-state")).to_have_text("52.1, 5.18")
+    page.locator("#settings-dialog .close-settings").first.click()
+    expect(page.locator("#place-missing")).to_be_hidden()
+    expect(page.locator("#live-refresh")).to_be_checked()
+    expect(page.locator("#live-interval")).to_have_value("15")
+    page.wait_for_function("() => document.querySelector('#item-status').textContent === ''")
+    page.locator("#item-form [type=submit]").click()
+    expect(page.locator("#editor")).to_be_hidden()
+    saved = page.evaluate("() => fetch('api/designs').then(r => r.json())")[0]
+    assert (saved["name"], saved["config"]["period"]) == ("Weather · rain", "2 hours")
+    assert saved["config"]["rain"].splitlines()[1] == "13:05|3.9"
+    refresh = saved["source_refresh"]
+    assert (refresh["rain"], refresh["enabled"], refresh["interval_minutes"]) == (True, True, 15)
     assert not errors, errors
 
 

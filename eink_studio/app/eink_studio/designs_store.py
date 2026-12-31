@@ -122,6 +122,10 @@ def _parse_source_refresh(raw: str, template_id: str) -> dict | None:
         raise HTTPException(422, "Choose one calendar source: Home Assistant calendar or ICS feed")
     refresh["ics"] = ics
     selected |= ics
+    if value.get("rain", False) is not False:  # the rain radar, for a weather item without a weather service
+        if value["rain"] is not True or template_id != "weather":
+            raise HTTPException(422, "Only a weather item can follow the rain")
+        refresh["rain"] = selected = True
     note = value.get("obsidian")
     if note not in (None, ""):
         if template_id not in ("obsidian", "weekly_menu") or not isinstance(note, str) or len(note) > 500:
