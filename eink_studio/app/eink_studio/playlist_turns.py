@@ -7,6 +7,7 @@ Nothing here writes to disk. ui/playlist-times.js holds the same rule for days a
 
 from __future__ import annotations
 
+import itertools
 import random
 from collections.abc import Callable, Iterator
 from datetime import datetime, time, timedelta
@@ -17,6 +18,9 @@ EMPTY_WORDS = {
     "agenda": ("events", {"", "No events"}),
     "weekly_menu": ("days", {"", "—"}),
 }
+
+# So many turns the app catches up with after it was away: two weeks of a playlist that goes on every ten minutes.
+MOST = 2000
 
 
 def is_empty(design: dict) -> bool:
@@ -227,6 +231,11 @@ def future(
 ) -> Iterator[tuple[datetime, str]]:
     """Every item that follows and when, as things are now. `quiet_end` tells when the quiet hours around a moment
     are over; None when it is not in them."""
+    for moment, following in _places(playlist, designs, record, shown, now, quiet_end):
+        yield moment, following["item"]
+
+
+def _places(playlist, designs, record, shown, now, quiet_end) -> Iterator[tuple[datetime, dict]]:
     moment = now
     while coming := coming_up(playlist, designs, record, shown, moment):
         moment = quiet_end(coming[0]) or coming[0]
@@ -235,4 +244,30 @@ def future(
             continue  # by the end of the quiet hours it stays after all
         record, before, shown = following, shown, following["item"]
         if shown != before:
-            yield moment, shown
+            yield moment, record
+
+
+def meanwhile(
+    playlist: dict,
+    designs: Callable[[str], dict | None],
+    record: dict,
+    shown: str | None,
+    now: datetime,
+    quiet_end: Callable[[datetime], datetime | None],
+    turns: list[datetime],
+    until: datetime | None,
+) -> dict | None:
+    """The place a frame has reached by itself while the app was away. None: it did not.
+
+    Without this the app would go on where it stopped, and take the frame back with it. `turns` are the moments at
+    which the frame went on. From `until` it could not, so what came next is still to come."""
+    last = _last_at(record, now)
+    if last is None or shown not in playlist["design_ids"] or not any(last < at <= now for at in turns):
+        return None
+    reached = None
+    places = _places(playlist, designs, record, shown, last, quiet_end)
+    for moment, following in itertools.islice(places, MOST):
+        if moment > now or (until and moment >= until):
+            break
+        reached = following
+    return reached

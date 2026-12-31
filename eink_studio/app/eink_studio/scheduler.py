@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Callable
 from datetime import datetime, time, timedelta
 
 from fastapi import HTTPException
@@ -205,6 +206,18 @@ def _quiet_hours(device: dict, playlist: dict) -> tuple[str | None, str | None]:
 _LOOK_AHEAD = 2000
 
 
+def _remembering(settings: Settings) -> Callable[[str], dict | None]:
+    """Reads items, each only once: looking ahead asks for the same few all the time."""
+    known: dict[str, dict | None] = {}
+
+    def read(design_id: str) -> dict | None:
+        if design_id not in known:
+            known[design_id] = _read_json(settings.data_dir / "designs" / design_id / "design.json", None)
+        return known[design_id]
+
+    return read
+
+
 def coming_turns(
     settings: Settings, device_id: str, now: datetime, limit: int
 ) -> tuple[list[tuple[datetime, dict]], datetime | None, int]:
@@ -218,13 +231,7 @@ def coming_turns(
         return [], None, 0
     playlist, record = playing
     shown = (get_device_state(settings, device_id).get("current_item") or {}).get("id")
-    known: dict[str, dict | None] = {}
-
-    def read(design_id: str) -> dict | None:
-        if design_id not in known:
-            known[design_id] = _read_json(settings.data_dir / "designs" / design_id / "design.json", None)
-        return known[design_id]
-
+    read = _remembering(settings)
     quiet, night = _quiet_hours(device, playlist), device["settings"].get("night")
     interval = timedelta(minutes=device["settings"]["checkin_minutes"])
 
@@ -260,6 +267,22 @@ def coming_turns(
         rows.append((moment, design))
         last, ready = item_id, rest(moment, item_id)
     return rows, ends, 0
+
+
+def _reached_by_itself(
+    settings: Settings, device: dict, playlist: dict, record: dict, shown: str | None, now: datetime
+) -> dict | None:
+    """Where this screen is in its playlist when its frame went on by itself while the app was away, see ahead.py."""
+    # The list of screens has only a summary.
+    mine = get_device(settings, device["id"]).get("ahead") if device.get("ahead") else None
+    if not mine:
+        return None
+    turns = [datetime.fromisoformat(turn["at"]) for turn in mine["turns"]]
+    until = datetime.fromisoformat(mine["until"]) if mine["until"] else None
+    quiet, read = _quiet_hours(device, playlist), _remembering(settings)
+    return playlist_turns.meanwhile(
+        playlist, read, record, shown, now, lambda at: _end_of(at, *quiet), turns, until
+    )
 
 
 def next_change(
@@ -444,7 +467,11 @@ def play(settings: Settings, now: datetime, states: dict | None = None) -> None:
             if record.get("playlist_id") != playlist["id"]:
                 record = playback.get(playlist["id"], {})
             shown = (get_device_state(settings, key).get("current_item") or {}).get("id")
-            following = playlist_turns.turn(playlist, read_design, record, shown, now)
+            reached = _reached_by_itself(settings, device, playlist, record, shown, now)
+            following = playlist_turns.turn(
+                playlist, read_design, reached or record, reached["item"] if reached else shown, now
+            )
+            following = following or reached
             if following is None:
                 continue
             if following["item"] != shown or not record.get("last_at"):

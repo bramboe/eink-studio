@@ -73,7 +73,7 @@ uint32_t ahead_wait(void) { return plan_wait(&s_plan, power_clock_s()); }
 void ahead_passed(uint32_t until_s) { plan_due(&s_plan, until_s); }
 
 bool ahead_due(char etag[PLAN_ETAG]) {
-    const plan_turn_t *turn = plan_due(&s_plan, power_clock_s());
+    const plan_turn_t *turn = plan_due(&s_plan, power_clock_s() + plan_early(power_slept_s()));
     if (turn) plan_etag(turn->image, etag);
     return turn != NULL;
 }

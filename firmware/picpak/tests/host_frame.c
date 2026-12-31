@@ -200,6 +200,8 @@ int main(void) {
         } else if (sscanf(line, "cut %u", &limit) == 1) {
             plan_cut(&ahead, (uint8_t)limit);
             printf("%u\n", ahead.count); fflush(stdout);
+        } else if (sscanf(line, "soon %u", &limit) == 1) {
+            printf("%u\n", plan_early(limit)); fflush(stdout);
         } else if (sscanf(line, "turn %u", &limit) == 1) {   // NOW: the image whose time has come, and the wait for the next
             const plan_turn_t *turn = plan_due(&ahead, limit);
             char etag[PLAN_ETAG] = "-";
