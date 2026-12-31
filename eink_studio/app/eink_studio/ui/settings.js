@@ -1,9 +1,8 @@
 import { startNearby } from "./nearby.js";
 import { $, $$, ago, touchFirst, pointer, plural, state, esc, setField, hasPicPak } from "./state.js";
 import { checkinChoices, api, toast } from "./api.js";
-import { refresh, loadAll, setSideCollapsed } from "./navigation.js";
-import { renderScreens } from "./screens.js";
-import {renderPanel} from "./on-screen.js";
+import { refresh, syncDevices, loadAll, setSideCollapsed } from "./navigation.js";
+import { updatesGoOn } from "./updates.js";
 import {loadEntities} from "./editor.js";
 import {json} from "./api.js";
 import { vaultForm, vaultLine, noteExamples } from "./vault-form.js";
@@ -238,12 +237,15 @@ $("#settings-toggle").addEventListener("click", () => {
 });
 $$("dialog:not(#manage-dialog)").forEach(d => d.addEventListener("click", e => { if (e.target === d) d.close(); }));
 
-export function start(){loadAll().then(startNearby); setTimeout(poll,delay); }
-let delay = 30000;
+export function start() { loadAll().then(startNearby); setInterval(poll, 1000); document.addEventListener("visibilitychange", poll); }
+/* Every half minute, every five seconds around a firmware update, and at once when you come back to this page. */
+let lookedAt = Date.now(), retry = 0, looking = false;
 async function poll() {
-  try { if (!document.hidden) { state.devices=await api("devices"); renderScreens(); renderPanel(); delay=30000; } }
-  catch { delay=Math.min(300000,delay*2); }
-  setTimeout(poll,delay);
+  if (looking || document.hidden || Date.now() - lookedAt < (retry || (updatesGoOn() ? 5000 : 30000))) return;
+  looking = true; lookedAt = Date.now();
+  try { await syncDevices(); retry = 0; }
+  catch { retry = Math.min(300000, (retry || 30000) * 2); }
+  looking = false;
 }
 
 

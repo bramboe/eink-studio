@@ -471,6 +471,52 @@ class UpdateTests(Paired, unittest.TestCase):
         self.part(0)
         self.assertEqual(self.client.delete(f"/api/devices/{self.id}/firmware-update").status_code, 409)
 
+    def test_the_app_knows_when_the_frame_is_busy_with_it(self):
+        """From the visit that starts it, which is well before the first part: the frame draws its label first."""
+        self.assertIsNone(self.update()["progress"])
+        self.ask()
+        self.assertIsNone(self.update()["progress"])
+        self.report(battery=39)
+        self.assertIsNone(self.update()["progress"])
+        self.report()
+        self.assertEqual((self.update()["state"], self.update()["progress"]), ("waiting", 0))
+        seen = []
+        for number in range(3):
+            self.part(number)
+            seen.append(self.update()["progress"])
+        self.assertEqual(seen, [0, 33, 100])
+        self.report("0.1.14")
+        self.assertIsNone(self.update())
+
+    def test_a_frame_that_went_quiet_is_not_busy(self):
+        clock = [1000.0]
+        with patch("eink_studio.frame_updates.time.monotonic", lambda: clock[0]):
+            self.ask()
+            self.report()
+            clock[0] += frame_updates.QUIET + 1
+            self.assertEqual((self.update()["state"], self.update()["progress"]), ("waiting", None))
+            self.report()
+            self.part(0)
+            self.part(1)
+            self.assertEqual(self.update()["progress"], 33)
+            clock[0] += frame_updates.QUIET + 1
+            self.assertEqual((self.update()["state"], self.update()["progress"]), ("installing", None))
+            self.assertTrue(self.report())  # it goes on at its next visit
+            self.assertEqual(self.update()["progress"], 0)
+            clock[0] += frame_updates.QUIET + 1
+            cancel = f"/api/devices/{self.id}/firmware-update"
+            self.assertEqual(self.client.delete(cancel).status_code, 200)
+            self.ask()
+            self.assertIsNone(self.update()["progress"])  # nothing is left of the one before
+
+    def test_asking_again_starts_from_nothing(self):
+        self.ask()
+        self.report()
+        self.client.delete(f"/api/devices/{self.id}/firmware-update")
+        self.assertIsNone(self.update()["progress"])
+        self.ask()
+        self.assertIsNone(self.update()["progress"])
+
     def test_all_frames_at_once(self):
         """Only frames that can start now are asked; the simulators, a low battery and a failure are left alone."""
         everyone = lambda: self.client.post("/api/firmware-updates").json()["asked"]  # noqa: E731
