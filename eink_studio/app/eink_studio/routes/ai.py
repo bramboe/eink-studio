@@ -8,9 +8,16 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Body, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 
-from eink_studio import __version__, ai, ai_tools
+from eink_studio import __version__, ai, ai_keys, ai_tools
 from eink_studio.config import Settings
 
+# Not the /api/ai/mcp of 0.1.70 and 0.1.71, which left the login to Home Assistant. The integration no longer
+# does: next to such an older app it has to find nothing here, rather than an app that lets everyone in.
+MCP_PATH = "/api/mcp"
+NO_KEY = (
+    "This address needs the key of a connected app. Make one in E-Ink Studio under Settings, AI control. "
+    "A token of Home Assistant does not work here."
+)
 PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26")
 MAX_REQUEST = 512 * 1024
 INSTRUCTIONS = (
@@ -40,7 +47,7 @@ def build_router(settings: Settings):
     router = APIRouter()
 
     def public() -> dict:
-        return {**ai.load(settings), "changes": ai.changes(settings)[:10]}
+        return {**ai.load(settings), "apps": ai_keys.apps(settings), "changes": ai.changes(settings)[:10]}
 
     @router.get("/api/settings/ai")
     def ai_settings() -> dict:
@@ -52,16 +59,31 @@ def build_router(settings: Settings):
         ai.save(settings, payload)
         return public()
 
-    @router.get("/api/ai/mcp")
-    @router.delete("/api/ai/mcp")
+    @router.post("/api/settings/ai/apps", status_code=201)
+    def connect_app(response: Response, payload: dict = Body(...)) -> dict:
+        """A key for one AI app. The answer is the only place where the key can be read."""
+        response.headers["Cache-Control"] = "no-store"
+        return ai_keys.add(settings, payload.get("name"))
+
+    @router.delete("/api/settings/ai/apps/{app_id}")
+    def disconnect_app(app_id: str) -> Response:
+        ai_keys.remove(settings, app_id)
+        return Response(status_code=204)
+
+    @router.get(MCP_PATH)
+    @router.delete(MCP_PATH)
     def no_stream() -> Response:
         # No events are sent and no sessions are kept.
         return Response(status_code=405, headers={"Allow": "POST"})
 
-    @router.post("/api/ai/mcp")
+    @router.post(MCP_PATH)
     async def mcp(request: Request) -> Response:
         if _from_a_website(request):
             return _error(None, -32600, "Not for web pages", 403)
+        if not ai_keys.opens(settings, request.headers.get("authorization")):
+            refused = _error(None, -32001, NO_KEY, 401)
+            refused.headers["WWW-Authenticate"] = "Bearer"
+            return refused
         raw = await request.body()
         if len(raw) > MAX_REQUEST:
             return _error(None, -32600, "Request too large", 413)

@@ -1,4 +1,4 @@
-import { $, $$, ago, state, esc } from "./state.js";
+import { $, $$, ago, enc, state, esc } from "./state.js";
 import { api, json, toast } from "./api.js";
 import { haMode } from "./library.js";
 
@@ -15,6 +15,7 @@ const PARTS = [
 ];
 const sw = (attrs, title, about, on) => `<label class="ai-row"><span class="grow"><strong>${esc(title)}</strong>${about ? `<small>${esc(about)}</small>` : ""}</span><input type="checkbox" class="sw" ${attrs}${on ? " checked" : ""}></label>`;
 const status = text => { $("#ai-status").textContent = text; };
+const said = text => { $("#ai-connect-status").textContent = text; };
 let queue = Promise.resolve(), waiting = 0;
 
 /* One change at a time, in the order of the clicks. What a click means is fixed at that moment, and the card is
@@ -41,12 +42,45 @@ function draw(now) {
   $("#ai-screens-hint").textContent = now.screens.length ? "AI does not see or change your other screens. New screens start off." : "Choose at least one screen, or AI cannot show anything.";
   $("#ai-screens-hint").classList.toggle("banner", !now.screens.length);
   $("#ai-assist-row").hidden = !haMode(); $("#ai-assist").checked = now.assist;
+  $("#ai-apps").innerHTML = now.apps.map(a => `<li class="ai-row"><span class="grow"><strong>${esc(a.name)}</strong><small>${a.last_used ? "Last used " + esc(ago(a.last_used)) : "Not used yet"}</small></span><button type="button" class="btn text" data-ai-app="${esc(a.id)}" aria-label="Remove ${esc(a.name)}">Remove</button></li>`).join("") || '<li class="hint">None yet. Give an app a name to make a key for it.</li>';
   $("#ai-changes").innerHTML = now.changes.map(c => `<li><span class="grow">${esc(c.text)}</span><small>${esc(ago(c.at))}${c.via === "assist" ? " · Assist" : ""}</small></li>`).join("") || '<li class="hint">Nothing yet.</li>';
   $$("[data-ai-part]").forEach(b => b.onchange = () => save({ permissions: { [b.dataset.aiPart]: b.checked } }));
   $$("[data-ai-screen]").forEach(b => b.onchange = () => save({ screens: $$("[data-ai-screen]").filter(x => x.checked).map(x => x.dataset.aiScreen) }));
+  $$("[data-ai-app]").forEach(b => b.onclick = () => disconnect(now.apps.find(a => a.id === b.dataset.aiApp)));
   if (key) $$(`#ai-options input`).find(x => x.dataset[key[0]] === key[1])?.focus();
 }
 async function load() { draw(await api("settings/ai")); }
+
+/* The key is in the page only until the settings are opened again: the server cannot show it a second time. */
+let shown = null;
+function showKey(made) {
+  shown = made?.app.id;
+  $("#ai-new").hidden = !made;
+  const address = haMode() ? location.origin + "/api/eink_studio/mcp" : new URL("api/mcp", location.href).href;
+  $("#ai-new-title").textContent = made ? `The key for ${made.app.name} is ready. Copy it now: you see it only once.` : "";
+  $("#ai-command").textContent = made ? `claude mcp add --transport http eink-studio ${address} --header "Authorization: Bearer ${made.key}"` : "";
+}
+async function disconnect(app) {
+  if (!confirm(`Remove ${app.name}? Its key stops working at once.`)) return;
+  try {
+    await api(`settings/ai/apps/${enc(app.id)}`, { method: "DELETE" });
+    if (shown === app.id) showKey(null);
+    said(`${app.name} is removed.`);
+  } catch (e) { said(e.message); }
+  await load().catch(e => status(e.message));
+  $("#ai-connect input").focus();
+}
+$("#ai-connect").onsubmit = async e => {
+  e.preventDefault();
+  const form = e.target, button = form.querySelector("button");
+  if (button.disabled) return;
+  button.disabled = true; said("");
+  try {
+    showKey(await api("settings/ai/apps", json("POST", { name: form.elements.name.value })));
+    form.reset(); await load(); $("#ai-new-title").focus();
+  } catch (err) { said(err.message); }
+  finally { button.disabled = false; }
+};
 
 $("#ai-enabled").onchange = e => { save({ enabled: e.target.checked }); };
 $("#ai-assist").onchange = e => { save({ assist: e.target.checked }); };
@@ -55,8 +89,7 @@ $("#ai-copy").onclick = async () => {
   catch { getSelection().selectAllChildren($("#ai-command")); toast("Select and copy the command."); }
 };
 $("#settings-toggle").addEventListener("click", () => {
-  const address = haMode() ? location.origin + "/api/eink_studio/mcp" : new URL("api/ai/mcp", location.href).href;
-  $("#ai-command").textContent = `claude mcp add --transport http eink-studio ${address}` + (haMode() ? ' --header "Authorization: Bearer YOUR_TOKEN"' : "");
-  $("#ai-token-hint").hidden = !haMode(); $("#ai-open-hint").hidden = haMode();
+  $("#ai-open-hint").hidden = haMode();
+  showKey(null); said("");
   status(""); load().catch(e => status(e.message));
 });
