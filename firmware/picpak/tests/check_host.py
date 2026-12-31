@@ -322,6 +322,30 @@ def check_restarts(host):
     print("a restart is remembered until the app knows it, and one that keeps coming back spares the battery")
 
 
+def check_clock(host):
+    """The clock goes on in the frame's sleep, although every start measures another length for one count."""
+    code = "".join(p.read_text() for p in (ROOT / "firmware/picpak/main").glob("*.c"))
+    assert "esp_rtc_get_time_us" not in code and "gettimeofday" not in code, "that one jumps, see slow_clock.h"
+    a_day = 86400 * 136_000
+    for days in (0.01, 1, 30, 400):
+        counts, passed = int(days * a_day), 0.0
+        host.ask("clock 0 3855059")
+        began = before = int(host.ask(f"clock {counts} 3855059"))
+        theirs = []
+        for start in range(200):
+            length = int(3855059 * (1 + 0.01 * ((start * 37) % 21 - 10) / 10))   # up to 1% off
+            slept = (30, 208, 600, 5, 86400)[start % 5]
+            counts += int(slept * 1e6 / (length / 2**19))
+            passed += slept
+            now = int(host.ask(f"clock {counts} {length}"))
+            assert abs(now - before - slept * 1e6) < 100, (days, start, now - before)
+            theirs.append(abs(counts * length / 2**19 - before - slept * 1e6) / 1e6)
+            before = now
+        assert abs((before - began) / 1e6 - passed) < 1
+        assert days < 1 or max(theirs) > 60, "what this is for: the clock of ESP-IDF jumps minutes here"
+    assert int(host.ask("clock 5 3855059")) == before, "a counter that began again does not turn the clock back"
+
+
 def check_ahead(host):
     """The list of what comes next, made by the app and read by the frame."""
     import json
@@ -432,6 +456,7 @@ def main():
     check_presses(host)
     check_visits(host)
     check_restarts(host)
+    check_clock(host)
     check_ahead(host)
     check_updates(host)
 

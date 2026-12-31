@@ -8,6 +8,7 @@
 #include "button_watch.h"
 #include "led.h"
 #include "motion.h"
+#include "slow_clock.h"
 
 #include <stdlib.h>   // qsort
 #include "driver/gpio.h"
@@ -15,13 +16,14 @@
 #include "esp_adc/adc_cali.h"
 #include "esp_adc/adc_cali_scheme.h"
 #include "esp_attr.h"
+#include "esp_private/esp_clk.h"
 #include "esp_rom_sys.h"
-#include "esp_rtc_time.h"
 #include "esp_sleep.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "soc/rtc.h"
 
 static const char *TAG = "pwr";
 
@@ -225,7 +227,11 @@ RTC_DATA_ATTR static uint32_t s_asleep_s;   // on the clock that goes on while t
 void power_watch_button(bool watch) { s_watch = watch; }
 void power_watch_motion(bool watch) { s_motion = watch; }
 
-uint32_t power_clock_s(void) { return (uint32_t)(esp_rtc_get_time_us() / 1000000ULL); }
+RTC_DATA_ATTR static slow_clock_t s_clock;
+_Static_assert(SLOW_CLOCK_BITS == RTC_CLK_CAL_FRACT, "the length of a count has another scale");
+uint32_t power_clock_s(void) {
+    return (uint32_t)(slow_clock_us(&s_clock, rtc_time_get(), esp_clk_slowclk_cal_get()) / 1000000ULL);
+}
 uint32_t power_slept_s(void) {
     uint32_t awake = (uint32_t)(esp_timer_get_time() / 1000000), now = power_clock_s();
     return s_asleep_s && now > s_asleep_s + awake ? now - s_asleep_s - awake : 0;

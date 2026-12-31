@@ -15,6 +15,7 @@
 #include "move_budget.h"
 #include "network_box.h"
 #include "plan_core.h"
+#include "slow_clock.h"
 #include "protocomm_security2.h"
 #include "screens.h"
 #include "setup_code.h"
@@ -50,6 +51,7 @@ int main(void) {
     while (fgets(line, sizeof line, stdin)) {
         char a[64], b[64], c[1024], d[1024], version[20];
         unsigned limit;
+        unsigned long long counts;
         uint8_t *out = NULL;
         ssize_t out_len = 0;
         if (sscanf(line, "start %63s %u", a, &limit) == 2) {
@@ -122,6 +124,10 @@ int main(void) {
             printf("%s %s %u %u\n", memory.times ? crash_why(&memory) : "-", crash_during(&memory), memory.times,
                    (unsigned)crash_rest(&memory));
             fflush(stdout);
+        } else if (sscanf(line, "clock %llu %u", &counts, &limit) == 2) {   // 0: a frame that was just started
+            static slow_clock_t clock;
+            if (!counts) clock = (slow_clock_t){0};
+            printf("%llu\n", (unsigned long long)slow_clock_us(&clock, counts, limit)); fflush(stdout);
         } else if (sscanf(line, "minutes %u", &limit) == 1) {
             char text[24];
             screen_minutes(text, sizeof text, limit);

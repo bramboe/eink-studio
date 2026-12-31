@@ -4,7 +4,7 @@
     {
       "file": "bootloader.bin",
       "offset": 0,
-      "sha256": "a14f0ea903a54e36b8e194878f9541a892a4431b15675d77e3a2f8cc19620b1f"
+      "sha256": "6b414d0c26e335d8f756eaa7d5ff8069e1ac7fe8d5e58ea1d4cc7a8eb010621c"
     },
     {
       "file": "partitions.bin",
@@ -19,8 +19,8 @@
     {
       "file": "app.bin",
       "offset": 131072,
-      "sha256": "e1b95e2521fafda533603a436a7fc7de801cc35067719d6a226e65486d56daa1"
+      "sha256": "58c627a1853d68edbfd075c48fe0d9c6f4a587e07cf32ff724465b6fe891130d"
     }
   ],
-  "signature": "304402200e0afd7e4fdf97c82db18a170134e2656408fd537507a6375cbaaf2ebf38de3402202bf21f75bbe518ca537e04f78060492ea582c4d588fbd73ed9aa2d02327f12c3"
+  "signature": "304502202a05099f30000b43286c5905fdeec3a29717c12b377839b309f136aa306bb131022100e38a2c532953bf6a6a843ff84c27718e9cefae332e62f53e5296a69cdffc1b3e"
 }
