@@ -369,6 +369,7 @@ dialog::backdrop{background:rgba(0,0,0,.34)}
 .designs h3{font-size:14px;font-weight:600}
 .design-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:12px 10px}
 .design{border:0;background:none;padding:0;display:grid;gap:6px;align-content:start;font-size:12px;color:var(--mute);text-align:center;cursor:pointer;min-width:0}
+.design[hidden]{display:none}
 .design-pic{display:block;aspect-ratio:4/3;border-radius:8px;overflow:hidden;background:var(--fill);box-shadow:0 0 0 1px var(--line)}
 .portrait .design-pic{aspect-ratio:3/4}
 .design-pic img{display:block;width:100%;height:100%;object-fit:cover}
@@ -1192,6 +1193,7 @@ body[data-page=playlists] .content-head [data-upload],body[data-page=playlists] 
 .feed-missing small{color:var(--mute);font-size:13px}
 .feed-missing .btn{flex:none}
 .feed-missing[hidden]{display:none}
+#rain-hint a{color:var(--link)}
 /* Nothing to drop on a touch screen. */
 .for-touch{display:none}
 .upload b .for-mouse,.upload b .for-touch{color:inherit;font-size:inherit}

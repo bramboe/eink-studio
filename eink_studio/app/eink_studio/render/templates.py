@@ -14,6 +14,7 @@ from typing import Any
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from . import HEIGHT, WIDTH
+from ..rain import PERIOD as RAIN_PERIOD
 from .words import day_month, sensor_word, weekday, when as day_or_time, word
 
 
@@ -167,7 +168,7 @@ TEMPLATE_SPECS = (
     {
         "id": "weather",
         "name": "Weather",
-        "description": "The weather now and the next three hours, the day or the week.",
+        "description": "The weather now, with the rain of the next two hours, three hours, the day or the week.",
         "needs_image": False,
         "type": "weather",
         "live": True,
@@ -176,7 +177,13 @@ TEMPLATE_SPECS = (
             _f("period", "Show", "day"),
             _f("location", "Title", "Weather"),
             _f("design", "Design", "classic"),  # what items from before there was a choice have
-            *_style(*_header_style("black"), *_BODY, _f("accent_colour", "Accent", "yellow"), *_TYPE),
+            *_style(
+                *_header_style("black"),
+                *_BODY,
+                _f("accent_colour", "Accent", "yellow"),
+                _f("warning_colour", "Severe weather", "red"),
+                *_TYPE,
+            ),
         ],
         "designs": WEATHER_DESIGNS,
     },
@@ -881,16 +888,24 @@ def _weather_icon(
 
 
 def _forecast(value: Any) -> list[list[str]]:
-    """Lines of "when|sky|temperature|low|rain", as the live source fills them in."""
+    """Lines of "when|sky|temperature|low|rain|gusts", as the live source fills them in."""
     rows = [
         [part.strip() for part in line.split("|")] for line in str(value or "").splitlines() if "|" in line
     ]
-    return [[day_or_time(row[0]), *(row + [""] * 5)[1:5]] for row in rows]
+    return [[day_or_time(row[0]), *(row + [""] * 6)[1:6]] for row in rows]
 
 
-def _weather(draw, values: dict, ink, paper, header, header_ink) -> None:
+def _weather(draw, values: dict, ink, paper, header, header_ink, warn) -> None:
     W, H = _dims()  # noqa: N806
     bar, rows = _bar(), _forecast(values.get("forecast"))
+    from .weather import _step_icon, is_severe, said
+
+    def icon(row, x: float, y: float, size: float) -> None:
+        if warn and is_severe(row):
+            _step_icon(draw, row, x, y, size, paper, warn)
+        else:
+            _weather_icon(draw, _sky(row[1]), x, y, size, ink, paper)
+
     now = " ".join(
         part for part in (_safe(values.get("temperature"), 12), _condition(values.get("condition"))) if part
     )
@@ -905,7 +920,7 @@ def _weather(draw, values: dict, ink, paper, header, header_ink) -> None:
         _fit(draw, values.get("temperature", ""), (82, top, W - 12, top + 38), size=36, min_size=16, fill=ink)
         _fit(
             draw,
-            _condition(values.get("condition")),
+            said(values, rows, W < 340),
             (82, top + 38, W - 12, top + 60),
             size=17,
             min_size=11,
@@ -926,7 +941,8 @@ def _weather(draw, values: dict, ink, paper, header, header_ink) -> None:
     if columns:
         lines = -(-count // columns)
         width, height = W / columns, room / lines
-        for index, (when, sky, warm, low, rain) in enumerate(rows):
+        for index, row in enumerate(rows):
+            when, _, warm, low, rain, _ = row
             x, y = width * (index % columns), top + height * (index // columns)
             small = height < 100
             text, extra = (13, 11) if small else (18, 15)
@@ -940,7 +956,7 @@ def _weather(draw, values: dict, ink, paper, header, header_ink) -> None:
                 fill=ink,
                 align="center",
             )
-            _weather_icon(draw, _sky(sky), x + (width - size) / 2, y + text + 4, size, ink, paper)
+            icon(row, x + (width - size) / 2, y + text + 4, size)
             y += text + 5 + size
             degrees = f"{warm} / {low}" if low and width >= 70 else warm
             _fit(
@@ -963,14 +979,15 @@ def _weather(draw, values: dict, ink, paper, header, header_ink) -> None:
             )
         return
     height = min(34, room // min(count, max(1, room // 20)))
-    for index, (when, sky, warm, low, rain) in enumerate(rows[: room // height]):
+    for index, row in enumerate(rows[: room // height]):
+        when, _, warm, low, rain, _ = row
         y = top + index * height
         text, size = min(18, height - 5), height - 3
         wide = W >= 280
         middle = dict(size=text, min_size=9, fill=ink, valign="middle")
         x = 90 if wide else 54
         _fit(draw, when, (14 if wide else 8, y, x - 4, y + height), **middle)
-        _weather_icon(draw, _sky(sky), x, y + 1, size, ink, paper)
+        icon(row, x, y + 1, size)
         end = W - (104 if wide else 8)
         _fit(draw, f"{warm} / {low}" if low else warm, (x + size + 8, y, end, y + height), **middle)
         if wide:
@@ -1019,7 +1036,7 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
         return image
 
     from . import dates  # these draw with the helpers in this file
-    from .weather import draw_weather, mood
+    from .weather import draw_weather, is_warned, mood, warning_ink
 
     background = _colour(values.get("background_colour"), _WHITE)
     canvas = _new(background)
@@ -1056,9 +1073,22 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
             draw.fontmode = "1"  # whole pixels: smoothed thin strokes, as in a small 1, drop out in four inks
         design, rows = str(values.get("design") or "classic"), _forecast(values.get("forecast"))
         accent = _colour(values.get("accent_colour"), _YELLOW)
-        if draw_weather(draw, design, values, rows, ink, background, header, header_ink, accent):
+        # A header that is already in the warning colour would not warn; one that follows the weather would.
+        taken = [background, *([] if values.get("header_colour") == "auto" else [header])]
+        warn = warning_ink(values.get("warning_colour"), *taken, *([accent] if design == "cards" else []))
+        raining = values.get("period") == RAIN_PERIOD
+        if raining:
+            from .rain import draw_rain, pours
+
+            rows = []
+        if warn and (is_warned(values, rows) or (raining and pours(values.get("rain")))):
+            header, header_ink = warn, _text_on(warn)
+        if raining:
+            draw_rain(draw, values, ink, background, header, header_ink, accent)
             return canvas
-        _weather(draw, values, ink, background, header, header_ink)
+        if draw_weather(draw, design, values, rows, ink, background, header, header_ink, accent, warn):
+            return canvas
+        _weather(draw, values, ink, background, header, header_ink, warn)
         return canvas
 
     if template_id == "obsidian":

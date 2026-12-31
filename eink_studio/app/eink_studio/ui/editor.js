@@ -12,19 +12,20 @@ import { showAlbum, saveAlbum, onNextPhoto } from "./album.js";
    UX principle: never start with an empty canvas. A new item opens with real data where we
    have it (the most useful sensor, your first calendar, your shopping list) and with a sample
    otherwise, so the panel preview always shows something you can react to. */
-const CHOICES = { weight: ["regular", "bold"], scale: ["S", "M", "L"], header_case: ["upper", "as typed"], size: ["S", "M", "L", "XL"], alignment: ["left", "center", "right"], show: ["today", "3 days", "week"], period: ["3 hours", "day", "week"], layout: ["side", "stacked"], split: ["even", "first", "second"],  highlight_today: ["true", "false"], count: ["nights", "days"], cheap_hours: ["1", "2", "3", "4", "6"], alert: ["auto", "false", "true"], show_max: ["3", "4", "5", "6", "7", "8"] };
-const CHOICE_LABELS = { today: "Next 24 hours", "3 hours": "Next 3 hours", side: "Side by side", stacked: "Above each other", even: "Equal", first: "First item larger", second: "Second item larger", regular: "Regular", bold: "Bold", S: "Small", M: "Medium", L: "Large", XL: "Extra large", upper: "UPPERCASE", "as typed": "As typed", auto: "Automatic", false: "No", true: "Yes", "Home Assistant todo": "Home Assistant to-do list", "Home Assistant calendar": "Home Assistant calendar", manual: "Type it myself", "ICS feed": "Calendar feed (ICS)", Obsidian: "Note in Obsidian" };
+const CHOICES = { weight: ["regular", "bold"], scale: ["S", "M", "L"], header_case: ["upper", "as typed"], size: ["S", "M", "L", "XL"], alignment: ["left", "center", "right"], show: ["today", "3 days", "week"], period: ["2 hours", "3 hours", "day", "week"], layout: ["side", "stacked"], split: ["even", "first", "second"],  highlight_today: ["true", "false"], count: ["nights", "days"], cheap_hours: ["1", "2", "3", "4", "6"], alert: ["auto", "false", "true"], show_max: ["3", "4", "5", "6", "7", "8"] };
+const CHOICE_LABELS = { today: "Next 24 hours", "2 hours": "Rain, next 2 hours", "3 hours": "Next 3 hours", side: "Side by side", stacked: "Above each other", even: "Equal", first: "First item larger", second: "Second item larger", regular: "Regular", bold: "Bold", S: "Small", M: "Medium", L: "Large", XL: "Extra large", upper: "UPPERCASE", "as typed": "As typed", auto: "Automatic", false: "No", true: "Yes", "Home Assistant todo": "Home Assistant to-do list", "Home Assistant calendar": "Home Assistant calendar", manual: "Type it myself", "ICS feed": "Calendar feed (ICS)", Obsidian: "Note in Obsidian" };
+const RAIN = "2 hours"; // the weather period that comes from the rain radar; the others need a weather service
 const FEED_TYPES = ["agenda", "waste"]; // filled from a calendar: from Home Assistant, a feed, or typed
 const HA_CALENDAR = "Home Assistant calendar", ICS_FEED = "ICS feed", VAULT = "Obsidian";
 /* Where an agenda gets its events. Standalone has no Home Assistant, but a calendar feed works everywhere. */
-const choicesFor = key => key !== "source" ? CHOICES[key] : FEED_TYPES.includes(state.editorTemplate) ? [...(haMode() ? [HA_CALENDAR] : []), ICS_FEED, "manual"]
+const choicesFor = key => key === "period" && !haMode() ? [RAIN] : key !== "source" ? CHOICES[key] : FEED_TYPES.includes(state.editorTemplate) ? [...(haMode() ? [HA_CALENDAR] : []), ICS_FEED, "manual"]
   : ["manual", ...(haMode() ? ["Home Assistant todo", HA_CALENDAR] : []), VAULT];
 const ENTITY_FIELDS = { entity_id: "sensor", calendar_entity_id: "calendar", todo_entity_id: "todo", weather_entity_id: "weather", obsidian_note: "obsidian" };
 const ENTITY_LABELS = { sensor: "Sensor", calendar: "Calendar", todo: "To-do list", weather: "Weather service", obsidian: "Screen note" };
 const LIVE_FIELDS = { sensor: ["value", "unit"], agenda: ["events"], waste: ["events"], reminders: ["items"] };
 // What the source fills in for a weather item: it has no field of its own in the form.
 const PRICE_VALUES = ["prices", "day", "currency"];
-const WEATHER_VALUES = ["forecast", "temperature", "condition"];
+const WEATHER_VALUES = ["forecast", "temperature", "condition", "gust", "rain"];
 /* A new countdown and waste item start with dates that are still to come. */
 function dateSample(type) {
   const day = n => { const d = new Date(); d.setDate(d.getDate() + n); return d; }, short = d => `${d.getDate()}-${d.getMonth() + 1}`;
@@ -35,7 +36,7 @@ const FIELD_HINTS = { people: "One per line, day first: Emma 12-03-2018. Without
 // Items that can be part of a combination.
 const comboParts = () => state.designs.filter(d => d.template !== "combo" && d.id !== state.edit?.id);
 const prettyChoice = v => CHOICE_LABELS[v] || (v.charAt(0).toUpperCase() + v.slice(1)).replace(/-/g, " / ");
-const editor = { extra: {}, nameTouched: false, entityNames: {}, previewSeq: 0, shape: "landscape", crop: {}, mat: null, dirty: false, feed: null, opened: 0 };
+const editor = { extra: {}, nameTouched: false, entityNames: {}, previewSeq: 0, shape: "landscape", crop: {}, mat: null, dirty: false, feed: null, place: null, opened: 0 }; // place: is there a location for the rain? null: not known yet
 
 const noPrices = "No sensor in Home Assistant lists the prices per hour. Integrations that do: Nord Pool, ENTSO-e, EPEX Spot, Frank Energie and Zonneplan.";
 async function loadEntities(domain) {
@@ -90,6 +91,7 @@ function entityFieldVisible(key) {
   if (state.editorTemplate !== "weekly_menu") return true;
   return key === "todo_entity_id" ? source === "Home Assistant todo" : key === "calendar_entity_id" ? source === "Home Assistant calendar" : true;
 }
+const wantsRain = () => state.editorTemplate === "weather" && $('#item-fields [name="period"]')?.value === RAIN;
 const wantsFeed = () => FEED_TYPES.includes(state.editorTemplate) && $('#item-fields [name="source"]')?.value === ICS_FEED;
 /* The source the item is filled from: a Home Assistant entity, or the calendar feed once it is connected. */
 function activeSource() {
@@ -98,7 +100,7 @@ function activeSource() {
     const input = $(`#item-fields [name="${key}"]`);
     if (input && input.value && entityFieldVisible(key)) return { key, domain, id: input.value };
   }
-  return null;
+  return wantsRain() && (haMode() || editor.place) ? { domain: "rain", id: "Buienradar" } : null;
 }
 function syncEditorFields() {
   $$("#item-fields [data-entity-key]").forEach(fld => { fld.hidden = !entityFieldVisible(fld.dataset.entityKey); });
@@ -116,11 +118,15 @@ function syncEditorFields() {
   const missing = $("#feed-missing"); missing.hidden = !wantsFeed() || editor.feed !== false;
   $("#feed-until").textContent = state.edit ? "Until then this item keeps the dates it has." : "Until then this item shows sample dates.";
   if (!missing.hidden) $('#item-fields [name="source"]').closest(".fld").after(missing);
-  $("#live-options").hidden = !spec?.live || typed || (wantsFeed() ? !editor.feed : !haMode() && !isNote() && entity?.domain !== "obsidian");
-  $("#live-refresh").disabled = !entity; if (!entity && !(wantsFeed() && editor.feed === null)) $("#live-refresh").checked = false;
+  const rain = wantsRain(), noPlace = $("#place-missing"); noPlace.hidden = !rain || haMode() || editor.place !== false;
+  $("#rain-hint").hidden = !rain;
+  if (rain) $('#item-fields [name="period"]').closest(".fld").after($("#rain-hint"), noPlace);
+  $("#live-options").hidden = !spec?.live || typed || (wantsFeed() ? !editor.feed : !haMode() && !isNote() && !["obsidian", "rain"].includes(entity?.domain));
+  $("#live-refresh").disabled = !entity; if (!entity && !(wantsFeed() && editor.feed === null) && !(rain && !haMode() && editor.place === null)) $("#live-refresh").checked = false;
   const feed = entity?.domain === "ics", trouble = itemTrouble(state.edit), last = state.edit?.source_refreshed_at;
   if (isNote()) $("#live-hint").textContent = `${trouble ? `${trouble.reason} ` : last && state.edit.source_refresh?.enabled ? `Last updated ${ago(last)}. ` : ""}What it shows and how it looks is set in the note in Obsidian. If your vault cannot be reached, the screen goes on with the app's own copy.`;
   else if (entity?.domain === "obsidian") $("#live-hint").textContent = `${trouble ? `${trouble.reason} ` : last && state.edit.source_refresh?.enabled ? `Last updated ${ago(last)}. ` : ""}The dishes come from the note “${editor.entityNames[entity.id] || entity.id}”; how it looks is set here. If your vault cannot be reached, the screen goes on with the app's own copy.`;
+  else if (entity?.domain === "rain") $("#live-hint").textContent = `${trouble ? `${trouble.reason} ` : last && state.edit.source_refresh?.enabled ? `Last updated ${ago(last)}. ` : ""}Updates from Buienradar. A screen shows the new rain at its next check-in, so let it check in often. If Buienradar cannot be reached, the last image stays on the screen. After half an hour it says since when it was not updated.`;
   else $("#live-hint").textContent = entity ? `${trouble ? `${trouble.reason} ` : last && state.edit.source_refresh?.enabled ? `Last updated ${ago(last)}. ` : ""}Updates from ${feed ? "your calendar feed" : editor.entityNames[entity.id] || entity.id}. If ${feed ? "it" : "Home Assistant"} cannot be reached, the last image stays on the screen. After half an hour it says since when it was not updated.` : `Choose a ${ENTITY_LABELS[ENTITY_FIELDS[Object.keys(ENTITY_FIELDS).find(k => $(`#item-fields [name="${k}"]`) && entityFieldVisible(k))] || "sensor"]?.toLowerCase() || "source"} above to keep this item up to date.`;
 }
 
@@ -178,11 +184,11 @@ async function pickEntity(domain, entity, input, btn, userPicked) {
   await fillFromSource(userPicked);
 }
 const noNotes = () => `${isNote() ? "No screen notes yet. A screen note has the property “eink”." : "No screen note for a week yet. It has the property “eink: week”."} Settings, under Sources, has examples to copy.`;
-const refreshFrom = source => source.domain === "ics" ? { ics: true } : source.domain === "obsidian" ? { obsidian: source.id } : { [`${source.domain}_entity`]: source.id };
+const refreshFrom = source => ["ics", "rain"].includes(source.domain) ? { [source.domain]: true } : source.domain === "obsidian" ? { obsidian: source.id } : { [`${source.domain}_entity`]: source.id };
 async function fillFromSource(picked, keepLive = false) {
   const entity = activeSource(); if (!entity) return previewTemplate();
-  const seq = ++editor.previewSeq, from = { ics: "Calendar feed", obsidian: "Obsidian" }[entity.domain] || "Home Assistant";
-  $("#item-status").textContent = entity.domain === "ics" ? "Reading your calendar feed…" : entity.domain === "obsidian" ? "Reading your vault…" : "Getting data from Home Assistant…";
+  const seq = ++editor.previewSeq, from = { ics: "Calendar feed", obsidian: "Obsidian", rain: "Buienradar" }[entity.domain] || "Home Assistant";
+  $("#item-status").textContent = entity.domain === "ics" ? "Reading your calendar feed…" : entity.domain === "obsidian" ? "Reading your vault…" : entity.domain === "rain" ? "Asking Buienradar…" : "Getting data from Home Assistant…";
   try {
     const values = await api("home-assistant/fill", json("POST", { template_id: state.editorTemplate, values: collectFields(), refresh: refreshFrom(entity), picked }));
     if (seq !== editor.previewSeq) return;
@@ -191,7 +197,7 @@ async function fillFromSource(picked, keepLive = false) {
     if (!keepLive) $("#live-refresh").checked = true;
     if (["sensor", "obsidian"].includes(entity.domain) && !state.edit) setField($("#live-interval"), "15");
     $("#item-status").textContent = "";
-  } catch (error) { if (seq === editor.previewSeq) $("#item-status").textContent = `${from}: ${error.message}`; }
+  } catch (error) { if (seq === editor.previewSeq) $("#item-status").textContent = error.message.startsWith("Buienradar") ? error.message : `${from}: ${error.message}`; }
   previewTemplate();
 }
 /* Is a calendar feed connected? Asked when the editor opens and again after Settings closes. */
@@ -202,9 +208,23 @@ async function checkFeed() {
   if (opened !== editor.opened || !$("#editor").open) return false;
   editor.feed = connected; return true;
 }
+/* Without Home Assistant the location for the rain is typed once, in Settings. */
+async function checkPlace() {
+  const opened = editor.opened;
+  let set = null;
+  try { set = !!(await api("sources/rain/status")).connected; } catch (_) { /* unknown */ }
+  if (opened !== editor.opened || !$("#editor").open) return false;
+  editor.place = set; syncEditorFields(); return true;
+}
+/* A shower does not wait for an hour. Back to another period, the interval is what it was. */
+function rainInterval() {
+  const interval = $("#live-interval");
+  if (wantsRain()) { if (Number(interval.value) > 15) { editor.interval = interval.value; setField(interval, "15"); } }
+  else if (editor.interval) { setField(interval, editor.interval); editor.interval = null; }
+}
 function autoName(values = collectFields()) {
   const t = state.editorTemplate;
-  const pick = t === "drawing" ? `Drawing · ${new Date().toLocaleDateString(undefined, { day: "numeric", month: "short" })}` : t === "sensor" ? [values.friendly_name, values.subline].filter(Boolean).join(" · ") : t === "agenda" ? values.calendar : t === "reminders" ? values.list : ["countdown", "birthdays", "waste", "prices"].includes(t) ? values.title : t === "text" ? (values.text || "").split("\n")[0].slice(0, 40) : t === "weekly_menu" ? "Weekly menu" : t === "obsidian" ? values.title : t === "weather" ? `Weather · ${{ "3 hours": "3 hours", week: "week" }[values.period] || "day"}` : t === "combo" ? [values.first, values.second].map(id => designById(id)?.name).filter(Boolean).map(n => n.length > 36 ? n.slice(0, 35).trim() + "…" : n).join(" + ") : "";
+  const pick = t === "drawing" ? `Drawing · ${new Date().toLocaleDateString(undefined, { day: "numeric", month: "short" })}` : t === "sensor" ? [values.friendly_name, values.subline].filter(Boolean).join(" · ") : t === "agenda" ? values.calendar : t === "reminders" ? values.list : ["countdown", "birthdays", "waste", "prices"].includes(t) ? values.title : t === "text" ? (values.text || "").split("\n")[0].slice(0, 40) : t === "weekly_menu" ? "Weekly menu" : t === "obsidian" ? values.title : t === "weather" ? `Weather · ${{ [RAIN]: "rain", "3 hours": "3 hours", week: "week" }[values.period] || "day"}` : t === "combo" ? [values.first, values.second].map(id => designById(id)?.name).filter(Boolean).map(n => n.length > 36 ? n.slice(0, 35).trim() + "…" : n).join(" + ") : "";
   return (pick || typeInfo(t).label).slice(0, 80);
 }
 
@@ -239,7 +259,7 @@ function colourField(field, value) {
   } else {
     setField(input, value || field.default || (AUTO_COLOURS.has(field.key) ? "auto" : "black"));
     const byWeather = state.editorTemplate === "weather" && field.key === "header_colour" && "Follows the weather";
-    wrap.append(swatchRow(field.label, input.value, id => { setField(input, id); changed(); }, byWeather || AUTO_COLOURS.has(field.key), field.key === "divider_colour"));
+    wrap.append(swatchRow(field.label, input.value, id => { setField(input, id); changed(); }, byWeather || AUTO_COLOURS.has(field.key), ["divider_colour", "warning_colour"].includes(field.key)));
   }
   wrap.append(input);
   return wrap;
@@ -265,23 +285,27 @@ function pickDesign(design) {
   });
   syncDesigns(); clearTimeout(state.previewTimer); previewTemplate();
 }
+const SAMPLE_RAIN = { temperature: "9°", condition: "rainy", rain: [0, 0, 0.3, 1.2, 3.9, 7, 14, 9, 4, 1.5, 0.4, 0, 0, 0, 0, 0, 0.6, 1.8, 1, 0.3, 0, 0, 0, 0].map((mm, i) => `${13 + Math.floor(i / 12)}:${String(i % 12 * 5).padStart(2, "0")}|${mm}`).join("\n") };
+/* The rain has one layout, so there the designs are sets of colours, each shown once. */
+const coloursOf = design => JSON.stringify({ ...design.values, design: "" });
+const shownDesigns = () => { const all = weatherDesigns(); return wantsRain() ? all.filter((d, i) => all.findIndex(o => coloursOf(o) === coloursOf(d)) === i) : all; };
 /* Marks the design these fields make; with other colours, the first one with the same layout. */
 function syncDesigns() {
   const layout = $('#item-fields [name="design"]')?.value; if (layout === undefined) return;
-  $('#item-fields [name="accent_colour"]').closest(".colour-field").hidden = !ACCENTED.includes(layout);
-  const now = collectFields(), same = weatherDesigns().filter(d => d.values.design === layout);
-  const on = same.find(d => Object.entries(d.values).every(([k, v]) => !(k in now) || now[k] === v)) || same[0];
-  $$("[data-design]").forEach(b => b.setAttribute("aria-checked", String(b.dataset.design === on?.id)));
+  $('#item-fields [name="accent_colour"]').closest(".colour-field").hidden = !wantsRain() && !ACCENTED.includes(layout);
+  const rain = wantsRain(), now = collectFields(), shown = shownDesigns(), same = shown.filter(d => rain || d.values.design === layout);
+  const on = same.find(d => Object.entries(d.values).every(([k, v]) => !(k in now) || now[k] === v || (rain && k === "design"))) || (rain ? null : same[0]);
+  $$("[data-design]").forEach(b => { b.hidden = !shown.some(d => d.id === b.dataset.design); b.setAttribute("aria-checked", String(b.dataset.design === on?.id)); });
 }
 /* One at a time, so the preview above never waits for them. */
 async function showDesigns() {
   if (state.editorTemplate !== "weather" || !$("#editor").open) return;
-  const values = collectFields(); if (!values.forecast) Object.assign(values, SAMPLE_WEATHER);
-  const wanted = JSON.stringify([editor.opened, editor.shape, ...["forecast", "temperature", "condition", "location", "typeface", "weight"].map(k => values[k])]);
+  const values = collectFields(), rain = wantsRain(); if (!values[rain ? "rain" : "forecast"]) Object.assign(values, rain ? SAMPLE_RAIN : SAMPLE_WEATHER);
+  const wanted = JSON.stringify([editor.opened, editor.shape, ...["period", "forecast", "rain", "gust", "temperature", "condition", "location", "typeface", "weight"].map(k => values[k])]);
   if (wanted === editor.designsShown) return;
   editor.designsShown = wanted;
   $(".design-grid").classList.toggle("portrait", editor.shape === "portrait");
-  for (const design of weatherDesigns()) {
+  for (const design of shownDesigns()) {
     const body = new FormData(); body.append("values", JSON.stringify({ ...values, ...design.values })); body.append("shape", editor.shape);
     const blob = await fetch("api/templates/weather/preview", { method: "POST", body }).then(r => r.ok ? r.blob() : null).catch(() => null);
     if (wanted !== editor.designsShown || !$("#editor").open) return;
@@ -291,7 +315,7 @@ async function showDesigns() {
 }
 
 function fieldsFor(templateId, values = {}) {
-  const spec = state.templates.find(t => t.id === templateId), wrap = $("#item-fields"); wrap.after($("#feed-missing")); wrap.replaceChildren(); if (!spec) return;
+  const spec = state.templates.find(t => t.id === templateId), wrap = $("#item-fields"); wrap.after($("#feed-missing"), $("#place-missing"), $("#rain-hint")); wrap.replaceChildren(); if (!spec) return;
   // Source pickers first: they decide what the rest of the form shows. Style comes last, in its own section.
   const rank = key => key === "source" ? 2 : ENTITY_FIELDS[key] ? 1 : 0;
   const ordered = [...spec.fields].sort((a, b) => rank(b.key) - rank(a.key));
@@ -365,7 +389,7 @@ async function openItemEditor(item = null, type = "photo", note = "") {
   const entityValues = { entity_id: sr.sensor_entity || config.entity_id, calendar_entity_id: sr.calendar_entity || config.calendar_entity_id, todo_entity_id: sr.todo_entity || config.todo_entity_id, weather_entity_id: sr.weather_entity || config.weather_entity_id, obsidian_note: sr.obsidian || config.obsidian_note };
   // Agendas made before there was a choice have no source of their own: their live settings tell.
   const source = !FEED_TYPES.includes(spec.id) ? {} : { source: sr.ics ? ICS_FEED : entityValues.calendar_entity_id && config.source !== "manual" && config.source !== ICS_FEED ? HA_CALENDAR : config.source || (item || !haMode() ? "manual" : HA_CALENDAR) };
-  editor.feed = null; editor.opened++;
+  editor.feed = editor.place = editor.interval = null; editor.opened++;
   fieldsFor(spec.id, { ...config, ...source, ...Object.fromEntries(Object.entries(entityValues).filter(([, v]) => v)) });
   if (entityValues.obsidian_note) editor.entityNames[entityValues.obsidian_note] = (spec.id === "obsidian" && config.title) || entityValues.obsidian_note.split("/").pop().replace(/\.md$/, "");
   if (config.friendly_name && entityValues.entity_id) editor.entityNames[entityValues.entity_id] = editor.entityNames[entityValues.entity_id] || config.friendly_name;
@@ -377,6 +401,7 @@ async function openItemEditor(item = null, type = "photo", note = "") {
   openCompare(false); showItemStyle(spec.id === "combo" ? null : item || null); // each half keeps its own colours
   $("#combo-hint").hidden = spec.id !== "combo"; showAlbum(item);
   $("#live-refresh").checked = !!sr.enabled; setField($("#live-interval"), String(sr.interval_minutes || 60));
+  if (!item) rainInterval();
   syncEditorFields();
   syncDesigns();
   setupDrawing(spec.id === "drawing" ? (item || "new") : null);
@@ -393,6 +418,7 @@ async function openItemEditor(item = null, type = "photo", note = "") {
   showItemUse(item);
   $("#item-status").textContent = ""; editor.dirty = false; $("#editor").showModal(); $("#editor .sheet-body").scrollTop = 0;
   const feedKnown = FEED_TYPES.includes(spec.id) ? checkFeed() : null;
+  const placeKnown = spec.id === "weather" && !haMode() ? checkPlace() : null;
   if (item) { showDesigns(); if (await feedKnown) syncEditorFields(); return; }
   if (photo) { $("#item-photo").click(); return; }
   if (spec.id === "drawing") return;
@@ -404,6 +430,7 @@ async function openItemEditor(item = null, type = "photo", note = "") {
     setField($('#item-fields [name="source"]'), ICS_FEED); syncEditorFields(); await fillFromSource(true);
   };
   if (feedKnown && !haMode()) { await useFeed(); return; }
+  if (placeKnown) { if (await placeKnown && editor.place && !editor.dirty) await fillFromSource(true); return; }
   // Never an empty canvas: pick the most useful Home Assistant source and fill the item from it.
   const keys = Object.keys(ENTITY_FIELDS).filter(k => $(`#item-fields [data-entity-key="${k}"]`) && entityFieldVisible(k));
   if (!keys.length) return;
@@ -623,8 +650,14 @@ $("#editor").addEventListener("cancel", e => { if (e.target !== e.currentTarget)
 $("#item-fields").addEventListener("click", e => { if (e.isTrusted && e.target.closest(".swatch, .design, .entity-menu .mi")) editor.dirty = true; });
 $("#draw-canvas").addEventListener("pointerdown", () => { editor.dirty = true; });
 $("#feed-connect").addEventListener("click", () => openSources());
+$("#place-set").addEventListener("click", () => openSources());
 $("#settings-dialog").addEventListener("close", async () => {
   if ($("#editor").open && isNote() && !activeSource()) { await firstNote(); return; }
+  if ($("#editor").open && wantsRain() && !haMode()) {
+    const had = editor.place;
+    if (await checkPlace() && editor.place && !had) await fillFromSource(true);
+    return;
+  }
   if (!$("#editor").open || !wantsFeed()) return;
   const before = editor.feed;
   if (!await checkFeed()) return;
@@ -641,7 +674,12 @@ $("#item-fields").addEventListener("input", e => {
   clearTimeout(state.previewTimer); state.previewTimer = setTimeout(previewTemplate, 300);
 });
 $("#item-fields").addEventListener("change", e => {
-  if (["show", "period"].includes(e.target.name)) { if (activeSource()) { clearTimeout(state.previewTimer); fillFromSource(false, true); } return; }
+  if (["show", "period"].includes(e.target.name)) {
+    const had = !$("#live-refresh").disabled; // a source of its own: whether it stays up to date is already chosen
+    if (e.target.name === "period") { rainInterval(); syncEditorFields(); }
+    if (activeSource()) { clearTimeout(state.previewTimer); fillFromSource(false, had); }
+    return;
+  }
   if (e.target.name !== "source") return;
   clearTimeout(state.previewTimer); $("#item-status").textContent = ""; syncEditorFields();
   if (activeSource()) { fillFromSource(false); return; }
@@ -705,7 +743,8 @@ let adjustTimer = null;
 }));
 function liveRefreshConfig() {
   // The feed's status is not known (yet): keep the item's own setting.
-  const source = activeSource() || (wantsFeed() && state.edit?.source_refresh?.ics && editor.feed === null ? { domain: "ics" } : null);
+  const source = activeSource() || (wantsFeed() && state.edit?.source_refresh?.ics && editor.feed === null ? { domain: "ics" } : null)
+    || (wantsRain() && state.edit?.source_refresh?.rain && !editor.place ? { domain: "rain" } : null);
   if (!$("#live-refresh").checked || !source) return { enabled: false };
   return { enabled: true, interval_minutes: Number($("#live-interval").value), ...refreshFrom(source) };
 }

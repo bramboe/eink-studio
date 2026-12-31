@@ -9,8 +9,31 @@ from . import templates as t
 from .words import word
 
 _WET = {"rainy", "pouring", "lightning-rainy", "snowy", "snowy-rainy", "hail"}
+# Weather to be warned of: these skies, gusts from this speed, or this much rain in a step of hours or in a day.
+_SEVERE = {"exceptional", "lightning", "lightning-rainy", "hail", "pouring"}
+STORM = 75  # km/h
+_MUCH, _MUCH_IN_A_DAY = 10, 25  # mm
+# From the worst weather down. Sun and clouds are not here: they never hide what else a step has.
+_WORST = (
+    "exceptional",
+    "lightning-rainy",
+    "lightning",
+    "hail",
+    "pouring",
+    "snowy-rainy",
+    "snowy",
+    "rainy",
+    "windy-variant",
+    "windy",
+    "fog",
+)
 _MIDDLE = {"valign": "middle"}
 _CENTRE = {"align": "center", "valign": "middle"}
+
+
+def worst(skies: list[str]) -> str:
+    """What to show for a step of several hours: the worst weather in it, or how it starts when nothing is bad."""
+    return min(skies, key=lambda sky: _WORST.index(sky) if sky in _WORST else len(_WORST))
 
 
 def mood(sky: str) -> tuple[int, int, int]:
@@ -39,6 +62,22 @@ def _icon(draw, sky: str, x: float, y: float, s: float, paper) -> None:
         moon=t._YELLOW if paper in (t._BLACK, t._RED) else t._BLACK,
         alarm=t._WHITE if paper == t._RED else t._RED,
     )
+
+
+def warning_ink(choice, *taken) -> tuple[int, int, int] | None:
+    """The ink that warns: the chosen one, or another where the item already uses that. None: no warning."""
+    if choice == "none":
+        return None
+    inks = (t._colour(choice, t._RED), t._YELLOW, t._RED, t._BLACK, t._WHITE)
+    return next((ink for ink in inks if ink not in taken), inks[0])
+
+
+def _step_icon(draw, row: list[str], x: float, y: float, s: float, paper, warn, pad: int = 4) -> None:
+    """The drawing of a step, on the warning colour when there is something to be warned of."""
+    if warn and is_severe(row):
+        draw.rounded_rectangle((x - pad, y - 1, x + s + pad, y + s + 1), 5, fill=warn)
+        paper = warn
+    _icon(draw, row[1].lower(), x, y, s, paper)
 
 
 def _put(draw, text, box, size: int, fill, least: int = 9, **how) -> None:
@@ -70,26 +109,80 @@ def _is_wet(row: list[str]) -> bool:
     return row[1].lower() in _WET or row[4] != ""
 
 
-def summary(rows: list[list[str]]) -> list[str]:
-    """What matters in one glance: when it gets wet, and the warmest moment."""
+def _danger(row: list[str]) -> str:
+    """The name of the severe weather in this step, "" without. Gusts have a line of their own."""
+    amount = re.fullmatch(r"(\d+(?:\.\d+)?) mm", row[4])
+    sky = row[1].lower()
+    if sky in _SEVERE:
+        return t._condition(sky)
+    if amount and float(amount[1]) >= (_MUCH if ":" in row[0] else _MUCH_IN_A_DAY):
+        return t._condition(sky if sky.startswith("snowy") else "pouring")
+    return ""
 
-    def moment(when: str) -> str:
-        return word("today") if when == word("Today") else word("around {}" if ":" in when else "on {}", when)
 
+def is_severe(row: list[str]) -> bool:
+    return bool(_danger(row)) or (_number(row[5]) or 0) >= STORM
+
+
+def _soon(rows: list[list[str]]) -> list[list[str]]:
+    """The steps near enough to warn of with the whole screen: about six hours, and of a week only today."""
+    if rows and ":" not in rows[0][0]:
+        return [row for row in rows if row[0] == word("Today")]
+    return rows if len(rows) <= 3 else rows[:2]
+
+
+def is_warned(values: dict, rows: list[list[str]]) -> bool:
+    """Whether the weather is severe, now or soon."""
+    now = t._sky(values.get("condition")) in _SEVERE or (_number(str(values.get("gust") or "")) or 0) >= STORM
+    return now or any(is_severe(row) for row in _soon(rows))
+
+
+def _moment(when: str) -> str:
+    return word("today") if when == word("Today") else word("around {}" if ":" in when else "on {}", when)
+
+
+def gusts(now, rows: list[list[str]]) -> str:
+    """The strongest gusts, now or in these steps, and when. Nothing when none are strong."""
+    speeds = [_number(row[5]) or 0 if len(row) > 5 else 0 for row in rows]
+    here, top = _number(str(now or "")) or 0, max(speeds, default=0)
+    if not here and not top:
+        return ""
+    if here >= top:
+        return word("Gusts {}", f"{here} km/h")
+    return word("Gusts {}", f"{top} km/h {_moment(rows[speeds.index(top)][0])}")
+
+
+def said(values: dict, rows: list[list[str]], narrow: bool) -> str:
+    """The weather now in words, or the severe weather that is coming, with strong gusts. Where there is room for
+    one, the gusts: the drawings already tell the rest."""
+    words, wind = t._condition(values.get("condition")), gusts(values.get("gust"), rows)
+    coming = next((row for row in _soon(rows) if _danger(row)), None)
+    if coming and t._sky(values.get("condition")) not in _SEVERE:
+        words = f"{_danger(coming)} {_moment(coming[0])}"
+    return wind if wind and narrow else " · ".join(part for part in (words, wind) if part)
+
+
+def summary(rows: list[list[str]], now_gust="") -> list[str]:
+    """What matters in one glance: when it storms or gets wet, and strong gusts or else the warmest moment."""
     if not rows:
         return [word("No forecast yet")]
     wet = next((row for row in rows if _is_wet(row)), None)
     lines = [word("No rain expected")]
     if wet:
-        lines = [word("Snow {}" if wet[1].lower().startswith("snowy") else "Rain {}", moment(wet[0]))]
+        lines = [word("Snow {}" if wet[1].lower().startswith("snowy") else "Rain {}", _moment(wet[0]))]
+    severe = next((row for row in rows if _danger(row)), None)
+    if severe:
+        lines = [f"{_danger(severe)} {_moment(severe[0])}"]
+    if wind := gusts(now_gust, rows):
+        return [*lines, wind]
     known = [(value, row) for row in rows if (value := _number(row[2])) is not None]
     if len({value for value, _ in known}) > 1:
         warmest = max(known, key=lambda pair: pair[0])[1]
-        lines.append(word("Warmest {}", f"{warmest[2]} {moment(warmest[0])}"))
+        lines.append(word("Warmest {}", f"{warmest[2]} {_moment(warmest[0])}"))
     return lines
 
 
-def draw_weather(draw, design: str, values: dict, rows, ink, paper, header, header_ink, accent) -> bool:
+def draw_weather(draw, design: str, values: dict, rows, ink, paper, header, header_ink, accent, warn) -> bool:
     """Draw this design. False when it does not fit here; the classic layout does then."""
     W, H = t._dims()  # noqa: N806
     layout = _LAYOUTS.get(design)
@@ -101,7 +194,9 @@ def draw_weather(draw, design: str, values: dict, rows, ink, paper, header, head
         "place": t._safe(word(values.get("location") or "Weather"), 80),
         "warm": t._safe(values.get("temperature"), 12),
         "sky": t._sky(values.get("condition")),
-        "words": t._condition(values.get("condition")),
+        "words": said(values, rows, W < 340 or layout is _now),
+        "gust": values.get("gust"),
+        "warn": warn,
     }
     layout(draw, now, rows, ink, paper, header, header_ink, accent)
     return True
@@ -136,7 +231,7 @@ def _now(draw, now: dict, rows, ink, paper, header, header_ink, accent) -> None:
         _icon(draw, now["sky"], 14, 24, 104, header)
         _put(draw, now["place"], (134, 10, W - 12, 34), 18, header_ink, 11, **_MIDDLE)
         _put(draw, now["warm"], (134, 34, W - 12, 110), 72, header_ink, 30, **_MIDDLE)
-        _put(draw, now["words"], (134, 110, W - 12, 138), 20, header_ink, 12, **_MIDDLE)
+        _put(draw, now["words"], (134, 110, W - 12, 140), 20, header_ink, 11, max_lines=2, **_MIDDLE)
     if header == paper:  # white on white: a line keeps them apart
         line = (left, 0, left, H) if left else (0, top, W, top)
         draw.line(line, fill=ink, width=2)
@@ -149,7 +244,7 @@ def _now(draw, now: dict, rows, ink, paper, header, header_ink, accent) -> None:
         art = min(height - 6, 44)
         x, room = left + 12, W - left - 24
         _put(draw, row[0], (x, y, x + room * 0.27, y + height), size, ink, **_MIDDLE)
-        _icon(draw, row[1].lower(), x + room * 0.41 - art / 2, y + (height - art) / 2, art, paper)
+        _step_icon(draw, row, x + room * 0.41 - art / 2, y + (height - art) / 2, art, paper, now["warn"])
         start = x + room * 0.41 + art / 2 + 8
         wet = room * 0.27 if row[4] else 0
         _put(draw, _degrees(row), (start, y, W - 14 - wet, y + height), size, ink, **_MIDDLE)
@@ -170,7 +265,7 @@ def _poster(draw, now: dict, rows, ink, paper, header, header_ink, accent) -> No
     W, H = t._dims()  # noqa: N806
     draw.rectangle((0, 0, W, H), fill=header)
     band = 74
-    lines = summary(rows)
+    lines = summary(rows, now["gust"])
     if W > H:
         _put(draw, now["place"], (18, 10, W - 18, 34), 19, header_ink, 12, **_MIDDLE)
         _put(draw, now["warm"], (16, 34, 232, H - band - 56), 124, header_ink, 40, **_MIDDLE)
@@ -203,9 +298,16 @@ def _poster(draw, now: dict, rows, ink, paper, header, header_ink, accent) -> No
     width = W / len(shown)
     for index, row in enumerate(shown):
         x = index * width
-        _put(draw, row[0], (x + 2, H - band + 4, x + width - 2, H - band + 20), 14, ink, **_CENTRE)
-        _icon(draw, row[1].lower(), x + width / 2 - 15, H - band + 21, 30, paper)
-        _put(draw, row[2], (x + 2, H - 22, x + width - 2, H - 4), 16, ink, **_CENTRE)
+        part, on, text = rows[index * step : (index + 1) * step], paper, ink
+        if now["warn"] and any(is_severe(one) for one in part):
+            on, text = now["warn"], t._text_on(now["warn"])
+            draw.rectangle((round(x), H - band, round(x + width) - 1, H), fill=on)
+            if on == header:  # keeps it apart from the colour above it
+                draw.line((x, H - band, x + width, H - band), fill=text, width=2)
+        _put(draw, row[0], (x + 2, H - band + 4, x + width - 2, H - band + 20), 14, text, **_CENTRE)
+        sky = worst([one[1].lower() for one in part])
+        _icon(draw, sky, x + width / 2 - 15, H - band + 21, 30, on)
+        _put(draw, row[2], (x + 2, H - 22, x + width - 2, H - 4), 16, text, **_CENTRE)
 
 
 def _cards(draw, now: dict, rows, ink, paper, header, header_ink, accent) -> None:
@@ -219,7 +321,6 @@ def _cards(draw, now: dict, rows, ink, paper, header, header_ink, accent) -> Non
     lines = -(-count // columns)
     gap = 8
     height = (H - top - gap * (lines + 1)) / lines
-    on_card = t._text_on(accent)
     known = [_number(row[2]) for row in rows]
     peak = max((v for v in known if v is not None), default=None)
     mark = peak is not None and len(set(known)) > 1
@@ -229,14 +330,16 @@ def _cards(draw, now: dict, rows, ink, paper, header, header_ink, accent) -> Non
         width = (W - gap * (in_line + 1)) / in_line
         x = gap + (index % columns) * (width + gap)
         y = top + gap + line * (height + gap)
-        draw.rounded_rectangle((x, y, x + width, y + height), 9, fill=accent)
-        if accent == paper:
+        card = now["warn"] if now["warn"] and is_severe(row) else accent
+        on_card = t._text_on(card)
+        draw.rounded_rectangle((x, y, x + width, y + height), 9, fill=card)
+        if card == paper:
             draw.rounded_rectangle((x, y, x + width, y + height), 9, outline=ink, width=2)
         hot = mark and known[index] == peak
-        warm = on_card if not hot or accent == t._RED else t._RED
+        warm = on_card if not hot or card == t._RED else t._RED
         if width > height * 1.35:  # a wide card: the drawing beside the numbers
             art = min(height - 14, width * 0.42, 84)
-            _icon(draw, row[1].lower(), x + 10, y + (height - art) / 2, art, accent)
+            _icon(draw, row[1].lower(), x + 10, y + (height - art) / 2, art, card)
             left, right, each = x + art + 18, x + width - 8, (height - 8) / 3
             size = int(min(26, each * 0.78))
             _put(draw, row[0], (left, y + 4, right, y + 4 + each), int(size * 0.8), on_card, **_MIDDLE)
@@ -249,7 +352,7 @@ def _cards(draw, now: dict, rows, ink, paper, header, header_ink, accent) -> Non
         _put(draw, row[0], (x + 4, y + 4, x + width - 4, y + label + 8), label, on_card, **_CENTRE)
         foot = small + 5
         art = min(width - 16, height - label - number - foot - 16)
-        _icon(draw, row[1].lower(), x + (width - art) / 2, y + label + 9, art, accent)
+        _icon(draw, row[1].lower(), x + (width - art) / 2, y + label + 9, art, card)
         base = y + height - foot - 3
         _put(draw, _degrees(row), (x + 4, base - number - 4, x + width - 4, base), number, warm, **_CENTRE)
         _put(draw, row[4], (x + 4, base, x + width - 4, y + height - 3), small, on_card, **_CENTRE)
@@ -287,7 +390,7 @@ def _curve(draw, now: dict, rows, ink, paper, header, header_ink, accent) -> Non
     for index, row in enumerate(rows):
         x, y = line[index]
         left, right = index * width + 1, (index + 1) * width - 1
-        _icon(draw, row[1].lower(), x - art / 2, top + 5, art, paper)
+        _step_icon(draw, row, x - art / 2, top + 3, art, paper, now["warn"], pad=1)
         dot = t._RED if index == peak and t._RED not in (paper, accent) else paper
         r = 6 if index == peak else 4
         draw.ellipse((x - r, y - r, x + r, y + r), fill=dot, outline=ink, width=2)
@@ -324,7 +427,8 @@ def _bars(draw, now: dict, rows, ink, paper, header, header_ink, accent) -> None
         y = top + index * height
         art = min(height - 4, 40 if wide else 32)
         _put(draw, row[0], (10, y, 68 if wide else 56, y + height), size, ink, **_MIDDLE)
-        _icon(draw, row[1].lower(), (90 if wide else 74) - art / 2, y + (height - art) / 2, art, paper)
+        x = (90 if wide else 74) - art / 2
+        _step_icon(draw, row, x, y + (height - art) / 2, art, paper, now["warn"])
         start = left + ((cold[index] - low) / span if band else 0) * (right - left)
         end = max(start + 14, left + (warm[index] - low) / span * (right - left))
         thick = min(22, height * 0.5)

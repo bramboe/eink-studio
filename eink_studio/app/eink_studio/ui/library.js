@@ -10,7 +10,7 @@ import { addExamples } from "./settings.js";
 import { openPlace, renderHaCards, HA_CARD_TYPES } from "./add-content.js";
 
 /* ---------- create ---------- */
-const HA_ONLY = new Set(["sensor", "weather", "prices"]);
+const HA_ONLY = new Set(["sensor", "prices"]);
 const haMode = () => state.info?.mode === "ha_app";
 const availableTypes = () => TILE_TYPES.filter(t => state.templates.some(s => s.id === t) && (haMode() || !HA_ONLY.has(t)));
 function renderTiles() {

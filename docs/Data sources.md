@@ -6,6 +6,19 @@
 
 The editor reads Home Assistant `weather` entities through `GET /api/states`, using the Supervisor token. The selected entity supplies the location, temperature, and condition fields in the weather-and-calendar template. This source is available only when E-Ink Studio runs as a Home Assistant app.
 
+A weather item also asks `weather.get_forecasts` for the next three hours, the day or the week. In the day view each step stands for three hours and shows the worst weather in them, so an hour of hail or thunder is not hidden by a dry hour before it. Gusts of 60 km/h and more are shown when the weather service gives them (`wind_gust_speed`).
+
+Severe weather colours the screen: thunder, hail, heavy rain, gusts of 75 km/h and more, and what Home Assistant calls *exceptional*. Heavy rain is the condition `pouring`, 10 mm in a step of one or three hours, 25 mm in a day, or 10 mm per hour on the radar. A step with such weather is red. When it is there now, in the next two steps of the day view, in the next three hours or today in the week view, so is the header, or the whole poster. An item that is red already warns in yellow. Choose another colour or none with *Severe weather* in the item's style.
+
+## Rain in the next two hours
+
+A forecast per hour misses showers. A weather item with *Rain, next 2 hours* therefore reads Buienradar's radar: rain in steps of five minutes for one place, from `https://gps.buienradar.nl/getrr.php?lat=…&lon=…`. It covers the Netherlands and Belgium; elsewhere the item says so.
+
+- **Location.** In Home Assistant it is the home location (`GET /api/config`). Without Home Assistant, type it once under *Settings → Sources → Rain forecast*; it is kept in `rain-location.json`. Either way it is rounded to two decimals, about a kilometre, before it is kept or sent. Only items with this view send it, and a redirect is followed only within `buienradar.nl`.
+- **What it cannot tell.** The radar says how hard it rains, not whether it is hail or snow. Hail, thunder and gusts at this moment come from the Home Assistant weather service, if one is chosen.
+- **How often.** The item starts with every 15 minutes, the shortest interval. A frame shows the new picture at its next check-in. While it stays dry, the picture stays the same and the screen is left alone.
+- **Terms.** [Buienradar](https://www.buienradar.nl/overbuienradar/gratis-weerdata) gives this data away for uses that are not commercial, with its name and a link. The screen shows *Buienradar.nl* and the editor links to it. Commercial use and mobile apps need Buienradar's permission.
+
 ## Home Assistant calendar
 
 The user selects a Home Assistant `calendar` entity. E-Ink Studio requests events for the period chosen under Show (24 hours, three days or a week) through `GET /api/calendars/{entity_id}?start=…&end=…`. An ICS calendar already configured in Home Assistant is therefore available through HA; Home Assistant handles that calendar integration and recurring events.

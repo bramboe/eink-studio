@@ -155,31 +155,33 @@ async function sources() {
     ["ics", "Calendar feed (ICS)", "A calendar link from Google, Outlook or iCloud, for agendas outside Home Assistant.", "Feed URL", "webcal://… or https://…"],
     ["immich", "Immich", "Your own photo server, to import photos into the library.", "Server URL", "http://immich:2283"],
     ["obsidian", "Obsidian", "Notes that say what a screen shows, such as the recipes of the week. The app keeps a copy of your notes and looks for changes. It never changes your notes.", "", ""],
+    // In Home Assistant the rain is for its own home location.
+    ...(haMode() ? [] : [["rain", "Rain forecast", "Where to show the rain of the next two hours for, in the Netherlands or Belgium. Hold your home in a map app to see its two numbers. They are kept and sent to Buienradar rounded to about a kilometre.", "Location", "52.10, 5.18"]]),
   ];
   for (const [id, title, about, urlLabel, placeholder] of list) {
     const row = document.createElement("div"); row.className = "source-row"; box.append(row);
     row.innerHTML = `<div class="source-main"><div class="grow"><strong>${esc(title)}</strong><p class="hint">${esc(about)}</p></div>
       <span class="chip source-state">Checking…</span><button type="button" class="btn connect">Connect…</button><button type="button" class="btn text disconnect" hidden>Disconnect</button></div>
       <form class="source-form" hidden>
-        <label class="fld"><span class="lbl">${esc(urlLabel)}</span><input type="url" required class="in" placeholder="${esc(placeholder)}"></label>
+        <label class="fld"><span class="lbl">${esc(urlLabel)}</span><input type="${id === "rain" ? "text" : "url"}" required class="in" autocomplete="off" placeholder="${esc(placeholder)}"></label>
         ${id === "immich" ? '<label class="fld"><span class="lbl">API key (read-only)</span><input type="password" required autocomplete="off" class="in"></label>' : ""}
-        <div class="form-actions"><span class="hint grow source-msg" role="status"></span><button type="button" class="btn text cancel">Cancel</button><button class="btn pri">Connect</button></div>
+        <div class="form-actions"><span class="hint grow source-msg" role="status"></span><button type="button" class="btn text cancel">Cancel</button><button class="btn pri">${id === "rain" ? "Save" : "Connect"}</button></div>
       </form>`;
     const chip = $(".source-state", row), form = $(".source-form", row), connect = $(".connect", row), disconnect = $(".disconnect", row), msg = $(".source-msg", row);
     async function status() {
       const s = await api("sources/" + id + "/status");
-      chip.textContent = s.connected ? "Connected" : "Not connected"; chip.className = "chip source-state" + (s.connected ? " ok" : "");
+      chip.textContent = s.connected ? s.location || "Connected" : id === "rain" ? "No location" : "Not connected"; chip.className = "chip source-state" + (s.connected ? " ok" : "");
       if (id === "obsidian") { if (s.error) { chip.textContent = s.checked_at ? "Using the copy" : "Not reachable"; chip.className = "chip source-state"; } vaultLine(row, s, status); }
-      connect.textContent = s.connected ? "Change…" : "Connect…"; disconnect.hidden = !s.connected;
+      connect.textContent = s.connected ? "Change…" : id === "rain" ? "Set…" : "Connect…"; disconnect.hidden = !s.connected; if (id === "rain") disconnect.textContent = "Forget";
     }
     connect.onclick = () => { form.hidden = false; connect.hidden = true; $("input", form).focus(); };
     $(".cancel", row).onclick = () => { form.hidden = true; connect.hidden = false; form.reset(); msg.textContent = ""; };
     disconnect.onclick = async () => { try { await api("sources/" + id, { method: "DELETE" }); await status(); } catch (e) { toast(e.message); } };
     form.onsubmit = async e => {
-      e.preventDefault(); msg.textContent = "Connecting…";
+      e.preventDefault(); msg.textContent = id === "rain" ? "Asking Buienradar…" : "Connecting…";
       try {
-        await api("sources/" + id + "/connect", json("POST", { url: $("input", form).value, ...(id === "immich" ? { api_key: $("input[type=password]", form).value } : {}) }));
-        form.reset(); form.hidden = true; connect.hidden = false; msg.textContent = ""; await status(); toast(title + " connected.");
+        await api("sources/" + id + "/connect", json("POST", { [id === "rain" ? "location" : "url"]: $("input", form).value, ...(id === "immich" ? { api_key: $("input[type=password]", form).value } : {}) }));
+        form.reset(); form.hidden = true; connect.hidden = false; msg.textContent = ""; await status(); toast(id === "rain" ? "Location saved." : title + " connected.");
       } catch (err) { msg.textContent = err.message; }
     };
     if (id === "obsidian") {
