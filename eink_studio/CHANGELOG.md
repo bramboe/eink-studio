@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.1.73
+
+### Added
+- A child lock for a screen in a child's room: *Lock this button for children*, on the *Button* tab of the screen. Holding the button then does nothing, so nobody starts setup by accident. A short or double press works once a minute; the frame ignores the others, which spares its battery. A thin yellow border on the screen shows that the lock is on.
+- Firmware 0.1.16 for the frames.
+
+### Changed
+- The page of a screen and Home change by themselves after a check-in, also while a frame updates. An open menu, dialog or form is left alone.
+- *Installing firmware* shows from the visit where the frame hears of the update, with a percentage.
+
+### Fixed
+- The page of a screen no longer says to tap the button while the frame is already updating.
+- An update that stops halfway says so after three minutes, and you can cancel it again.
+
+### Good to know
+- The child lock needs firmware 0.1.16. Frames with 0.1.13 or newer can get it over Wi-Fi: use *Update firmware* on the page of the screen. Older frames need one installation by hand first.
+- Nobody is locked out: holding works again when the frame is connected to a computer with a USB cable, after a day without the app, and after a restart until the next check-in. The yellow border can still be on the screen then.
+- Firmware 0.1.16 has not been tried on a real frame yet, and 0.1.15 hardly. Update one frame first, and try a short press and a hold of 10 seconds before you hang it back.
+- The integration only has a new version number. Home Assistant asks for a restart, but everything keeps working until then if you restarted it after 0.1.72.
+
 ## 0.1.72
 
 ### Added
