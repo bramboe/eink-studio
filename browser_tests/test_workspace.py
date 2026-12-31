@@ -12,8 +12,9 @@ from datetime import datetime, timedelta, timezone
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.parse import unquote
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 import pytest
 from playwright.sync_api import expect
@@ -2161,15 +2162,44 @@ def test_ai_control_is_off_until_the_user_allows_it(page, app_url):
     expect(card.locator("#ai-screens input:checked")).to_have_count(0)
     expect(card.locator("#ai-screens-hint")).to_contain_text("Choose at least one screen")
     expect(card.locator("#ai-assist-row")).to_be_hidden()  # there is no Home Assistant here
-    expect(card.locator("#ai-command")).to_contain_text(app_url + "/api/ai/mcp")
+    expect(card.locator("#ai-new")).to_be_hidden()
+    card.get_by_label("Name of the AI app").fill("Claude <b>")
+    card.get_by_role("button", name="Make a key").click()
+    command = card.locator("#ai-command")
+    expect(command).to_contain_text(app_url + "/api/mcp")
+    key = command.inner_text().split("Bearer ")[1].rstrip('"')
+    app = card.locator("#ai-apps li")
+    expect(app).to_contain_text("Claude <b>")
+    expect(app).to_contain_text("Not used yet")
     card.locator("[data-ai-part=show]").check()
     card.locator("[data-ai-part=items]").check()
     card.locator("[data-ai-screen]").first.check()
     expect(card.locator("#ai-screens-hint")).to_contain_text("New screens start off")
     now = saved()
-    assert [key for key, on in now["permissions"].items() if on] == ["show", "items"]
+    assert [part for part, on in now["permissions"].items() if on] == ["show", "items"]
+    expect(command).to_contain_text(key)  # still there after other choices
+
+    def tools():
+        body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).encode()
+        headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
+        try:
+            with urlopen(Request(app_url + "/api/mcp", body, headers), timeout=5) as answer:
+                return answer.status
+        except HTTPError as error:
+            return error.code
+
+    assert tools() == 200
+    page.get_by_role("button", name="Close settings").click()
+    page.evaluate("document.querySelector('#settings-toggle').click()")
+    expect(app).to_contain_text("Last used")
+    expect(card.locator("#ai-new")).to_be_hidden()  # the key is shown once
+    assert key not in page.content()
     assert now["enabled"] and len(now["screens"]) == 1
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.once("dialog", lambda dialog: dialog.accept())
+    app.get_by_role("button", name="Remove").click()
+    expect(card.locator("#ai-apps")).to_contain_text("None yet")
+    assert tools() == 401
     card.locator("#ai-enabled").uncheck()
     expect(card.locator("#ai-options")).to_be_hidden()
     assert saved()["enabled"] is False

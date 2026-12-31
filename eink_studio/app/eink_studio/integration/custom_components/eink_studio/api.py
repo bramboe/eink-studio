@@ -72,13 +72,13 @@ class PicPakApi:
             json={"device_ids": targets, "assignment": {"type": "item", "item_id": design_id}},
         )
 
-    async def async_mcp(self, body: bytes) -> tuple[int, bytes]:
-        """Pass one MCP request on to the app, which decides what AI may do."""
+    async def async_mcp(self, body: bytes, key: str) -> tuple[int, bytes]:
+        """Pass one MCP request on to the app, which checks the key and decides what AI may do."""
         try:
             async with self._session.post(
-                f"{self.base_url}/api/ai/mcp",
+                f"{self.base_url}/api/mcp",
                 data=body,
-                headers={**HEADERS, "Content-Type": "application/json"},
+                headers={**HEADERS, "Content-Type": "application/json", "Authorization": f"Bearer {key}"},
                 timeout=aiohttp.ClientTimeout(total=60),
             ) as response:
                 return response.status, await response.read()

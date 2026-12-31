@@ -25,11 +25,18 @@ What AI looks at goes to the AI app you connect and to the company behind it. Th
 
 ## Connect an AI app
 
-The address speaks MCP over streamable HTTP. Settings shows the full command for Claude Code.
+Under **Connected AI apps**, give the app a name and press **Make a key**. Every app gets its own key. You see it once, with the full command for Claude Code; other apps need the address and the key (MCP over streamable HTTP, with the key as bearer token).
 
-**In Home Assistant:** `https://<your Home Assistant>/api/eink_studio/mcp`, with a long-lived access token of an administrator. Restart Home Assistant once after the update, for the new integration. The switches above limit what AI can do *through this address*. The token itself opens all of Home Assistant, so give it only to an app you trust, and delete it when you stop.
+- The key opens this address and nothing else: not the rest of E-Ink Studio, and not Home Assistant. A token of Home Assistant does not work here.
+- The switches above hold for all connected apps alike.
+- The list shows when each key was last used. **Remove** stops a key at once and leaves the others.
+- Whoever has the key and can reach the address can do what you allow. E-Ink Studio keeps only a hash of it, so a lost key cannot be shown again: remove the app and make a new one.
 
-**Standalone:** `http://127.0.0.1:8099/api/ai/mcp`. There is no login, as for the rest of the app in this mode: every program that can reach the address can use what you allow. Requests from web pages are refused.
+**In Home Assistant:** `https://<your Home Assistant>/api/eink_studio/mcp`. Restart Home Assistant once after the update, for the new integration. A wrong key counts as a failed login, so [IP banning](https://www.home-assistant.io/integrations/http/#ip-filtering-and-banning) works here too, if you use it. An app that goes on with a removed key can then get its own computer blocked, so remove the key in that app as well.
+
+**Standalone:** `http://127.0.0.1:8099/api/mcp`. The app itself has no login in this mode, so every program that can reach it can also make a key. Requests from web pages are refused.
+
+**Connected in 0.1.70 or 0.1.71?** That used a token of Home Assistant, which no longer works here. Make a key, connect the app again, and delete the token in Home Assistant.
 
 An AI app asks for its tools when it connects. Connect again after you allowed something new.
 
@@ -40,6 +47,7 @@ With *Also for Assist* on, a conversation agent in Home Assistant can get an ove
 ## For developers
 
 - `ai.py`: the settings, and which screens a change would touch.
+- `ai_keys.py`: the keys of the connected apps.
 - `ai_tools.py`: the tools. They use the app's own API, so its checks apply too.
 - `routes/ai.py`: the MCP server and the address for Assist.
-- `ai_access.py` in the integration: the login of Home Assistant in front of it.
+- `ai_access.py` in the integration: the address in Home Assistant. It passes the key on; the app checks it.

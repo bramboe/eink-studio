@@ -21,9 +21,10 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "eink_studio" / "app"))
 
-from eink_studio import ai, ai_tools
+from eink_studio import ai, ai_keys, ai_tools
 from eink_studio.config import Settings
 from eink_studio.main import create_app
+from eink_studio.routes import ai as ai_routes
 
 EVERYTHING = dict.fromkeys(ai.PERMISSIONS, True)
 INTEGRATION = ROOT / "eink_studio/app/eink_studio/integration/custom_components/eink_studio"
@@ -39,6 +40,7 @@ class AiCase(unittest.TestCase):
         self.client.__enter__()
         self.mine = self.client.post("/api/devices", json={"name": "Kitchen"}).json()["id"]
         self.other = self.client.post("/api/devices", json={"name": "Bedroom"}).json()["id"]
+        self.app, self.key = self.connect("Claude")
 
     def tearDown(self):
         self.client.__exit__(None, None, None)
@@ -48,9 +50,18 @@ class AiCase(unittest.TestCase):
         payload = {"enabled": True, "permissions": permissions, "screens": [self.mine]}
         self.assertEqual(self.client.put("/api/settings/ai", json=payload).status_code, 200)
 
+    def connect(self, name):
+        made = self.client.post("/api/settings/ai/apps", json={"name": name})
+        self.assertEqual(made.status_code, 201, made.text)
+        return made.json()["app"], made.json()["key"]
+
+    def post(self, **request):
+        headers = {"authorization": f"Bearer {self.key}", **request.pop("headers", {})}
+        return self.client.post("/api/mcp", headers=headers, **request)
+
     def rpc(self, method, params=None, **headers):
         message = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}
-        return self.client.post("/api/ai/mcp", json=message, headers=headers)
+        return self.post(json=message, headers=headers)
 
     def call(self, name, /, **args):
         result = self.rpc("tools/call", {"name": name, "arguments": args}).json()["result"]
@@ -117,6 +128,7 @@ class SwitchTests(AiCase):
             {"permissions": {"show": "yes"}},
             {"screens": ["nowhere"]},
             {"changes": []},
+            {"apps": []},
         ):
             self.assertEqual(self.client.put("/api/settings/ai", json=payload).status_code, 422, payload)
 
@@ -124,6 +136,93 @@ class SwitchTests(AiCase):
         source = Path(ai_tools.__file__).read_text()
         for never in ('"DELETE"', '"firmware', '"settings/ai', "/connect", "/wifi", '"button"'):
             self.assertNotIn(never, source)
+
+
+class KeyTests(AiCase):
+    def setUp(self):
+        super().setUp()
+        self.allow(**EVERYTHING)
+
+    def status(self, authorization=None):
+        headers = {} if authorization is None else {"authorization": authorization}
+        message = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+        return self.client.post("/api/mcp", json=message, headers=headers).status_code
+
+    def test_only_the_key_of_a_connected_app_opens_it(self):
+        self.assertEqual(self.status(f"Bearer {self.key}"), 200)
+        other = "A" if self.key[-1] != "A" else "B"
+        for wrong in (
+            None,
+            "",
+            "Bearer",
+            self.key,
+            f"Basic {self.key}",
+            f"Bearer {self.key[:-1]}{other}",
+            f"Bearer {self.key}x",
+            f"Bearer {self.key[:-1]}",
+            f"Bearer {self.app['id']}",
+            f"Bearer {ai_keys._hash(self.key)}",
+        ):
+            self.assertEqual(self.status(wrong), 401, wrong)
+
+    def test_a_refused_call_does_nothing(self):
+        params = {
+            "name": "save_item",
+            "arguments": {"type": "text", "name": "Sneaky", "values": {"text": "A"}},
+        }
+        before = self.client.get("/api/designs").json()
+        self.assertEqual(self.rpc("tools/call", params, authorization="Bearer no").status_code, 401)
+        self.assertEqual(self.client.get("/api/designs").json(), before)
+
+    def test_removing_one_app_leaves_the_others(self):
+        _, second = self.connect("Other")
+        gone = f"/api/settings/ai/apps/{self.app['id']}"
+        self.assertEqual(self.client.delete(gone).status_code, 204)
+        self.assertEqual(self.client.delete(gone).status_code, 404)
+        self.assertEqual((self.status(f"Bearer {self.key}"), self.status(f"Bearer {second}")), (401, 200))
+        self.assertEqual([a["name"] for a in self.client.get("/api/settings/ai").json()["apps"]], ["Other"])
+
+    def test_the_key_is_shown_once_and_not_kept(self):
+        self.status(f"Bearer {self.key}")
+        for path in self.settings.data_dir.rglob("*"):
+            if path.is_file():
+                self.assertNotIn(self.key.encode(), path.read_bytes(), path)
+        shown = self.client.get("/api/settings/ai").text
+        self.assertNotIn(self.key, shown)
+        self.assertNotIn(ai_keys._hash(self.key), shown)
+        self.assertNotEqual(self.connect("Second")[1], self.key)
+
+    def test_last_used_is_kept_without_writing_every_call(self):
+        self.assertIsNone(ai_keys.apps(self.settings)[0]["last_used"])
+        self.status("Bearer wrong")
+        self.assertIsNone(ai_keys.apps(self.settings)[0]["last_used"])
+        self.status(f"Bearer {self.key}")
+        first = ai_keys.apps(self.settings)[0]["last_used"]
+        self.assertIsNotNone(first)
+        with patch("eink_studio.ai_keys.write_json") as write:
+            self.assertEqual(self.status(f"Bearer {self.key}"), 200)
+        write.assert_not_called()
+
+    def test_names(self):
+        for wrong in ("", "  ", "x" * 41, 4, None, "a\u0000b"):
+            answer = self.client.post("/api/settings/ai/apps", json={"name": wrong})
+            self.assertEqual(answer.status_code, 422, wrong)
+        self.assertEqual(
+            self.client.post("/api/settings/ai/apps", json={"name": " claude "}).status_code, 409
+        )
+        for number in range(ai_keys.MAX_APPS - 1):
+            self.connect(f"App {number}")
+        self.assertEqual(self.client.post("/api/settings/ai/apps", json={"name": "More"}).status_code, 409)
+
+    def test_a_damaged_file_opens_nothing(self):
+        for text in ("{", "{}", '["x"]', '[{"id": "a", "name": "b", "created_at": "c", "hash": 1}]'):
+            (self.settings.data_dir / ai_keys.KEYS_FILE).write_text(text)
+            self.assertEqual(self.status(f"Bearer {self.key}"), 401)
+            self.assertEqual(self.client.get("/api/settings/ai").json()["apps"], [])
+
+    def test_the_address_from_before_the_keys_is_gone(self):
+        # An integration that no longer asks for a login must find nothing in an app that knows no keys.
+        self.assertIn(self.client.post("/api/ai/mcp", json={}).status_code, (404, 405))
 
 
 class ScreenTests(AiCase):
@@ -401,10 +500,10 @@ class McpTests(AiCase):
         newest = self.rpc("initialize", {"protocolVersion": "1999-01-01"}).json()["result"]
         self.assertEqual(newest["protocolVersion"], "2025-11-25")
         note = {"jsonrpc": "2.0", "method": "notifications/initialized"}
-        self.assertEqual(self.client.post("/api/ai/mcp", json=note).status_code, 202)
+        self.assertEqual(self.post(json=note).status_code, 202)
         self.assertEqual(self.rpc("ping").json()["result"], {})
         self.assertEqual(self.rpc("resources/list").json()["error"]["code"], -32601)
-        self.assertEqual(self.client.get("/api/ai/mcp").status_code, 405)
+        self.assertEqual(self.client.get("/api/mcp").status_code, 405)
 
     def test_websites_and_nonsense_are_refused(self):
         self.allow(**EVERYTHING)
@@ -415,8 +514,8 @@ class McpTests(AiCase):
         refused = self.client.post("/api/ai/assist", json=call, headers={"origin": "https://evil.example"})
         self.assertEqual(refused.status_code, 403)
         for body in (b"", b"[]", b"[" * 100_000, b'{"id": 1}'):
-            self.assertEqual(self.client.post("/api/ai/mcp", content=body).status_code, 400)
-        self.assertEqual(self.client.post("/api/ai/mcp", content=b" " * 600_000).status_code, 413)
+            self.assertEqual(self.post(content=body).status_code, 400)
+        self.assertEqual(self.post(content=b" " * 600_000).status_code, 413)
 
     def test_a_broken_tool_does_not_tell_its_insides(self):
         self.allow(**EVERYTHING)
@@ -487,27 +586,41 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         hass = types.SimpleNamespace(data={"eink_studio": {"entry": types.SimpleNamespace(api=api)}})
         return access.McpView(hass, "eink_studio")
 
-    def request(self, admin=True, body=b"{}", length=None):
+    def request(self, key="eink_" + "k" * 43, body=b"{}", length=None, user=None):
         class Request(dict):
+            headers = {"Authorization": f"Bearer {key}"} if key else {}
             content_length = len(body) if length is None else length
+            read = AsyncMock(return_value=body)
 
-            async def read(self):
-                return body
+        return Request(hass_user=user) if user else Request()
 
-        return Request(hass_user=types.SimpleNamespace(is_admin=admin))
-
-    async def test_only_an_administrator_gets_through(self):
+    async def test_the_app_checks_the_key_not_home_assistant(self):
         api = types.SimpleNamespace(async_mcp=AsyncMock(return_value=(200, b"{}")))
         view = self.view(api)
-        self.assertTrue(view.requires_auth)
-        self.assertEqual((await view.post(self.request(admin=False)))[0], 403)
-        self.assertEqual((await view.post(self.request(length=10**7)))[0], 413)
-        api.async_mcp.assert_not_awaited()
-        with patch.object(access, "respond", lambda status, body: (status, body)):
-            self.assertEqual(await view.post(self.request(body=b"x")), (200, b"{}"))
-        api.async_mcp.assert_awaited_once_with(b"x")
-        api.async_mcp.side_effect = access.HomeAssistantError("gone")
-        self.assertEqual((await view.post(self.request()))[0], 502)
+        self.assertFalse(view.requires_auth)
+        refused = type("Refused", (Exception,), {})
+        with patch.object(access, "wrong_key", refused):
+            for key in (None, "", "eink_short", "eink_" + "k" * 44, "a.home.assistant.token"):
+                request = self.request(key)
+                with self.assertRaises(refused):
+                    await view.post(request)
+                request.read.assert_not_awaited()
+            # A login of Home Assistant is not a break-in, but it does not open this either.
+            self.assertEqual((await view.post(self.request("a.b.c", user="admin")))[0], 401)
+            self.assertEqual((await view.post(self.request(length=10**7)))[0], 413)
+            api.async_mcp.assert_not_awaited()
+            with patch.object(access, "respond", lambda status, body: (status, body)):
+                self.assertEqual(await view.post(self.request(body=b"x")), (200, b"{}"))
+            api.async_mcp.assert_awaited_once_with(b"x", "eink_" + "k" * 43)
+            api.async_mcp.return_value = (401, b"{}")
+            with self.assertRaises(refused):
+                await view.post(self.request())
+            api.async_mcp.side_effect = access.HomeAssistantError("gone")
+            self.assertEqual((await view.post(self.request()))[0], 502)
+
+    def test_app_and_integration_agree_on_keys_and_address(self):
+        self.assertEqual(access.BEARER.pattern, ai_keys.BEARER.pattern)
+        self.assertIn('"{self.base_url}' + ai_routes.MCP_PATH + '"', (INTEGRATION / "api.py").read_text())
 
     async def test_assist_gets_the_tools_of_the_app(self):
         described = [entry.public() for entry in ai_tools.TOOLS.values() if entry.assist]

@@ -1,11 +1,14 @@
-"""The way in for AI: an MCP address behind the login of Home Assistant, and a few tools for Assist.
+"""The way in for AI: an MCP address for apps with a key of E-Ink Studio, and a few tools for Assist.
 
-Nothing is decided here. The app checks at every call whether the user has AI switched on, and for what.
+Nothing is decided here. The app checks the key, and at every call whether the user has AI switched on, and
+for what.
 """
 
 from __future__ import annotations
 
+import json
 import logging
+import re
 
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.exceptions import HomeAssistantError
@@ -17,19 +20,34 @@ _LOGGER = logging.getLogger(__name__)
 MAX_REQUEST = 512 * 1024
 
 
+# The same shape as in ai_keys.py of the app. Anything else is refused before it gets there.
+BEARER = re.compile(r"[Bb]earer +(eink_[A-Za-z0-9_-]{43})")
+NO_KEY = (
+    "This address needs the key of a connected app. Make one in E-Ink Studio under Settings, AI control. "
+    "A token of Home Assistant does not work here."
+)
+
+
 class McpView(HomeAssistantView):
-    """POST: one MCP request, passed on to the app. Home Assistant has checked the token before."""
+    """POST: one MCP request with the key of a connected app, passed on to the app.
+
+    Home Assistant does not check a login here, because a login would open all of Home Assistant.
+    """
 
     url = "/api/eink_studio/mcp"
     name = "api:eink_studio:mcp"
-    requires_auth = True
+    requires_auth = False
 
     def __init__(self, hass, domain: str) -> None:
         self._hass, self._domain = hass, domain
 
     async def post(self, request):
-        if not request["hass_user"].is_admin:
-            return self.json({"error": "Only an administrator can connect AI to E-Ink Studio."}, 403)
+        if request.get("hass_user") is not None:
+            # Someone who is known here, with the wrong key: say so, and do not count it as a break-in.
+            return self.json({"error": NO_KEY}, 401)
+        key = BEARER.fullmatch(request.headers.get("Authorization", ""))
+        if not key:
+            raise wrong_key()
         if (request.content_length or 0) > MAX_REQUEST:
             return self.json({"error": "Request too large."}, 413)
         coordinator = next(iter(self._hass.data.get(self._domain, {}).values()), None)
@@ -39,10 +57,23 @@ class McpView(HomeAssistantView):
         if len(body) > MAX_REQUEST:
             return self.json({"error": "Request too large."}, 413)
         try:
-            status, answer = await coordinator.api.async_mcp(body)
+            status, answer = await coordinator.api.async_mcp(body, key[1])
         except HomeAssistantError as err:
             return self.json({"error": str(err)}, 502)
+        if status == 401:
+            raise wrong_key()
         return respond(status, answer)
+
+
+def wrong_key():
+    """Raised, not returned: that is how Home Assistant counts a failed login and can block the address."""
+    from aiohttp import web
+
+    return web.HTTPUnauthorized(
+        text=json.dumps({"error": NO_KEY}),
+        content_type="application/json",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
 
 
 def respond(status: int, body: bytes):

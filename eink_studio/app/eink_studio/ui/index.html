@@ -536,11 +536,17 @@
           <p class="hint">An item or playlist that is also on another screen cannot be changed by AI. AI can never delete anything, install firmware, see passwords, connect sources, set the round button or change these settings.</p>
           <div id="ai-assist-row" hidden><h4 class="set-sub">Assist in Home Assistant</h4>
             <label class="ai-row"><span class="grow"><strong>Also for Assist</strong><small>Everyone who can talk to your assistant can then show things and send messages, if you allow those above. Also choose E-Ink Studio in the settings of your conversation agent, under what it may control.</small></span><input type="checkbox" class="sw" id="ai-assist"></label></div>
-          <h4 class="set-sub">Connect an AI app</h4>
-          <p class="hint">For Claude Code, run this once. Other apps ask for the same address (MCP, streamable HTTP).</p>
-          <div class="ai-command"><code id="ai-command"></code><button type="button" class="btn" id="ai-copy">Copy</button></div>
-          <p class="hint" id="ai-token-hint">Make the token in Home Assistant: your profile → Security → Long-lived access tokens, as an administrator. Such a token opens all of Home Assistant, not only this app, so give it only to an AI app you trust, and delete it there when you stop. After a change here, connect the AI app again to give it the new tools.</p>
-          <p class="hint" id="ai-open-hint">Without Home Assistant the app has no login: every program that can reach this address can use what you allow here.</p>
+          <h4 class="set-sub">Connected AI apps</h4>
+          <ul id="ai-apps" class="ai-list ai-apps"></ul>
+          <form id="ai-connect" class="ai-connect"><label class="fld grow"><span class="lbl">Name of the AI app</span><input class="in" name="name" maxlength="40" placeholder="Claude on my laptop" autocomplete="off" required></label><button class="btn pri" type="submit">Make a key</button></form>
+          <p class="hint" id="ai-connect-status" role="status"></p>
+          <div id="ai-new" class="ai-options" hidden>
+            <p class="banner" id="ai-new-title" tabindex="-1"></p>
+            <p class="hint">For Claude Code, run this once. In another app, fill in the address and the key yourself (MCP, streamable HTTP, with the key as bearer token).</p>
+            <div class="ai-command"><code id="ai-command"></code><button type="button" class="btn" id="ai-copy">Copy</button></div>
+          </div>
+          <p class="hint">A key opens only what you allow here, for every connected app alike, and nothing else in Home Assistant. Whoever has it can use it until you remove the app. After a change in the switches, connect the AI app again to give it the new tools.</p>
+          <p class="hint" id="ai-open-hint">Without Home Assistant the app has no login: a program that can reach this address can also make a key for itself.</p>
           <h4 class="set-sub">What AI changed last</h4><ul id="ai-changes" class="ai-changes"></ul>
         </div>
         <p class="hint" id="ai-status" role="status"></p>
