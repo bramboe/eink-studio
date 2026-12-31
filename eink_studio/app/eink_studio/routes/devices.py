@@ -13,7 +13,7 @@ import io
 
 from fastapi.responses import FileResponse, Response
 
-from eink_studio import activity, battery_log, insights, on_panel, playlist_turns, wifi_frames
+from eink_studio import activity, battery_log, insights, on_panel, photo16, playlist_turns, wifi_frames
 from eink_studio.config import Settings
 from eink_studio.schedule import (
     _write as _write_schedule,
@@ -811,6 +811,9 @@ def build_router(
         await validate_mapping(payload.get("button"))
         before = get_device(settings, device_id)["settings"].get("orientation")
         screen = update_settings(settings, device_id, payload)
+        photo16.prepare(
+            settings, screen
+        )  # when it was just turned on, so the image is there at the next visit
         if screen["settings"].get("orientation") != before:
             # Turned the other way: show what was on it again, laid out for the new shape.
             state = get_device_state(settings, device_id)
@@ -977,7 +980,8 @@ def build_router(
 
     @router.get("/api/devices/{device_id}/preview")
     async def device_preview(device_id: str) -> Response:
-        path = device_image_path(settings, device_id, "preview.png")
+        in_16 = photo16.preview_path(settings, get_device(settings, device_id))
+        path = in_16 or device_image_path(settings, device_id, "preview.png")
         if not path.is_file():
             start = start_screen(settings, get_device(settings, device_id))
             if start is None:

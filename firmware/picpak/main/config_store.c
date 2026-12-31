@@ -189,6 +189,15 @@ void config_forget(void) {
 
 uint8_t config_get_waveform(uint8_t fallback) { return fallback; }
 
+uint8_t config_get_photo16(void) { return read_u8("photo16", 0); }
+
+esp_err_t config_set_photo16(uint8_t past) {
+    if (past == config_get_photo16()) return ESP_OK;
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(SPACE, NVS_READWRITE, &h);
+    return err == ESP_OK ? finish(h, nvs_set_u8(h, "photo16", past)) : err;
+}
+
 bool config_get_ap_hint(uint8_t bssid[6], uint8_t *chan) {
     nvs_handle_t h;
     if (!open_ro(&h)) return false;

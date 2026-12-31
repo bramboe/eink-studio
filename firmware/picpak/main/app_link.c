@@ -7,7 +7,10 @@
 #include "board.h"
 #include "config_store.h"
 #include "defaults.h"
+#include "epd_photo.h"
 #include "framebuf.h"
+#include "photo16.h"
+#include "picture.h"
 #include "power.h"
 #include "screens.h"
 #include "updater.h"
@@ -141,11 +144,12 @@ static link_result_t ask_for_key(const char *server, uint32_t *next_s) {
     return result;
 }
 
-static bool fetch_image(const char *server, const char *path) {
+static bool fetch_image(const char *server, const char *path, size_t size) {
     if (path[0] != '/') return false;   // only ever from the app itself
-    answer_t image = {.data = framebuf(), .cap = EPD_FB_BYTES};
+    answer_t image = {.data = picture_room(size), .cap = size};
+    if (!image.data) return false;
     int status = call(server, path, NULL, NULL, NULL, &image);
-    if (status == 200 && image.len == EPD_FB_BYTES) return true;
+    if (status == 200 && image.len == size && picture_arrived(size)) return true;
     ESP_LOGW(TAG, "image refused: %d, %u bytes", status, (unsigned)image.len);
     return false;
 }
@@ -159,11 +163,12 @@ static bool lost_key(int status) {
 
 static link_result_t get_image(const char *server, const char *id, const char *token, press_t press,
                                bool *press_heard) {
-    char path[CONFIG_ID_MAX + 100], etag[CONFIG_ETAG_MAX];
+    char path[CONFIG_ID_MAX + 110], etag[CONFIG_ETAG_MAX];
     config_get_etag(etag);
-    int n = snprintf(path, sizeof path, "/api/v1/device/%s/frame", id);
+    bool photos = picture_photos();
+    int n = snprintf(path, sizeof path, "/api/v1/device/%s/frame%s", id, photos ? "?photo16=1" : "");
     if (press.name)
-        snprintf(path + n, sizeof path - (size_t)n, "?button=%s&button_event_id=%lu", press.name,
+        snprintf(path + n, sizeof path - (size_t)n, "%cbutton=%s&button_event_id=%lu", photos ? '&' : '?', press.name,
                  (unsigned long)press.event);
     int status;
     cJSON *json = call_json(server, path, token, etag, NULL, &status, s_new_etag);
@@ -173,9 +178,12 @@ static link_result_t get_image(const char *server, const char *id, const char *t
     else if (lost_key(status)) result = LINK_UNKNOWN;
     else {
         const cJSON *url = cJSON_GetObjectItemCaseSensitive(json, "url");
-        if (cJSON_IsString(url) && fetch_image(server, url->valuestring)) result = LINK_NEW_IMAGE;
+        bool photo = photos && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(json, "photo16"));
+        if (cJSON_IsString(url) && fetch_image(server, url->valuestring, photo ? PHOTO16_BYTES : EPD_FB_BYTES))
+            result = LINK_NEW_IMAGE;
     }
     cJSON_Delete(json);
+    if (photos && !picture_is_photo()) picture_no_photo();   // the radio can use the memory
     ESP_LOGI(TAG, "image: %d -> %d", status, (int)result);
     return result;
 }
@@ -237,6 +245,8 @@ static char *make_report(press_t press, const char *problem, int rssi) {
     cJSON_AddStringToObject(body, "fw_version", FW_VERSION);
     cJSON_AddTrueToObject(body, "bluetooth");   // this version can also visit that way
     cJSON_AddTrueToObject(body, "double_press");   // and knows this press
+    cJSON_AddBoolToObject(body, "photo16", epd_photo_known());   // and draws photos in 16 shades on this panel
+    if (epd_photo_stopped()) cJSON_AddTrueToObject(body, "photo16_stopped");   // but that kept going wrong
     if (problem) cJSON_AddStringToObject(body, "update_error", problem);
     if (press.name) {
         cJSON_AddStringToObject(body, "button", press.name);
@@ -255,10 +265,12 @@ static void take_wishes(const cJSON *json, const char *problem, uint32_t *next_s
     const cJSON *sleep = cJSON_GetObjectItemCaseSensitive(config, "sleep_interval_s");
     const cJSON *connection = cJSON_GetObjectItemCaseSensitive(config, "connection");
     const cJSON *twice = cJSON_GetObjectItemCaseSensitive(config, "double_press");
+    const cJSON *photos = cJSON_GetObjectItemCaseSensitive(config, "photo16");
     const cJSON *next = cJSON_GetObjectItemCaseSensitive(json, "next_poll_s");
     if (cJSON_IsNumber(sleep) && sleep->valueint > 0) config_set_sleep_s((uint32_t)sleep->valueint);
     if (cJSON_IsString(connection)) config_set_only_bluetooth(!strcmp(connection->valuestring, "ble"));
     if (cJSON_IsBool(twice)) s_no_double = cJSON_IsFalse(twice);
+    if (cJSON_IsFalse(photos)) epd_photo_forgive();
     if (cJSON_IsNumber(next) && next->valueint > 0) *next_s = (uint32_t)next->valueint;
     if (json) s_moves = 0;
     s_offered = !problem && read_offer(cJSON_GetObjectItemCaseSensitive(json, "update"));
@@ -322,8 +334,8 @@ link_result_t app_link_bluetooth(press_t press, const char *problem, uint32_t *n
         const cJSON *shown = cJSON_GetObjectItemCaseSensitive(json, "etag");
         if (image && cJSON_IsString(shown) && strlen(shown->valuestring) < sizeof s_new_etag) {
             strlcpy(s_new_etag, shown->valuestring, sizeof s_new_etag);
-            memcpy(framebuf(), image, EPD_FB_BYTES);
-            result = LINK_NEW_IMAGE;
+            memcpy(picture_room(EPD_FB_BYTES), image, EPD_FB_BYTES);
+            if (picture_arrived(EPD_FB_BYTES)) result = LINK_NEW_IMAGE;
         }
     }
     cJSON_Delete(json);

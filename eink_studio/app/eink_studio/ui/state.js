@@ -71,6 +71,8 @@ const usualShape = () => state.devices.filter(isPortrait).length * 2 > state.dev
 /* Where an item is seen: the screen it is on, otherwise a screen in the shape most screens hang in. */
 const itemScreen = item => state.devices.find(d => d.current_item?.id === item?.id || (d.assignment?.type === "item" && d.assignment.item_id === item?.id))
   || { panel: "picpak_42", settings: { orientation: usualShape() } };
+/* What a screen shows, in the shades its frame draws. The second image of a photo comes a little later, at its own address. */
+const panelImage = d => `api/devices/${enc(d.id)}/preview?updated=${enc(d.updated_at || "")}${d.photo16_shown ? "&photo16=1" : ""}`;
 /* A screen without content shows a code that opens it here. */
 const startImage = d => `api/devices/${enc(d.id)}/preview?start=${enc(d.start_image)}`;
 /* "just now", "11 min ago", "14:32 yesterday": short enough for a chip. */
@@ -104,7 +106,7 @@ const isFrame = d => !!d.ble_address || isWifi(d);
 const connectionOf = d => d.ble_address ? "Bluetooth" : isWifi(d) && !d.bluetooth ? "Wi-Fi" : CONNECTIONS[d.settings.connection] || "Bluetooth";
 const INK_HEX = { black: "#17171a", white: "#f4f3ee", red: "#d8342a", yellow: "#f2c230", blue: "#2f5fb3", green: "#2f8a4c" };
 
-export { isWifi, isFrame, connectionOf, startImage, ago, itemTrouble, upToDate, $, state, plural, icon, esc, $$, setField, enc, HOUSINGS, touchFirst, TILE_TYPES, typeInfo, typeOf, TYPES, isPhoto, pointer, panelOf, panelById, hasPicPak, hasOtherPanel, isPortrait, ORIENTATIONS, shapeOf, itemPreview, previewV, itemOriginal, usualShape, itemScreen, CONNECTIONS, INK_HEX };
+export { isWifi, isFrame, connectionOf, startImage, panelImage, ago, itemTrouble, upToDate, $, state, plural, icon, esc, $$, setField, enc, HOUSINGS, touchFirst, TILE_TYPES, typeInfo, typeOf, TYPES, isPhoto, pointer, panelOf, panelById, hasPicPak, hasOtherPanel, isPortrait, ORIENTATIONS, shapeOf, itemPreview, previewV, itemOriginal, usualShape, itemScreen, CONNECTIONS, INK_HEX };
 
 /* The version in an item's preview address: it changes when the item changes or is rendered again. */
 const previewV = item => encodeURIComponent((item?.updated_at || "") + (item?.rendered_at ? "~" + item.rendered_at : ""));

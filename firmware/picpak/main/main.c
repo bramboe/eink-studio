@@ -9,15 +9,13 @@
 #include "charge.h"
 #include "config_store.h"
 #include "defaults.h"
-#include "epd_driver.h"
-#include "framebuf.h"
 #include "led.h"
 #include "link_plan.h"
 #include "lowbatt.h"
 #include "motion.h"
 #include "move_budget.h"
 #include "origin.h"
-#include "own_image.h"
+#include "picture.h"
 #include "power.h"
 #include "screens.h"
 #include "setup.h"
@@ -203,7 +201,7 @@ static bool show_computer(const char *etag, btn_gesture_t *gesture) {
         }
     }
     if (*gesture == BTN_GESTURE_SETUP || *gesture == BTN_GESTURE_ORIGINAL) return false;
-    return own_image_load(etag, framebuf()) && epd_present(framebuf()) == ESP_OK && config_image_painted(etag) == ESP_OK;
+    return picture_load(etag) && picture_show() == ESP_OK && config_image_painted(etag) == ESP_OK;
 }
 
 static void obey_hold(btn_gesture_t gesture) {
@@ -265,7 +263,7 @@ static bool charge_screen_over(charge_event_t event) {
 static bool hide_charge(void) {
     s_charge_shown = false;
     s_charge_dismissed = s_charge.phase != CHARGE_NO;
-    return s_behind[0] && own_image_load(s_behind, framebuf()) && epd_present(framebuf()) == ESP_OK &&
+    return s_behind[0] && picture_load(s_behind) && picture_show() == ESP_OK &&
            config_image_painted(s_behind) == ESP_OK;
 }
 
@@ -379,7 +377,7 @@ void app_main(void) {
     char etag[CONFIG_ETAG_MAX];
     if (result == LINK_NEW_IMAGE) strlcpy(etag, app_link_new_etag(), sizeof etag);
     else config_get_etag(etag);
-    bool kept = result == LINK_NEW_IMAGE && own_image_save(etag, framebuf());
+    bool kept = result == LINK_NEW_IMAGE && picture_save(etag);
     if (result == LINK_NEW_IMAGE && s_charge_shown) strlcpy(s_behind, kept ? etag : "", sizeof s_behind);
     bool settled = !trial && !just_set_up && !app_link_update_offered() && result != LINK_UNKNOWN;
     bool over = charge_screen_over(charge);
@@ -396,9 +394,12 @@ void app_main(void) {
         show_charge(result == LINK_NEW_IMAGE && !kept ? "" : etag);
     } else if (result == LINK_NEW_IMAGE && !s_charge_shown) {
         esp_err_t err = config_set_splash(SPLASH_UNKNOWN);
-        if (err == ESP_OK) err = epd_present(framebuf());
+        if (err == ESP_OK) err = picture_show();
         if (err == ESP_OK) app_link_painted();
-        else ESP_LOGW(TAG, "image not shown: %s; trying again next time", esp_err_to_name(err));
+        else {
+            ESP_LOGW(TAG, "image not shown: %s; trying again next time", esp_err_to_name(err));
+            if (picture_is_photo()) sleep_s = SLEEP_INTERVAL_MIN_S;   // it is half-finished; four inks come soon
+        }
     } else if (result == LINK_UNKNOWN && config_get_splash() != SPLASH_READY) {
         s_charge_shown = false;
         screen_show_ready();

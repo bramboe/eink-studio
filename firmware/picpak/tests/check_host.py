@@ -263,6 +263,27 @@ def check_presses(host):
     print("a second press is told from a bouncing contact, also before the frame has started")
 
 
+def check_photos(path):
+    """A photo as the app makes it, drawn by the frame's own code on a panel that checks what it gets."""
+    import tempfile
+
+    import numpy as np
+
+    sys.path[:0] = [str(ROOT / "firmware/picpak/tools"), str(ROOT / "eink_studio/app")]
+    import make_photo_tables
+    from eink_studio.render import shades
+
+    assert make_photo_tables.HEADER.read_text(encoding="utf-8") == make_photo_tables.header(), (
+        "run firmware/picpak/tools/make_photo_tables.py"
+    )
+    with tempfile.TemporaryDirectory() as folder:
+        photo = Path(folder) / "photo"
+        photo.write_bytes(shades.pack_shades(np.random.default_rng(1).integers(0, 16, (300, 400))))
+        assert (got := Host(path).ask(f"other {photo}")) == "0", f"a pulse for an unknown panel ({got})"
+        assert (got := Host(path).ask(f"photo {photo}")) == "0", f"a photo goes wrong ({got})"
+    print("a photo gets exactly the pulses that were tried, and after any failure four inks come first")
+
+
 def main():
     host, rounds = Host(sys.argv[1]), int(sys.argv[2]) if len(sys.argv) > 2 else 300
     started = time.monotonic()
@@ -310,6 +331,7 @@ def main():
     assert host.ask("images") == "0", "the kept image or a photo can get lost"
     print("the kept image survives a power cut at every step, and photos stay")
     check_screens(host)
+    check_photos(sys.argv[1])
     check_presses(host)
     check_visits(host)
     check_updates(host)

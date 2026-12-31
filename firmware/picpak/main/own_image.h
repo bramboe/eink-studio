@@ -3,8 +3,10 @@
 // Copyright (C) 2026 bramboe <https://github.com/bramboe>
 #pragma once
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
-bool own_image_save(const char *etag, const uint8_t *image);
-bool own_image_load(const char *etag, uint8_t *image);
+bool own_image_save(const char *etag, const uint8_t *image, size_t size);
+size_t own_image_size(const char *etag);   // 0: not kept
+bool own_image_load(const char *etag, uint8_t *image, size_t size);
 void own_image_forget(void);   // before the original program returns

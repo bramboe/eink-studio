@@ -26,14 +26,20 @@ Put a data cable in and the frame shows *Connected to a computer* within half a 
 
 At every visit the frame tells the app what is on its panel, from firmware 0.1.13: the image it has, or one of its own screens, such as *Charging*, with the value on it. The app keeps or draws that picture itself, so the frame sends no image and it costs next to nothing. *Save as PNG* on the page of the screen saves it. The report is about the moment of the visit: a new image is drawn after it and counts as sent until the next one. The setup code is never in the report, so it is missing from that picture.
 
+## Photos in 16 shades
+
+From 0.1.14 a frame can draw photos in 16 shades: the panel's own refresh, then three short passes with pulses of our own ([how and why](../../docs/Photo%20mode%20with%2016%20shades.md)). It is off until you choose it in the app. The frame does it only on a panel with the same number as the one it was tried on, and with at least 40% battery; after a failure four inks come first, and after three in a row it stops. **This version has not drawn on a real frame yet.**
+
+The pulses are in `main/photo16_tables.h`, made by `tools/make_photo_tables.py`. Never change them by hand: a wrong pulse can damage a panel for good.
+
 ## Build and test
 
 ```bash
 pio run -e picpak
 ```
 
-`tools/make_screens.py` prepares the frame's own screens; the app has the code that draws them, in `render/frame_screens.py`. `tests/build_host.sh OUT` builds the encryption, the order of Wi-Fi and Bluetooth, the kept image and the screens for a computer, and `tests/check_host.py OUT/host_frame` runs the app's side against it.
+`tools/make_screens.py` prepares the frame's own screens; the app has the code that draws them, in `render/frame_screens.py`. `tests/build_host.sh OUT` builds the encryption, the order of Wi-Fi and Bluetooth, the kept image, photos in 16 shades and the screens for a computer, and `tests/check_host.py OUT/host_frame` runs the app's side against it.
 
 ## Origin and licence
 
-AGPL-3.0-or-later, like the rest of this repository. The hardware side (panel driver and waveforms, battery, power, Wi-Fi, partition table) comes from the PicPak firmware by [varanu5](https://github.com/varanu5/picpak-tesserae-client), version 0.9.17, AGPL-3.0, with changes. That the motion sensor can wake a PicPak, and on which pins, comes from [picpak-semiotic](https://github.com/kohlhofer/picpak-semiotic) by Alexander Kohlhofer, AGPL-3.0; the code here is our own. The setup, the screens, the conversation with the app and the wake cycle were written for E-Ink Studio.
+AGPL-3.0-or-later, like the rest of this repository. The hardware side (panel driver and waveforms, battery, power, Wi-Fi, partition table) comes from the PicPak firmware by [varanu5](https://github.com/varanu5/picpak-tesserae-client), version 0.9.17, AGPL-3.0, with changes. That the motion sensor can wake a PicPak, and on which pins, comes from [picpak-semiotic](https://github.com/kohlhofer/picpak-semiotic) by Alexander Kohlhofer, AGPL-3.0; the code here is our own. Drawing in short passes after a normal refresh comes from [PAPERBOI](https://github.com/tjp/paperboi) by Janos P Toth, MIT, and the layout of the pulse tables from [E-paper LUT research](https://github.com/jonasniesner/epaper-lut-research) by Jonas Niesner, MIT; the pulses are our own. The setup, the screens, the conversation with the app and the wake cycle were written for E-Ink Studio.

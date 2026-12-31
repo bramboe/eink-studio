@@ -1,0 +1,146 @@
+{
+"drawn": "2026-12-30 22:10",
+"note": "tulips, palette v2, kind A; one photo by lamplight on the same evening; median of the dots of each shade, light balanced on the white ink",
+"shades": [
+{
+"ink": "black",
+"pulse": null,
+"dots": 18166,
+"lab": [
+7.0,
+8.1,
+5.6
+]
+},
+{
+"ink": "black",
+"pulse": "K4 W4",
+"dots": 9626,
+"lab": [
+29.4,
+3.5,
+6.2
+]
+},
+{
+"ink": "black",
+"pulse": "(W4 L8)x4",
+"dots": 989,
+"lab": [
+35.1,
+15.1,
+13.7
+]
+},
+{
+"ink": "black",
+"pulse": "K8 60 W8",
+"dots": 1522,
+"lab": [
+53.7,
+2.2,
+4.8
+]
+},
+{
+"ink": "white",
+"pulse": null,
+"dots": 5311,
+"lab": [
+58.8,
+3.4,
+4.1
+]
+},
+{
+"ink": "white",
+"pulse": "W6 K6",
+"dots": 2341,
+"lab": [
+32.1,
+16.0,
+15.6
+]
+},
+{
+"ink": "white",
+"pulse": "W3 24 W3 24 K3 24 K3",
+"dots": 8911,
+"lab": [
+40.2,
+-0.8,
+4.5
+]
+},
+{
+"ink": "yellow",
+"pulse": "W18 K18",
+"dots": 417,
+"lab": [
+19.5,
+12.1,
+9.5
+]
+},
+{
+"ink": "yellow",
+"pulse": "W10 60 K10",
+"dots": 5292,
+"lab": [
+39.1,
+-0.7,
+9.0
+]
+},
+{
+"ink": "red",
+"pulse": null,
+"dots": 2211,
+"lab": [
+33.2,
+41.9,
+43.0
+]
+},
+{
+"ink": "red",
+"pulse": "W18 K18",
+"dots": 14004,
+"lab": [
+26.5,
+32.2,
+31.9
+]
+},
+{
+"ink": "red",
+"pulse": "W8 L16",
+"dots": 19084,
+"lab": [
+35.4,
+38.1,
+41.8
+]
+},
+{
+"ink": "red",
+"pulse": "W4 24 L8",
+"dots": 10655,
+"lab": [
+37.8,
+40.0,
+44.8
+]
+},
+{
+"ink": "red",
+"pulse": "(W4 L8)x4",
+"dots": 2772,
+"lab": [
+44.4,
+35.5,
+43.6
+]
+}
+]
+}

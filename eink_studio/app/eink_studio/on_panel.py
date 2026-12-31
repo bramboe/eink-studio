@@ -18,6 +18,7 @@ from .devices import get_device, update_device
 from .panels import panel_for
 from .render import RenderResult, unpack
 from .render.frame_screens import SCREENS, own_screen
+from .render.shades import is_shades, shades_picture, unpack_shades
 from .storage import _atomic_bytes
 
 # The one on the panel, the one just sent, and one the frame keeps for after the charger.
@@ -55,8 +56,10 @@ def _keep(settings: Settings, device: dict, etag: str, frame: bytes, turned: boo
     if path.is_file():
         path.touch()
         return
-    codes = unpack(frame)
-    image = RenderResult(codes, frame, panel_for(device)["palette"]["inks"]).preview_image()
+    if is_shades(frame):
+        image = shades_picture(unpack_shades(frame))
+    else:
+        image = RenderResult(unpack(frame), frame, panel_for(device)["palette"]["inks"]).preview_image()
     if turned:
         image = image.rotate(180)
     if device["settings"].get("orientation") == "portrait":
