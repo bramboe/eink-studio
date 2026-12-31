@@ -1,12 +1,16 @@
 # A playlist goes on without Wi-Fi
 
-From firmware 0.1.15 a frame knows what comes next in its playlist, and has the images for it. It shows each at its time with the radio off. So a photo frame goes on when the Wi-Fi, the app or Home Assistant is away, and it needs fewer visits. Nothing to switch on. Not yet tried on a real frame.
+From firmware 0.1.15 a frame knows what comes next in its playlist, and has the images for it. It shows each at its time with the radio off. So a photo frame goes on when the Wi-Fi, the app or Home Assistant is away, and it needs fewer visits. Nothing to switch on.
 
 ## How it works
 
 At a visit over Wi-Fi the app gives the frame a list: at most 48 turns, each with a time and the name of an image. The frame fetches the images it does not have yet, for at most 20 seconds per visit; the rest follows at the next one. After a press on the button it fetches nothing extra, because someone is waiting. It keeps up to 100 images, and replaces the oldest it no longer needs.
 
 The app makes the same choices the frame will: the turns of a playlist count from the moment they were due. So both show the same, and the app does not have to ask. At its next visit the frame tells what is on its panel.
+
+The app gives each turn a little late: ten seconds and one percent, at most two minutes. The timer that wakes the frame ends up to about one percent early, and a frame cannot sleep for less than half a minute. So a turn that comes in a few seconds is shown at once, but never before the app has it.
+
+When the app was away, it first works out how far the frame went on by itself, and goes on from there. What the frame did not have yet comes next, also when its time has passed. A frame without a list waited, so there the playlist goes on with the next item.
 
 ## Where the list ends
 
@@ -33,3 +37,7 @@ A visit over Bluetooth is too slow for a list. The frame says which one it has; 
 The images are in the memory for photos, in places of 64 KB next to the last image of the app. Only memory that is empty or was already used for this is touched, so photos of the original program stay. When that program returns, everything is wiped. The name of an image is the start of its SHA-256 checksum, so a damaged or half-finished one is never shown. A test cuts the power at every step of storing one (`firmware/picpak/tests/host_image.c`).
 
 The list is lost when the battery is empty or taken out; the next visit brings it back.
+
+## Tried on a real frame
+
+On 31 December 2026, firmware 0.1.15, four numbered images, one every five minutes, followed over USB. In three quarters of an hour every image came in the right order, none twice and none left out, also while the app was off for a quarter of an hour. The clock of the frame was 0 to 3 seconds off per sleep of 1 to 5 minutes. Two things were wrong, and are repaired after 0.1.16 and 0.1.73: five turns came half a minute late, because the frame woke just before them and went to sleep again, and after its quarter of an hour the app took the frame two images back. The repair itself has only been tried on a computer.

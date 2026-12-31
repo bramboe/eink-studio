@@ -20,7 +20,7 @@ void ahead_forget(void);
 void ahead_take(const char *name, const uint8_t *data, size_t len, uint32_t fetch_ms, ahead_get_t get, void *with);
 const char *ahead_told(char out[PLAN_NAME + 4]);   // "name:turns" for the report; empty: no list
 uint32_t ahead_wait(void);                 // seconds until the next turn; 0: none
-bool ahead_due(char etag[PLAN_ETAG]);      // a turn has come; it is given once
+bool ahead_due(char etag[PLAN_ETAG]);      // a turn has come, or does in a moment; it is given once
 // The app has told what is on the panel, asked at this moment of power_clock_s(). It had every turn until then. One that
 // came during the visit stays, or the frame would skip it.
 void ahead_passed(uint32_t until_s);

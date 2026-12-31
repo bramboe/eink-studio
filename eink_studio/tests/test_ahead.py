@@ -159,6 +159,96 @@ class LooksAhead(Playlists):
         shown = insights.read(self.settings, 7, {})["total"]["playlists"]
         self.assertEqual([p["items"][second]["shown"] for p in shown.values()], [1])
 
+    def away(self, until):
+        """The app is off; the frame goes on by itself. Then the app is back."""
+        for at, etag in self.me.turns:
+            if at <= until:
+                self.me.panel = etag
+        Clock.moment = until
+        self.tick()
+
+    def in_step(self):
+        """The frame visits, and nothing changes on its panel."""
+        self.assertEqual(etag_of(self.on_screen(self.screen)), self.me.panel)
+        self.me.visit()
+        self.assertFalse(self.me.repainted)
+
+    def test_the_app_was_away_and_goes_on_where_the_frame_is(self):
+        """On a real frame the app went on where it had stopped, and took the frame two items back."""
+        self.settings_to(checkin_minutes=5)
+        first, second, third, last = self.items(*"1234")
+        self.playlist([first, second, third, last], [self.screen], seconds=300)
+        self.tick()
+        self.me.visit()
+        self.follow(1)
+        self.away(Clock.moment + timedelta(minutes=16))
+        self.assertEqual(self.row(self.screen)["current_item"]["id"], first)
+        self.assertEqual(self.row(self.screen)["waiting_for_checkin"], False)
+        self.in_step()
+        # The turns after it come at the moments the frame already had.
+        self.assertEqual([at.minute % 5 for at in self.planned()[:4]], [0] * 4)
+        self.follow(5)
+
+    def test_away_with_every_kind_of_playlist(self):
+        items = self.items(*"ABCDE")
+        lunch = {items[2]: {"when": {"from": "12:15", "to": "13:00"}}}
+        kinds = {
+            "shuffled": {"order": "shuffled"},
+            "hours": {"item_settings": lunch, "quiet_start": "22:00", "quiet_end": "07:00"},
+            "own times": {"item_settings": {items[0]: {"seconds": 7200}}},
+        }
+        for name, more in kinds.items():
+            for hours in (1.2, 5.3, 23.4, 30.1):
+                with self.subTest(name, hours=hours):
+                    self.to("07:30")
+                    self.playlist(items, [self.screen], seconds=3600, **more)
+                    self.tick()
+                    self.me.visit()
+                    self.away(Clock.moment + timedelta(hours=hours))
+                    self.in_step()
+
+    def test_away_for_longer_than_the_list(self):
+        self.playlist(self.items(*"ABC"), [self.screen], seconds=3600)
+        self.tick()
+        self.me.visit()
+        self.me.turns += [(at + timedelta(seconds=self.me.repeat), etag) for at, etag in self.me.turns]
+        self.away(Clock.moment + timedelta(hours=70.2))
+        self.in_step()
+
+    def test_away_when_the_frame_could_not_go_on(self):
+        """What the frame did not have yet comes next, also when its time is long over."""
+        a, b, live, d = self.items("A", "B", "Live", "D")
+        path = self.settings.data_dir / "designs" / live / "design.json"
+        path.write_text(path.read_text().replace('"template": "text"', '"template": "countdown"'))
+        self.playlist([a, b, live, d], [self.screen], seconds=3600)
+        self.tick()
+        self.me.visit()
+        self.assertEqual(self.me.count, 1)
+        self.away(Clock.moment + timedelta(hours=9))
+        self.assertEqual(self.row(self.screen)["current_item"]["id"], live)
+        self.tick()
+        self.assertEqual(self.row(self.screen)["current_item"]["id"], live)
+
+    def test_a_frame_that_waits_for_the_app_misses_nothing(self):
+        first, second, third = self.items(*"ABC")
+        self.playlist([first, second, third], [self.screen], seconds=3600)
+        self.tick()
+        Clock.moment += timedelta(hours=9)
+        self.tick()
+        self.assertEqual(self.row(self.screen)["current_item"]["id"], second)
+
+    def test_a_shorter_time_does_not_skip_items(self):
+        items = self.items(*"ABCDE")
+        playlist = self.playlist(items, [self.screen], seconds=3600)
+        self.tick()
+        self.me.visit()
+        Clock.moment += timedelta(minutes=50)
+        body = {"name": "Day", "design_ids": items, "target_device_ids": [self.screen]}
+        reply = self.client.put(f"/api/playlists/{playlist}", json={**body, "interval_seconds": 600})
+        self.assertEqual(reply.status_code, 200, reply.text)
+        self.tick()
+        self.assertEqual(self.row(self.screen)["current_item"]["id"], items[1])
+
     def test_portrait_and_upside_down(self):
         self.settings_to(orientation="portrait", rotate_180=True)
         self.playlist(self.items("A", "B"), [self.screen], seconds=3600)

@@ -74,6 +74,15 @@ static inline const plan_turn_t *plan_due(plan_t *plan, uint32_t now) {
     return due;
 }
 
+// The timer that wakes the frame ends up to about one percent early, and the frame cannot sleep for less than half a
+// minute. So after a sleep a turn that is this close counts as come, or it would be half a minute late and cost a start.
+// The app tells every turn later than its own, by ten seconds and one percent (`later` in wifi_frames.py, at most two
+// minutes). This stays below that, so the frame never runs ahead of the app.
+static inline uint32_t plan_early(uint32_t slept_s) {
+    uint32_t more = slept_s / 100;
+    return 8 + (more < 110 ? more : 110);
+}
+
 // Seconds until the next turn, at least 1; 0: there is none.
 static inline uint32_t plan_wait(const plan_t *plan, uint32_t now) {
     if (plan->next >= plan->count) return 0;

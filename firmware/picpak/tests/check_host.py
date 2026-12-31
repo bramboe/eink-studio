@@ -421,6 +421,18 @@ def check_ahead(host):
         assert host.ask(f"turn {5000 + late(130) + 9}") == f"{images[2]} 0", "the last one when it missed some"
         assert host.ask("turn 900000") == "- 0"
 
+        # The timer wakes the frame a little early. It shows the turn then, but never before the app does.
+        for minutes in (1, 5, 20, 60, 24 * 60, 9 * 24 * 60):
+            at, slept = 5000 + late(minutes), late(minutes) * 99 // 100 - 1
+            early = int(host.ask(f"soon {slept}"))
+            for clock, comes in ((at - early - 1, False), (at - early, True)):
+                ok, images, data = plan([minutes, minutes + 70])
+                got = host.ask(f"turn {clock + early}").split()[0]
+                assert got == (images[0] if comes else "-"), (minutes, clock, got)
+            assert at - early > 5000 + minutes * 60, f"ahead of the app after {minutes} minutes"
+            if minutes <= 60:
+                assert 5000 + slept >= at - early, f"half a minute late after {minutes} minutes"
+
         # A visit began just before a turn and ended after it: the turn still comes.
         plan([10, 70, 130])
         assert host.ask(f"turn {5000 + late(10) - 1}") == "- 1"
