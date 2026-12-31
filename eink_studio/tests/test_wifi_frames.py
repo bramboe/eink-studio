@@ -19,9 +19,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
 from eink_studio import frame_gate, frame_updates, wifi_frames  # noqa: E402
 from eink_studio.config import Settings  # noqa: E402
 from eink_studio.devices import update_device  # noqa: E402
-from eink_studio.frame_server import upside_down  # noqa: E402
 from eink_studio.main import create_app  # noqa: E402
-from eink_studio.render import unpack  # noqa: E402
+from eink_studio.render import unpack, upside_down  # noqa: E402
 from eink_studio.render.updating import with_updating_label  # noqa: E402
 
 MAC = "02:00:00:00:33:9E"

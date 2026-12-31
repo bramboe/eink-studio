@@ -1,5 +1,6 @@
 import { $, $$, state, esc, enc, plural, icon, typeInfo, HOUSINGS, previewV, isFrame } from "./state.js";
 import { api, toast, json, playlistById } from "./api.js";
+import { clock } from "./times.js";
 import { refresh, setPage } from "./navigation.js";
 import { openScreenDialog } from "./add-screen.js";
 import { openItemEditor } from "./editor.js";
@@ -19,7 +20,6 @@ const MODES = [
 const place = { item: null, mode: "now", ids: new Set(), undo: null };
 const dlg = $("#place-dialog");
 
-const clock = iso => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const chosen = () => state.devices.filter(d => place.ids.has(d.id));
 const names = list => list.length <= 2 ? list.map(d => d.name).join(" and ") : `${list.length} screens`;
 

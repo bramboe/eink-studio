@@ -21,12 +21,11 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import child_lock, photo16, scheduler
+from . import panel_marks, photo16, scheduler
 from .config import Settings
 from .devices import get_device
 from .panels import design_render, design_shades, panel_for, screen_photo
-from .render import FRAME_BYTES, shades, upside_down
-from .render.lock_border import with_border
+from .render import FRAME_BYTES, shades
 from .storage import _atomic_bytes, _read_json, file_lock, write_json
 from .wifi_frames import later
 
@@ -53,14 +52,14 @@ def _source(settings: Settings, device: dict, design: dict, in_shades: bool) -> 
             rows.append(None)
     wanted = device["settings"]
     look = [wanted.get("orientation", "landscape"), wanted["rotate_180"], shades.VERSION if in_shades else 0]
-    look += ["child lock"] if child_lock.shown(device) else []
+    look += panel_marks.marks(device)
     return hashlib.sha256(json.dumps([design["id"], rows, look]).encode()).hexdigest()[:32]
 
 
 def _draw(settings: Settings, device: dict, design: dict, in_shades: bool) -> bytes | None:
     """The image as display_item and the frame server would make it, to the byte: the frame knows it by that."""
     image = _plain(settings, device, design, in_shades)
-    return with_border(image) if image and child_lock.shown(device) else image
+    return panel_marks.turned(device, panel_marks.marked(device, image)) if image else None
 
 
 def _plain(settings: Settings, device: dict, design: dict, in_shades: bool) -> bytes | None:
@@ -68,14 +67,11 @@ def _plain(settings: Settings, device: dict, design: dict, in_shades: bool) -> b
     orientation = device["settings"].get("orientation", "landscape")
     if screen_photo(root, design, device["id"]) or not (root / "frame.bin").is_file():
         return None
-    turned = device["settings"]["rotate_180"]
     made = design_shades(root, design, orientation) if in_shades else None
     if made is not None:
-        return shades.shades_upside_down(made.frame) if turned else made.frame
+        return made.frame
     frame = design_render(root, design, panel_for(device), orientation).frame
-    if len(frame) != FRAME_BYTES:
-        return None
-    return upside_down(frame) if turned else frame
+    return frame if len(frame) == FRAME_BYTES else None
 
 
 def _try_to_draw(settings: Settings, device: dict, design: dict, in_shades: bool) -> bytes | None:

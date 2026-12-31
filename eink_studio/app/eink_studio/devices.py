@@ -10,7 +10,7 @@ from pathlib import Path
 
 from fastapi import HTTPException
 
-from . import activity, child_lock, insights, photo16, wifi_frames
+from . import activity, child_lock, insights, low_battery, photo16, wifi_frames
 from .config import Settings
 from .storage import _read_json as _read, write_json as _write, transaction
 from .panels import DEFAULT_PANEL, ORIENTATIONS, PANELS, design_render, design_slices, panel_for, screen_photo
@@ -339,6 +339,7 @@ def list_devices(settings: Settings) -> list[dict]:
                 "ahead": _goes_on(device),
                 "photo16_shown": photo16.on_preview(settings, device),
                 "child_lock_shown": child_lock.shown(device),
+                "battery_low_shown": low_battery.shown(device),
                 "last_seen": device.get("last_seen") or state.get("updated_at"),
                 "expected_checkin_seconds": device["settings"]["checkin_minutes"] * 60,
                 "pending": device.get("pending", []),

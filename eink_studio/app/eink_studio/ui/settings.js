@@ -1,7 +1,10 @@
 import { startNearby } from "./nearby.js";
+import { clock as time } from "./times.js";
 import { $, $$, ago, touchFirst, pointer, plural, state, esc, setField, hasPicPak } from "./state.js";
 import { checkinChoices, api, toast } from "./api.js";
-import { refresh, syncDevices, loadAll, setSideCollapsed } from "./navigation.js";
+import { refresh, syncDevices, loadAll, catchUp, setSideCollapsed } from "./navigation.js";
+import { closeBeside } from "./unsaved.js";
+import { syncScreenHint } from "./screens.js";
 import { updatesGoOn } from "./updates.js";
 import {loadEntities} from "./editor.js";
 import {json} from "./api.js";
@@ -89,7 +92,6 @@ async function screenLanguage() {
   });
 }
 // The network the frames should know for later. The password only goes one way: into the app, and on to the frames.
-const time = v => new Date(v).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
 const NETWORK_STATE = { in_use: "Uses it", has_it: "Has it", waiting: "Gets it at its next check-in", needs_update: "Update its firmware first" };
 async function frameNetwork(now) {
   now ||= await api("settings/frame-network");
@@ -147,6 +149,15 @@ async function photoStyle() {
 }
 $("#settings-dialog").addEventListener("close", () => $("#source-settings").replaceChildren());
 
+/* What stops when a source goes. The items stay, with what they show now. */
+function lostWithout(id, title) {
+  const uses = { ics: it => it.source_refresh?.ics, obsidian: it => it.source_refresh?.obsidian, rain: it => it.source_refresh?.rain }[id];
+  const items = uses ? state.designs.filter(it => it.source_refresh?.enabled && uses(it)).map(it => `“${it.name}”`) : [];
+  const some = items.length > 3 ? [...items.slice(0, 2), `${items.length - 2} more items`] : items;
+  const what = !items.length ? (id === "immich" ? "The photos you imported stay in your library." : "No item uses it now.")
+    : `${some.length > 1 ? `${some.slice(0, -1).join(", ")} and ${some.at(-1)}` : some[0]} ${items.length === 1 ? "is" : "are"} no longer updated. What ${items.length === 1 ? "it shows" : "they show"} now stays.`;
+  return `${id === "rain" ? "Forget the location for the rain?" : `Disconnect ${title}?`} ${what}`;
+}
 // Sources: one row per source with its status; the form opens only when you connect.
 async function sources() {
   const box = $("#source-settings"); box.replaceChildren();
@@ -175,7 +186,9 @@ async function sources() {
     }
     connect.onclick = () => { form.hidden = false; connect.hidden = true; $("input", form).focus(); };
     $(".cancel", row).onclick = () => { form.hidden = true; connect.hidden = false; form.reset(); msg.textContent = ""; };
-    disconnect.onclick = async () => { try { await api("sources/" + id, { method: "DELETE" }); await status(); } catch (e) { toast(e.message); } };
+    disconnect.onclick = async () => {
+      if (!confirm(lostWithout(id, title))) return;
+      try { await api("sources/" + id, { method: "DELETE" }); await status(); } catch (e) { toast(e.message); } };
     form.onsubmit = async e => {
       e.preventDefault(); msg.textContent = id === "rain" ? "Asking Buienradar…" : "Connecting…";
       try {
@@ -215,9 +228,6 @@ function addressRow() {
 $$(".set-nav a").forEach(a => a.onclick = e => { e.preventDefault(); $(a.getAttribute("href")).scrollIntoView({ behavior: "smooth", block: "start" }); });
 $("#reload-entities").onclick = async () => { try { state.ha = {}; await Promise.all(["sensor", "todo", "calendar", "weather", "script"].map(loadEntities)); toast("Lists refreshed."); } catch (e) { toast(e.message); } };
 $$(".close-settings").forEach(el => el.onclick = () => $("#settings-dialog").close());
-function syncScreenHint() {
-  $("#screens-lead").textContent = touchFirst() ? "Tap screens to select them." : "Click a screen to select it. Hold ⌘ or Ctrl to select more.";
-}
 document.addEventListener("pointerdown",e=>{pointer.last=e.pointerType;syncScreenHint();});
 syncScreenHint();
 $("#settings-content").textContent = "Light or dark is saved in this browser. Home Assistant credentials and source URLs stay in the private app data folder.";
@@ -235,17 +245,45 @@ $("#settings-toggle").addEventListener("click", () => {
     ? "Adds ready-made items from your Home Assistant: your most useful sensor, first calendar and shopping list, kept up to date."
     : "Adds a few ready-made items to your library: a note, an agenda, a shopping list, a weekly menu and a notification.";
 });
-$$("dialog:not(#manage-dialog)").forEach(d => d.addEventListener("click", e => { if (e.target === d) d.close(); }));
+$$("dialog").forEach(closeBeside);
 
-export function start() { loadAll().then(startNearby); setInterval(poll, 1000); document.addEventListener("visibilitychange", poll); }
+let started = false;
+const go = ok => { if (ok && !started) { started = true; startNearby(); } return ok; };
+export function start() {
+  looking = true;
+  loadAll().then(ok => { looking = false; lookedAt = Date.now(); if (!go(ok)) silent(); });
+  setInterval(poll, 1000); document.addEventListener("visibilitychange", poll);
+}
 /* Every half minute, every five seconds around a firmware update, and at once when you come back to this page. */
 let lookedAt = Date.now(), retry = 0, looking = false;
 async function poll() {
   if (looking || document.hidden || Date.now() - lookedAt < (retry || (updatesGoOn() ? 5000 : 30000))) return;
+  await look();
+}
+/* When the app does not answer, once is not enough to say so: it looks again after three seconds, then says it, and
+   keeps trying by itself. */
+const line = $("#offline"), tryAgain = $("#offline button");
+async function look() {
   looking = true; lookedAt = Date.now();
-  try { await syncDevices(); retry = 0; }
-  catch { retry = Math.min(300000, (retry || 30000) * 2); }
+  try {
+    if (!line.hidden) { const back = go(await catchUp()); if (!back) throw new Error("not back yet"); answers(back === "updated"); }
+    else await syncDevices();
+    retry = 0;
+  } catch { if (retry) silent(); else retry = 3000; }
   looking = false;
+}
+function silent() {
+  retry = line.hidden ? 5000 : Math.min(30000, retry * 1.5);
+  if (!line.hidden) return;
+  $("b", line).textContent = "E-Ink Studio does not answer."; $("span span", line).textContent = "Your frames keep what they show. Trying again…";
+  tryAgain.textContent = "Try again"; tryAgain.onclick = async () => { if (looking) return; tryAgain.disabled = true; await look(); tryAgain.disabled = false; };
+  line.hidden = false;
+}
+function answers(updated) {
+  line.hidden = !updated;
+  if (!updated) { toast("E-Ink Studio answers again."); return; }
+  $("b", line).textContent = "E-Ink Studio was updated."; $("span span", line).textContent = "Reload this page to use the new version.";
+  tryAgain.textContent = "Reload"; tryAgain.onclick = () => location.reload();
 }
 
 

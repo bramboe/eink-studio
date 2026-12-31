@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import logging
@@ -199,50 +200,80 @@ async def _refresh_dynamic_designs(settings: Settings, now: datetime | None = No
         return
     current = now or datetime.now().astimezone()
     for folder in root.iterdir():
-        if not folder.is_dir():
-            continue
-        metadata = _read_json(folder / "design.json", None)
-        if not isinstance(metadata, dict):
-            continue
-        refresh = metadata.get("source_refresh")
-        if not isinstance(refresh, dict) or not refresh.get("enabled"):
-            _redraw_on_a_new_day(settings, folder, metadata, current)
-            continue
-        interval = timedelta(minutes=int(refresh.get("interval_minutes", 60)))
-        if not _is_due(metadata, interval, current):
-            continue
+        if folder.is_dir():
+            await _refresh_item(settings, folder, current)
 
-        template_id = metadata.get("template")
-        if not template_id or not any(
-            item["id"] == template_id and item.get("live") for item in TEMPLATE_SPECS
-        ):
-            continue
-        shown = dict(metadata.get("config") or metadata.get("template_values") or {})
-        drawn_at = _moment(metadata.get("updated_at"))
-        values, failure = None, None
+
+async def _refresh_item(settings: Settings, folder: Path, current: datetime, asked: bool = False) -> None:
+    """Bring one item up to date when it is time for it, or at once when someone `asked`."""
+    metadata = _read_json(folder / "design.json", None)
+    if not isinstance(metadata, dict):
+        return
+    refresh = metadata.get("source_refresh")
+    if not isinstance(refresh, dict) or not refresh.get("enabled"):
+        _redraw_on_a_new_day(settings, folder, metadata, current)
+        return
+    interval = timedelta(minutes=int(refresh.get("interval_minutes", 60)))
+    if not asked and not _is_due(metadata, interval, current):
+        return
+
+    template_id = metadata.get("template")
+    if not template_id or not any(item["id"] == template_id and item.get("live") for item in TEMPLATE_SPECS):
+        return
+    shown = dict(metadata.get("config") or metadata.get("template_values") or {})
+    drawn_at = _moment(metadata.get("updated_at"))
+    values, failure = None, None
+    try:
+        values = await ha_client._live_values(settings, template_id, dict(shown), refresh, current)
+    except Exception as err:  # noqa: BLE001 - preserve current design if one data source fails
+        failure = err
+    with file_lock(folder / "design.json"):
+        if _read_json(folder / "design.json", None) != metadata:
+            return  # changed or deleted while the source answered; the next round starts from that
         try:
-            values = await ha_client._live_values(settings, template_id, dict(shown), refresh, current)
+            if failure:
+                raise failure
+            new_day = drawn_at is None or drawn_at.date() != current.astimezone().date()
+            changed = values != shown or new_day or bool(metadata.get("stale_since"))
+            updated = dict(metadata)
+            clear_failure(updated)
+            updated["source_refresh_attempt_at"] = current.isoformat()
+            updated["source_refreshed_at"] = current.isoformat()
+            insights.updated(settings, folder.name, insights.source_of(refresh), True)
+            if changed:
+                _render_item(settings, folder, updated, values, current, None)
+            else:
+                _write_metadata(folder, updated)
         except Exception as err:  # noqa: BLE001 - preserve current design if one data source fails
-            failure = err
-        with file_lock(folder / "design.json"):
-            if _read_json(folder / "design.json", None) != metadata:
-                continue  # changed or deleted while the source answered; the next round starts from that
-            try:
-                if failure:
-                    raise failure
-                new_day = drawn_at is None or drawn_at.date() != current.astimezone().date()
-                changed = values != shown or new_day or bool(metadata.get("stale_since"))
-                updated = dict(metadata)
-                clear_failure(updated)
-                updated["source_refresh_attempt_at"] = current.isoformat()
-                updated["source_refreshed_at"] = current.isoformat()
-                insights.updated(settings, folder.name, insights.source_of(refresh), True)
-                if changed:
-                    _render_item(settings, folder, updated, values, current, None)
-                else:
-                    _write_metadata(folder, updated)
-            except Exception as err:  # noqa: BLE001 - preserve current design if one data source fails
-                _source_failed(settings, folder, metadata, shown, err, interval, current)
+            _source_failed(settings, folder, metadata, shown, err, interval, current)
+
+
+# A frame gives up after 10 seconds, and a source can take that long.
+ASKED_WAITS = 5
+_asked: set[asyncio.Task] = set()
+
+
+async def refresh_shown(settings: Settings, device_id: str) -> None:
+    """*Refresh the content now*: ask the sources of what this screen shows again, or of the parts of a combination.
+    A source that is slow goes on in the background; its content comes at the next check-in."""
+    shown = (get_device_state(settings, device_id).get("current_item") or {}).get("id")
+    root = settings.data_dir / "designs"
+    metadata = _read_json(root / shown / "design.json", None) if shown else None
+    if not isinstance(metadata, dict):
+        return
+    combined = metadata.get("template") == "combo"
+    ids = combo_ids(metadata.get("config")) if combined else [shown]
+    now = datetime.now().astimezone()
+    jobs = {
+        asyncio.create_task(_refresh_item(settings, root / id_, now, asked=True))
+        for id_ in dict.fromkeys(ids)
+        if id_ and (root / id_).is_dir()
+    }
+    if jobs:
+        _asked.update(jobs)  # or a job that nothing refers to could be cleaned away
+        for job in jobs:
+            job.add_done_callback(_asked.discard)
+        await asyncio.wait(jobs, timeout=ASKED_WAITS)
 
 
 def _source_failed(settings, folder: Path, metadata: dict, shown: dict, err, interval, current) -> None:

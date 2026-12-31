@@ -36,3 +36,10 @@ void led_ack(void) {
     vTaskDelay(pdMS_TO_TICKS(80));
     led_set(false);
 }
+
+void led_missed(void) {
+    for (int i = 0; i < 3; i++) {
+        if (i) vTaskDelay(pdMS_TO_TICKS(160));
+        led_ack();
+    }
+}

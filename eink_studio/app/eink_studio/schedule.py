@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import math
 import re
 import uuid
-from datetime import datetime
+from datetime import datetime, time
 from typing import Any
 
 from fastapi import HTTPException
@@ -53,6 +54,33 @@ def _enabled(value: Any) -> bool:
     return value
 
 
+def _quiet_hours(payload: dict, existing: dict | None) -> dict[str, str | None]:
+    """Both or none: with one of the two there would be no quiet hours, and nothing would say so."""
+    hours = {
+        key: _valid_time(payload.get(key, (existing or {}).get(key)), label, optional=True)
+        for key, label in (("quiet_start", "Quiet hours start"), ("quiet_end", "Quiet hours end"))
+    }
+    if bool(hours["quiet_start"]) != bool(hours["quiet_end"]):
+        raise HTTPException(422, "Enter both a start and an end time for the quiet hours")
+    return hours
+
+
+def in_hours(moment: datetime, start: str | None, end: str | None) -> bool:
+    """Is this moment within these hours? They can go past midnight."""
+    if not start or not end or start == end:
+        return False
+    clock, first, last = moment.time(), time.fromisoformat(start), time.fromisoformat(end)
+    return first <= clock < last if first < last else clock >= first or clock < last
+
+
+def _days(raw: Any) -> list[int]:
+    """The days something counts on, Monday is 0. None: every day."""
+    days = list(range(7)) if raw is None else raw
+    if not isinstance(days, list) or not days or any(type(d) is not int or not 0 <= d <= 6 for d in days):
+        raise HTTPException(422, "Choose at least one day")
+    return sorted(set(days))
+
+
 def _item_settings(raw: Any, ids: list[str]) -> dict[str, dict]:
     """What differs per item: {item id: {"when": {days, from, to}, "seconds", "skip_empty"}}.
 
@@ -73,15 +101,7 @@ def _item_settings(raw: Any, ids: list[str]) -> dict[str, dict]:
         if when is not None:
             if not isinstance(when, dict):
                 raise HTTPException(422, "Choose when the item shows")
-            days = when.get("days")
-            days = list(range(7)) if days is None else days
-            if (
-                not isinstance(days, list)
-                or not days
-                or any(type(d) is not int or not 0 <= d <= 6 for d in days)
-            ):
-                raise HTTPException(422, "Choose at least one day")
-            days = sorted(set(days))
+            days = _days(when.get("days"))
             start = _valid_time(when.get("from"), "From", optional=True)
             end = _valid_time(when.get("to"), "To", optional=True)
             if bool(start) != bool(end):
@@ -149,16 +169,7 @@ def save_playlist(settings: Settings, payload: dict, playlist_id: str | None = N
             payload.get("item_settings", (existing or {}).get("item_settings")), ids
         ),
         "target_device_ids": targets,
-        "quiet_start": _valid_time(
-            payload.get("quiet_start", existing.get("quiet_start") if existing else None),
-            "Quiet hours start",
-            optional=True,
-        ),
-        "quiet_end": _valid_time(
-            payload.get("quiet_end", existing.get("quiet_end") if existing else None),
-            "Quiet hours end",
-            optional=True,
-        ),
+        **_quiet_hours(payload, existing),
         "enabled": _enabled(payload.get("enabled", existing.get("enabled", True) if existing else True)),
         "example": bool(payload.get("example", existing.get("example", False) if existing else False)),
         "position": int(existing.get("position", 0)) % len(ids) if existing else 0,
@@ -191,6 +202,48 @@ def delete_playlist(settings: Settings, playlist_id: str) -> None:
         _write(inventory_path, inventory)
 
 
+# How long a rule shows its item, in seconds.
+DURATIONS = (60, 120, 600, 1800, 3600, 7200, 14400)
+
+
+def _level(value: Any) -> float | int:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise HTTPException(422, "Enter a number to compare with")
+    return int(value) if float(value).is_integer() else value
+
+
+def _trigger(raw: Any) -> dict:
+    """What a rule waits for: a time, on some days, or entities that get a state or pass a number."""
+    if not isinstance(raw, dict) or raw.get("type") not in {"time", "state"}:
+        raise HTTPException(422, "Choose a time or Home Assistant state trigger")
+    if raw["type"] == "time":
+        days = _days(raw.get("days"))
+        at = _valid_time(raw.get("at"), "Time")
+        return {"type": "time", "at": at, **({"days": days} if len(days) < 7 else {})}
+    entities = raw.get("entity_ids") or [raw.get("entity_id")]
+    if (
+        not isinstance(entities, list)
+        or len(entities) > 50
+        or any(not isinstance(value, str) or not _ENTITY_ID.fullmatch(value) for value in entities)
+    ):
+        raise HTTPException(422, "Enter a Home Assistant entity and target state")
+    wanted = {key: raw[key] for key in ("to_state", "above", "below") if raw.get(key) is not None}
+    if len(wanted) != 1:
+        raise HTTPException(422, "Choose one state, or a number to go above or below")
+    if "to_state" in wanted:
+        if not isinstance(wanted["to_state"], str) or not wanted["to_state"]:
+            raise HTTPException(422, "Enter a Home Assistant entity and target state")
+    else:
+        wanted = {key: _level(value) for key, value in wanted.items()}
+    match = raw.get("match", "any")
+    if match not in ("any", "all"):
+        raise HTTPException(422, "Choose any or all of the entities")
+    entities = list(dict.fromkeys(entities))
+    if len(entities) == 1:
+        return {"type": "state", "entity_id": entities[0], **wanted}
+    return {"type": "state", "entity_ids": entities, "match": match, **wanted}
+
+
 def trigger_entities(trigger: dict) -> list[str]:
     """The Home Assistant entities a rule listens to; none for a time of day."""
     if trigger.get("type") != "state":
@@ -210,44 +263,17 @@ def save_rule(settings: Settings, payload: dict, rule_id: str | None = None) -> 
         raise HTTPException(422, "Enter a rule name of up to 80 characters")
     if not _known_design(settings, design_id):
         raise HTTPException(422, "The linked item does not exist")
-    trigger = payload.get("trigger")
-    if not isinstance(trigger, dict) or trigger.get("type") not in {"time", "state"}:
-        raise HTTPException(422, "Choose a time or Home Assistant state trigger")
-    if trigger["type"] == "time":
-        at = _valid_time(trigger.get("at"), "Time")
-        trigger = {"type": "time", "at": at}
-    else:
-        entities, to_state = trigger.get("entity_ids") or [trigger.get("entity_id")], trigger.get("to_state")
-        if (
-            not isinstance(entities, list)
-            or len(entities) > 50
-            or any(not isinstance(value, str) or not _ENTITY_ID.fullmatch(value) for value in entities)
-            or not isinstance(to_state, str)
-            or not to_state
-        ):
-            raise HTTPException(422, "Enter a Home Assistant entity and target state")
-        match = trigger.get("match", "any")
-        if match not in ("any", "all"):
-            raise HTTPException(422, "Choose any or all of the entities")
-        entities = list(dict.fromkeys(entities))
-        if len(entities) == 1:
-            trigger = {"type": "state", "entity_id": entities[0], "to_state": to_state}
-        else:
-            trigger = {"type": "state", "entity_ids": entities, "match": match, "to_state": to_state}
-
+    trigger = _trigger(payload.get("trigger"))
     current = list_rules(settings)
     existing = next((entry for entry in current if entry.get("id") == rule_id), None) if rule_id else None
     if rule_id and existing is None:
         raise HTTPException(404, "Rule not found")
     duration = payload.get("duration", existing.get("duration", 600) if existing else 600)
     if duration != "until_change":
-        if (
-            isinstance(duration, bool)
-            or not isinstance(duration, int)
-            or duration not in {60, 120, 600, 1800}
-        ):
+        if type(duration) is not int or duration not in DURATIONS:
             raise HTTPException(
-                422, "Choose a duration of 1, 2, 10, or 30 minutes, or until the state changes"
+                422,
+                "Choose a duration of 1, 2, 10 or 30 minutes, 1, 2 or 4 hours, or until the state changes",
             )
     elif trigger["type"] != "state":
         raise HTTPException(
@@ -258,6 +284,16 @@ def save_rule(settings: Settings, payload: dict, rule_id: str | None = None) -> 
         payload.get("target_device_ids"),
         default=existing.get("target_device_ids", ["simulator"]) if existing else ["simulator"],
     )
+    enabled = _enabled(payload.get("enabled", existing.get("enabled", True) if existing else True))
+    if enabled and not targets:
+        raise HTTPException(422, "Choose a screen for this rule, or save it switched off")
+    hours = _quiet_hours(payload, existing)
+    if trigger["type"] == "time":
+        at = datetime.combine(datetime.min, time.fromisoformat(trigger["at"]))
+        if in_hours(at, hours["quiet_start"], hours["quiet_end"]):
+            raise HTTPException(
+                422, f"{trigger['at']} is within the quiet hours of this rule, so it would never run"
+            )
     saved = {
         "id": rule_id or uuid.uuid4().hex,
         "name": name.strip(),
@@ -265,18 +301,9 @@ def save_rule(settings: Settings, payload: dict, rule_id: str | None = None) -> 
         "trigger": trigger,
         "target_device_ids": targets,
         "duration": duration,
-        "enabled": _enabled(payload.get("enabled", existing.get("enabled", True) if existing else True)),
+        "enabled": enabled,
         "example": bool(payload.get("example", existing.get("example", False) if existing else False)),
-        "quiet_start": _valid_time(
-            payload.get("quiet_start", existing.get("quiet_start") if existing else None),
-            "Quiet hours start",
-            optional=True,
-        ),
-        "quiet_end": _valid_time(
-            payload.get("quiet_end", existing.get("quiet_end") if existing else None),
-            "Quiet hours end",
-            optional=True,
-        ),
+        **hours,
         "updated_at": datetime.now().astimezone().isoformat(),
     }
     if existing:

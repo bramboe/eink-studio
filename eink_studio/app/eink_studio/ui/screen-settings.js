@@ -1,15 +1,17 @@
-import { esc, state, enc, $, $$, setField, panelOf, ORIENTATIONS, CONNECTIONS, isWifi } from "./state.js";
-import { checkinChoices, api, json, toast } from "./api.js";
+import { esc, state, enc, $, $$, setField, panelOf, CONNECTIONS, isWifi, isFrame } from "./state.js";
+import { api, json, toast } from "./api.js";
+import { dayTime, later } from "./times.js";
+import { askToClose, mayDrop } from "./unsaved.js";
 import { refresh, renderAll } from "./navigation.js";
 import { stopDemo, showIdentify } from "./screens.js";
 import { haMode } from "./library.js";
-import { loadEntities } from "./editor.js";
+import { openScreenPage } from "./screen-page.js";
 
 /* ---------- screens dialog, theme, settings ---------- */
 const gestureLabels = {single: "Single press", double: "Double press", long: "Long press"};
 const actionLabels = {next_item: "Next item", previous_item: "Previous item", show_item: "Show a specific item",
   switch_playlist: "Switch to playlist", toggle_pause: "Pause or resume playlist", show_status: "Show status",
-  refresh_now: "Refresh from Builder now", send_to_ha: "Send to Home Assistant", run_script: "Run a script", none: "Do nothing"};
+  refresh_now: "Refresh the content now", send_to_ha: "Send to Home Assistant", run_script: "Run a script", none: "Do nothing"};
 /* What "Connect over" offers for this screen, and what to know about it. */
 function connectionChoices(d) {
   const now = d.settings.connection, both = ["ble_wifi", "ble"].map(c => [c, CONNECTIONS[c]]);
@@ -57,7 +59,17 @@ function assignmentFor(value) {
 async function pressScreen(id, press, choice) {
   const event = await api(`devices/${enc(id)}/press`, json("POST", {press,try_action:choice}));
   await refresh("devices", "playlists");
-  toast(`${gestureLabels[press]} · ${actionLabels[event.action]}`);
+  const d = state.devices.find(x => x.id === id), done = `${gestureLabels[press]} · ${actionLabels[event.action]}`;
+  // Pressed here, not on the frame: that one is asleep and only finds out when it checks in.
+  toast(!isWifi(d) || event.action === "none" ? done : `${done}. The frame follows at its next check-in.`);
+}
+/* When this screen hears about a change. A frame sleeps in between, and only its own button wakes it. */
+export function checkinLine(d) {
+  const what = d.pending?.length ? "New settings wait for this screen. " : "";
+  if (d.ble_address) return "With its original firmware this frame changes only when the app sends to it.";
+  if (!isFrame(d)) return what || "Settings are up to date";
+  if (d.available === false) return `${what}The app last heard from it ${d.last_seen ? dayTime(d.last_seen) : "a while ago"}.`;
+  return `${what}The frame is asleep until its next check-in${later(d.next_checkin) ? `, around ${dayTime(d.next_checkin)}` : ""}. Tap its button to wake it now.`;
 }
 async function moveScreen(id, target) {
   const ids = state.devices.map(d => d.id);
@@ -66,35 +78,24 @@ async function moveScreen(id, target) {
   state.devices = await api("devices/order", json("PUT", ids));
   renderAll();
 }
+/* The screen itself: its name, its place and looking after it. What it shows and how it updates is on its own page. */
 function openManage(device) {
-  const dialog = $("#manage-dialog"), form = $("#manage-form"), body = $(".sheet-body", dialog);
-  const cfg = structuredClone(device.settings), endpoint = `devices/${enc(device.id)}`;
-  const panel = panelOf(device);
-  const group = (title, html) => `<section class="manage-group"${title === "Button" && !panel.button ? " hidden" : ""}><h3>${title}</h3>${html}</section>`;
+  const dialog = $("#manage-dialog"), form = $("#manage-form"), body = $(".sheet-body", dialog), endpoint = `devices/${enc(device.id)}`;
+  const group = (title, html) => `<section class="manage-group"><h3>${title}</h3>${html}</section>`;
   const hint = text => `<small class="hint">${esc(text)}</small>`;
-  const windowFields = (key, title) => `<fieldset><legend>${title}</legend><div class="form-grid">${field("From",input(key+"From",cfg[key]?.from,"time"))}${field("To",input(key+"To",cfg[key]?.to,"time"))}</div></fieldset>`;
-  $("#manage-title").textContent = "Screen settings · "+device.name;
+  const kind = isWifi(device) ? "PicPak on Wi-Fi · firmware " + (device.firmware.version || "unknown")
+    : device.ble_address ? (device.firmware?.mode === "stock" ? "PicPak · firmware " : "C6 test board · ") + (device.firmware?.version || "unknown") : "Simulated " + panelOf(device).name;
+  $("#manage-title").textContent = "Screen settings · " + device.name;
   $("#manage-message").textContent = "";
-  const pairs = Object.entries(actionLabels).filter(([a]) => haMode() || !["send_to_ha","run_script"].includes(a));
-  const gestures = Object.entries(gestureLabels).map(([g,label]) =>
-    `<div>${field(label,screenSelect(g,actionPairs(g,pairs),cfg.button[g].action))}<div data-target="${g}"></div><button type="button" class="btn text" data-try="${g}">Try</button></div>`).join("");
-  body.innerHTML = group("Name and area", field("Name",input("screenName",device.name)) + (field("Area",haMode() ? screenSelect("area", [["","No area"], ...(device.area_id ? [[device.area_id,device.area_id]] : [])],device.area_id) : input("area",device.area_id))) +
-    hint(`${isWifi(device) ? "PicPak on Wi-Fi · firmware " + (device.firmware.version || "unknown") : device.ble_address ? (device.firmware?.mode === "stock" ? "PicPak · firmware " : "C6 test board · ")+(device.firmware?.version || "unknown") : "Simulated " + panel.name} · ${device.current_item?.name || "Nothing showing"} · ${device.last_seen ? "Last seen "+new Date(device.last_seen).toLocaleString() : "No check-in yet"}`)) +
-    group("Button", gestures + hint(isWifi(device) ? "Hold about a second for single, about 5 seconds for long. Double is not available. Hold 20 seconds · Wi-Fi setup (always)" : "Hold 10 seconds · Setup mode (always)") + (haMode() ? hint("Every press is also sent to Home Assistant.") : "")) +
-    group("Behaviour", field("Check in every",screenSelect("minutes",checkinChoices,String(cfg.checkin_minutes))) +
-      '<small class="hint" id="wake-estimate"></small>' + windowFields("night","Night mode") +
-      field("Status light",screenSelect("led",[["on_press","On press"],["off","Off"]],cfg.led)) +
-      field("Orientation",screenSelect("orientation",ORIENTATIONS,cfg.orientation || "landscape")) +
-      ["wake_on_motion","rotate_180"].map((k,i)=>k==="wake_on_motion"&&isWifi(device)?"":`<label class="check"><input type="checkbox" class="sw" name="${k}" ${cfg[k]?"checked":""}> ${["Wake on motion","Mounted upside down"][i]}</label>`).join("")) +
-    group("Connection",field("Connect over",screenSelect("connection",connectionChoices(device).pairs,cfg.connection)) +
-      '<small class="hint" id="connection-impact"></small>' + hint(connectionChoices(device).hint)) +
-    (device.ble_address ? group("Device info", (() => {
-      const di = device.device_info || {};
-      const rows = [["Model", di.model], ["Manufacturer", di.manufacturer], ["Serial number", /^(SN)?0+$/i.test(String(di.serial || device.serial || "").trim()) ? "" : di.serial || device.serial], ["Hardware", di.hardware || device.hardware], ["Firmware", di.firmware || device.firmware?.version], ["Bluetooth address", device.ble_address]].filter(([, v]) => v);
-      return `<dl class="device-info">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>` + hint("Read from the frame when it was added.");
-    })()) : "") +
-    group("Maintenance",'<button type="button" class="btn" id="manage-identify">Identify</button><button type="button" class="btn tint" id="manage-refresh">Check in now</button><button type="button" class="btn text" id="manage-remove">Remove screen…</button>' +
-      hint(device.pending?.length ? "Waiting for screen · next check-in "+new Date(device.next_checkin).toLocaleTimeString() : "Settings are up to date"));
+  const tabs = [["display", "Display", "Orientation, check-ins, quiet hours and night mode"], ...(panelOf(device).button ? [["button", "Button", "What a press does"]] : [])];
+  const di = device.device_info || {}, serial = String(di.serial || device.serial || "").trim();
+  const facts = [["Model", di.model], ["Manufacturer", di.manufacturer], ["Serial number", /^(SN)?0+$/i.test(serial) ? "" : serial], ["Hardware", di.hardware || device.hardware], ["Firmware", di.firmware || device.firmware?.version], ["Bluetooth address", device.ble_address]].filter(([, v]) => v);
+  body.innerHTML = group("Name and area", field("Name", input("screenName", device.name)) + field("Area", haMode() ? screenSelect("area", [["", "No area"], ...(device.area_id ? [[device.area_id, device.area_id]] : [])], device.area_id) : input("area", device.area_id)) +
+      hint(`${kind} · ${device.current_item?.name || "Nothing showing"} · ${device.last_seen ? "Last seen " + dayTime(device.last_seen) : "No check-in yet"}`)) +
+    group("More settings", tabs.map(([id, name, sub]) => `<button type="button" class="manage-link" data-tab="${id}"><span class="grow"><b>${name}</b><small>${sub}</small></span><svg class="i"><use href="#i-chev"/></svg></button>`).join("")) +
+    (device.ble_address ? group("Device info", `<dl class="device-info">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>` + hint("Read from the frame when it was added.")) : "") +
+    group("Maintenance", '<button type="button" class="btn" id="manage-identify">Identify</button>' + (isFrame(device) ? "" : '<button type="button" class="btn tint" id="manage-refresh">Check in now</button>') +
+      '<button type="button" class="btn text" id="manage-remove">Remove screen…</button>' + hint(checkinLine(device)));
   if (device.ble_address) {
     const send = document.createElement("button");
     send.type = "button"; send.className = "btn tint"; send.textContent = "Send to frame";
@@ -110,17 +111,8 @@ function openManage(device) {
     };
     body.lastElementChild.prepend(send);
   }
-  {
-    const reset=document.createElement("button"); reset.type="button"; reset.className="btn text"; reset.textContent="Use defaults";
-    $$(".manage-group",body)[1].append(reset);
-    reset.onclick=async()=>{try {
-      const defaults=await api("settings/new-screens"); cfg.button=defaults.button;
-      for(const g of Object.keys(gestureLabels)){setField(controls[g], cfg.button[g].action); controls[g].dispatchEvent(new Event("change",{bubbles:true}));}
-    } catch(err){report(err);} };
-  }
-  const controls = form.elements;
+  const controls = form.elements, report = err => { $("#manage-message").textContent = err.message; };
   controls.screenName.required = true; controls.screenName.maxLength = 60;
-  const report = err => { $("#manage-message").textContent = err.message; };
   if (haMode()) {
     const area = controls.area;
     area.disabled = true;
@@ -130,33 +122,8 @@ function openManage(device) {
       area.disabled = false;
     }).catch(() => { if(area.isConnected) report(new Error("Could not load Home Assistant areas.")); });
   }
-  const wakeEstimate = () => {
-    const impact = impactOf(device, controls.minutes.value, controls.connection.value);
-    $("#wake-estimate").textContent = `${impact.line} ${Math.round(1440/Number(controls.minutes.value))} check-ins a day before night mode.`;
-    $("#connection-impact").textContent = impact.why;
-  };
-  wakeEstimate(); controls.minutes.onchange = wakeEstimate; controls.connection.onchange = wakeEstimate;
-  async function renderTarget(g) {
-    const action = controls[g].value, saved = cfg.button[g], box = $(`[data-target="${g}"]`,body);
-    box.replaceChildren();
-    let values, key;
-    if (action === "show_item") { values = state.designs.map(d=>[d.id,d.name]); key = "item_id"; }
-    if (action === "switch_playlist") { values = state.playlists.map(p=>[p.id,p.name]); key = "playlist_id"; }
-    if (action === "run_script") { values = (await loadEntities("script")).map(e=>[e.entity_id,e.name]); key = "entity_id"; }
-    if (key && controls[g].value === action) {
-      box.innerHTML = field("Target",screenSelect(g+"Target",values,saved[key]));
-      controls[g+"Target"].dataset.key = key; controls[g+"Target"].required = true;
-    }
-  }
-  for (const g of Object.keys(gestureLabels)) {
-    controls[g].onchange = () => renderTarget(g).catch(report);
-    renderTarget(g).catch(report);
-    $(`[data-try="${g}"]`,body).onclick = () => {
-      const t=controls[g+"Target"], choice={action:controls[g].value};
-      if(t) choice[t.dataset.key]=t.value;
-      pressScreen(device.id,g,choice).catch(report);
-    };
-  }
+  const canClose = () => mayDrop(form.dataset.dirty === "true");
+  $$("[data-tab]", body).forEach(b => b.onclick = () => { if (canClose()) { dialog.close(); openScreenPage(device, b.dataset.tab); } });
   $("#manage-identify").onclick = async () => {
     const b = $("#manage-identify");
     if (device.ble_address && !confirm("Show the identify image on this frame? It replaces what the frame shows until its next change and takes about a minute.")) return;
@@ -168,7 +135,7 @@ function openManage(device) {
       else { dialog.close(); showIdentify(device.id, r.number, r.colour); }
     } catch (err) { report(err); } finally { b.disabled = false; }
   };
-  $("#manage-refresh").onclick = async () => { try { await api(endpoint+"/refresh",{method:"POST"}); await refresh("devices"); dialog.close(); openManage(state.devices.find(d=>d.id===device.id)); } catch(err){report(err);} };
+  $("#manage-refresh")?.addEventListener("click", async () => { try { await api(endpoint+"/refresh",{method:"POST"}); await refresh("devices"); $("#manage-message").textContent = "Checked in."; } catch(err){report(err);} });
   $("#manage-remove").onclick = () => {
     const remove = $("#remove-screen-dialog"); $("#remove-title").textContent = "Remove "+device.name+"?";
     setField($("#remove-choice"), "keep"); remove.showModal();
@@ -182,31 +149,16 @@ function openManage(device) {
   form.onsubmit = async e => {
     e.preventDefault();
     try {
-      for (const g of Object.keys(gestureLabels)) {
-        const target = controls[g+"Target"];
-        cfg.button[g] = {action:controls[g].value};
-        if (target) cfg.button[g][target.dataset.key] = target.value;
-      }
-      cfg.checkin_minutes = Number(controls.minutes.value); cfg.connection = controls.connection.value;
-      cfg.led = controls.led.value; cfg.orientation = controls.orientation.value;
-      for (const k of ["wake_on_motion","rotate_180"]) if (controls[k]) cfg[k]=controls[k].checked;
-      for (const k of ["night"]) {
-        const from=controls[k+"From"].value || null, to=controls[k+"To"].value || null;
-        cfg[k]=k==="night" && !from && !to ? null : {from,to};
-      }
-      const updated=await api(endpoint+"/settings",json("PUT",cfg)); cfg.version=updated.settings.version;
-      await api(endpoint,json("PATCH",{name:controls.screenName.value,...(controls.area?.disabled ? {} : {area_id:controls.area?.value || null})}));
+      await api(endpoint,json("PATCH",{name:controls.screenName.value,...(controls.area.disabled ? {} : {area_id:controls.area.value || null})}));
       await refresh("devices","playlists"); dialog.close(); toast("Screen saved.");
     } catch(err){report(err);}
   };
-  form.dataset.dirty="false";
-  const save=form.querySelector('button[type="submit"], .sheet-foot .pri');
-  save.textContent="Save";
-  form.oninput=form.onchange=()=>{form.dataset.dirty="true";save.textContent="Save changes";};
-  const canClose=()=>form.dataset.dirty!=="true" || confirm("Discard unsaved changes?");
-  dialog.oncancel=e=>{if(!canClose())e.preventDefault();};
-  for(const btn of dialog.querySelectorAll('[data-dismiss]'))btn.onclick=()=>{if(canClose())dialog.close();};
-  dialog.onclick=e=>{if(e.target===dialog && canClose())dialog.close();};
+  form.dataset.dirty = "false";
+  const save = form.querySelector('button[type="submit"], .sheet-foot .pri');
+  save.textContent = "Save";
+  form.oninput = form.onchange = () => { form.dataset.dirty = "true"; save.textContent = "Save changes"; };
+  dialog.oncancel = e => { if (e.target === dialog && !canClose()) e.preventDefault(); };
+  for (const btn of dialog.querySelectorAll("[data-dismiss]")) btn.onclick = () => askToClose(dialog);
   dialog.showModal();
 }
 

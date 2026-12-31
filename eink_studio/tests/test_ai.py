@@ -443,6 +443,13 @@ class ToolTests(AiCase):
         changed = self.call("save_rule", rule="Morning", entities=["light.hall"], to_state="on")
         self.assertFalse(changed["enabled"])
         self.assertEqual(changed["trigger"]["entity_id"], "light.hall")
+        warm = self.call("save_rule", rule="Morning", entities=["sensor.hall"], above=25, duration="7200")
+        self.assertEqual(warm["trigger"], {"type": "state", "entity_id": "sensor.hall", "above": 25})
+        cold = self.call("save_rule", rule="Morning", below=17.5)
+        self.assertEqual(cold["trigger"], {"type": "state", "entity_id": "sensor.hall", "below": 17.5})
+        week = self.call("save_rule", rule="Morning", at="07:30", days=[0, 1])
+        self.assertEqual(week["trigger"], {"type": "time", "at": "07:30", "days": [0, 1]})
+        self.assertIn("must be of type number", self.call("save_rule", rule="Morning", above=True))
 
     def test_screen_settings_leave_the_rest(self):
         before = self.screen(self.mine)["settings"]

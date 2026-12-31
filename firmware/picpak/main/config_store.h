@@ -50,7 +50,8 @@ void config_set_only_bluetooth(bool only);
 
 // The image on the panel. Empty after a splash, so the next check brings the content back.
 void config_get_etag(char out[CONFIG_ETAG_MAX]);
-esp_err_t config_image_painted(const char *etag);
+esp_err_t config_image_painted(const char *etag, bool marked);   // `marked`: with the mark of away.h on it
+bool config_image_marked(void);
 splash_t config_get_splash(void);
 esp_err_t config_set_splash(splash_t splash);
 
