@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.1.74
+
+### Added
+- Choose the crop of a photo that is split over screens, by dragging and zooming, with a line where one screen ends and the next begins. It is kept with the photo.
+- Firmware 0.1.17 for the frames.
+
+### Fixed
+- A photo split over screens is no longer stretched. It is cut to the shape of the screens together.
+- After the app or Home Assistant was off, a playlist goes on where the frame is. Before, the app went on where it had stopped, and the frame went back to images it had already shown.
+- A frame that goes on with its playlist by itself shows each item on time, not half a minute late (firmware 0.1.17).
+
+### Good to know
+- Playlists without Wi-Fi were tried on a real frame with firmware 0.1.15: every image in the right order, also while the app was off for a quarter of an hour. The two repairs above come from that try. They, and firmware 0.1.16 and 0.1.17, have not been on a real frame yet, so update one frame first.
+- Frames with 0.1.13 or newer can get the firmware over Wi-Fi: use *Update firmware* on the page of the screen. Older frames need one installation by hand first.
+- Put a photo that was already split over screens on them once more, or change its crop, to see it without the stretching.
+- The integration only has a new version number. Home Assistant asks for a restart, but everything keeps working until then if you restarted it after 0.1.72.
+
 ## 0.1.73
 
 ### Added
