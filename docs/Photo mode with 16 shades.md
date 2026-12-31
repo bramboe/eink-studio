@@ -1,6 +1,6 @@
 # Photo mode with 16 shades
 
-30 December 2026. Tried on one frame, then built into the app and the frame firmware (0.1.14). That firmware has only run on a computer so far: it has not been on a frame, and it is not released.
+30 December 2026. Tried on one frame, then built into the app and the frame firmware (0.1.14). It is released with app 0.1.71, in firmware 0.1.15, off by default. The trials were done with separate test programs; this mode in that firmware has not drawn on a frame yet.
 
 What was built is under [What was built](#what-was-built); the rest of this document is how it came about.
 
