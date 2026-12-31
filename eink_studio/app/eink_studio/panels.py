@@ -171,14 +171,19 @@ def frame_bytes(panel: dict) -> int:
 
 # ---------- photo framing: where a photo sits on a landscape and on a portrait screen ----------
 SHAPES = {"landscape": 4 / 3, "portrait": 3 / 4}
+# One photo over screens side by side is one wide picture, with a framing of its own per number of screens:
+# "landscape-2" is what two landscape screens show together.
+SPLITS = (2, 3, 4)
+WIDE = {f"{shape}-{count}": (shape, count) for shape in SHAPES for count in SPLITS}
 
 
 def clean_crop(raw) -> dict:
     """{shape: {cx, cy, zoom}}: the centre of the visible part (0–1 of the photo) and how far it is zoomed
-    in from filling the screen (1–4). A shape left out is centred."""
+    in from filling the screen (1–4). The shape is that of one screen or of several (WIDE). One left out is
+    centred."""
     if raw is None:
         return {}
-    if not isinstance(raw, dict) or set(raw) - set(SHAPES):
+    if not isinstance(raw, dict) or set(raw) - set(SHAPES) - set(WIDE):
         raise ValueError("Choose a landscape or portrait framing")
     clean = {}
     for shape, value in raw.items():
@@ -314,16 +319,18 @@ def photo_picture(
     size: tuple[int, int],
     inks: tuple[str, ...] | list[str] = (),
     style: str = "classic",
+    across: int = 1,
 ) -> Image.Image:
     """A photo for a screen of `size` and `shape` with these `inks`: framed the way the user chose, adjusted,
     and, with a passe-partout, set in a mat (the mat itself is never adjusted, so it stays one clean colour).
-    The measured colour style and the 16 shades have their own way to shrink a photo."""
+    The measured colour style and the 16 shades have their own way to shrink a photo. `across` is how many
+    screens show it together; `size` is then that of all of them."""
     image = image.convert("RGB")
-    framing = (design.get("crop") or {}).get(shape)
+    framing = (design.get("crop") or {}).get(f"{shape}-{across}" if across > 1 else shape)
     mat = design.get("mat")
     if not mat:
         return _adjusted(
-            _scaled(image.crop(crop_box(image.size, SHAPES[shape], framing)), size, style),
+            _scaled(image.crop(crop_box(image.size, SHAPES[shape] * across, framing)), size, style),
             design.get("adjust"),
         )
     scale = float((mat.get("size") or {}).get(shape, MAT_DEFAULT_SIZE))
@@ -583,15 +590,54 @@ def design_shades(folder: Path, design: dict, orientation: str = "landscape") ->
     return result
 
 
-def design_slice(
-    folder: Path, design: dict, panel: dict, index: int, count: int, orientation: str = "landscape"
-) -> PanelRender:
-    """One vertical slice of the item, stretched to the whole panel (a picture split over screens)."""
+def wide_image(
+    folder: Path, design: dict, panel: dict, count: int, orientation: str = "landscape"
+) -> tuple[Image.Image, bool]:
+    """The item as one picture over `count` screens side by side, and whether it is a photo (dithered). A photo
+    is cut to that shape, the way the user framed it for this many screens; it is never stretched."""
     portrait = orientation == "portrait"
+    width, height = (panel["height"], panel["width"]) if portrait else (panel["width"], panel["height"])
+    size = (width * count, height)
+    template, original = design.get("template"), folder / "original.png"
+    if design.get("type", "photo") == "photo" and original.is_file():
+        source = Image.open(original).convert("RGB")
+        if template in (None, "photo"):
+            style = panel_style(panel, design)
+            picture = photo_picture(source, orientation, design, size, panel["colours"], style, across=count)
+            return picture, True
+        # A photo with a clock: one bar below the whole picture.
+        scale = max(1, panel["width"] // WIDTH)
+        values = design.get("config") or design.get("template_values") or {}
+        source = _adjusted(source, design.get("adjust"))
+        layout = (size[0] // scale, size[1] // scale)
+        return create_template(template, values, source, resolution=scale, layout=layout), True
     image, photo = design_image(folder, design, panel, portrait)
-    left, right = image.width * index // count, image.width * (index + 1) // count
-    sliced = image.crop((left, 0, right, image.height)).resize(image.size, Image.Resampling.LANCZOS)
-    return render_for(panel, sliced, photo, portrait, item_colour_style(design))
+    if photo:  # from before the originals were kept
+        image = image.crop(crop_box(image.size, size[0] / size[1], None))
+    return image.resize(size, Image.Resampling.LANCZOS), photo
+
+
+def design_slices(
+    folder: Path,
+    design: dict,
+    panel: dict,
+    count: int,
+    orientation: str = "landscape",
+    only: int | None = None,
+) -> list[PanelRender]:
+    """What each of `count` screens shows of an item split over them, from left to right; or `only` that one."""
+    image, photo = wide_image(folder, design, panel, count, orientation)
+    width, style = image.width // count, item_colour_style(design)
+    return [
+        render_for(
+            panel,
+            image.crop((index * width, 0, (index + 1) * width, image.height)),
+            photo,
+            orientation == "portrait",
+            style,
+        )
+        for index in (range(count) if only is None else (only,))
+    ]
 
 
 # ---------- colour style: each item has its own; Settings picks the one new items start with ----------

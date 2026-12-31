@@ -18,10 +18,13 @@ from eink_studio.config import Settings
 from eink_studio.panels import (
     PANELS,
     SHAPES,
+    SPLITS,
+    WIDE,
     clean_crop,
     clean_mat,
     design_image,
     design_render,
+    design_slices,
     draw_template,
     framed,
     default_colour_style,
@@ -278,11 +281,23 @@ def build_router(settings: Settings):
 
     @router.get("/api/designs/{design_id}/preview")
     def get_preview(design_id: str, shape: str = "landscape", panel: str = "picpak_42") -> Response:
-        """The item as a screen of this kind and shape shows it (by default the library's own picture)."""
+        """The item as a screen of this kind and shape shows it (by default the library's own picture). A shape
+        such as `landscape-2` is what that many screens show together."""
         path = _design_path(settings, design_id)
         metadata = _read_design(path)
-        if shape not in SHAPES or panel not in PANELS:
+        if shape not in (*SHAPES, *WIDE) or panel not in PANELS:
             raise HTTPException(422, "Choose a kind of screen and landscape or portrait")
+        if shape in WIDE:
+            one, count = WIDE[shape]
+            parts = [
+                Image.open(io.BytesIO(part.preview))
+                for part in design_slices(path, metadata, PANELS[panel], count, one)
+            ]
+            together, buffer = Image.new("RGB", (parts[0].width * count, parts[0].height)), io.BytesIO()
+            for index, part in enumerate(parts):
+                together.paste(part, (index * part.width, 0))
+            together.save(buffer, format="PNG")
+            return Response(buffer.getvalue(), media_type="image/png", headers={"Cache-Control": "no-store"})
         if shape == "landscape" and panel == "picpak_42":
             return FileResponse(path / "preview.png", media_type="image/png")
         rendered = design_render(path, metadata, PANELS[panel], shape)
@@ -329,19 +344,18 @@ def build_router(settings: Settings):
         return Response(buffer.getvalue(), media_type="image/png", headers={"Cache-Control": "no-store"})
 
     @router.get("/api/designs/{design_id}/preview-slice")
-    def preview_slice(design_id: str, index: int, count: int) -> Response:
+    def preview_slice(
+        design_id: str, index: int, count: int, shape: str = "landscape", panel: str = "picpak_42"
+    ) -> Response:
+        """What one of the screens shows of an item split over them, exactly as it would be sent."""
         path = _design_path(settings, design_id)
         metadata = _read_design(path)
-        if count < 2 or count > 4 or index < 0 or index >= count:
+        if count not in SPLITS or index < 0 or index >= count:
             raise HTTPException(422, "Choose a valid slice of 2 to 4 screens")
-        source_path = path / "source.png"
-        source = Image.open(source_path if source_path.is_file() else path / "preview.png").convert("RGB")
-        left, right = source.width * index // count, source.width * (index + 1) // count
-        sliced = source.crop((left, 0, right, source.height)).resize(
-            (WIDTH, HEIGHT), Image.Resampling.LANCZOS
-        )
-        renderer = render_rgb if metadata.get("type") == "photo" else render_flat
-        return Response(renderer(sliced.tobytes()).preview_png(), media_type="image/png")
+        if shape not in SHAPES or panel not in PANELS:
+            raise HTTPException(422, "Choose a kind of screen and landscape or portrait")
+        part = design_slices(path, metadata, PANELS[panel], count, shape, only=index)[0]
+        return Response(part.preview, media_type="image/png")
 
     @router.put("/api/designs/{design_id}")
     def update_design(design_id: str, payload: dict = Body(...)) -> dict:

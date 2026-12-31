@@ -1,4 +1,4 @@
-import { startImage, panelImage, state, enc, icon, esc, $, HOUSINGS, touchFirst, plural, panelOf, isPortrait, itemPreview, itemOriginal, previewV } from "./state.js";
+import { startImage, panelImage, state, enc, icon, esc, $, HOUSINGS, touchFirst, plural, panelOf, isPortrait, shapeOf, itemPreview, itemOriginal, previewV } from "./state.js";
 import { playlistById, toast, designById, api, json } from "./api.js";
 import {renderPanel, screenStatus} from "./on-screen.js";
 import { renderAll, refresh } from "./navigation.js";
@@ -49,8 +49,9 @@ function screenView(device) {
       tags: `<span class="tag prev">${icon("play")}Demo ${index + 1}/${playlist.design_ids.length}</span>` };
   }
   if (state.preview && state.sel.has(device.id)) {
-    const item = state.preview.item, order = selectedOrder(), index = order.indexOf(device.id);
-    if (state.preview.split && order.length >= 2 && order.length <= 4) return { src: `api/designs/${enc(item.id)}/preview-slice?index=${index}&count=${order.length}`, key: `p${item.id}/${index}/${order.length}`, tags: `<span class="tag prev">Preview</span><span class="tag">${index + 1}/${order.length}</span>` };
+    // The latest version: its framing can have changed while the picker is open.
+    const item = designById(state.preview.item.id) || state.preview.item, order = selectedOrder(), index = order.indexOf(device.id);
+    if (state.preview.split && order.length >= 2 && order.length <= 4) return { src: `api/designs/${enc(item.id)}/preview-slice?index=${index}&count=${order.length}&shape=${shapeOf(device)}&panel=${enc(device.panel || "picpak_42")}&v=${previewV(item)}`, key: `p${item.id}/${index}/${order.length}`, tags: `<span class="tag prev">Preview</span><span class="tag">${index + 1}/${order.length}</span>` };
     return { src: itemPreview(item, device), key: `p${item.id}`, tags: '<span class="tag prev">Preview</span>' };
   }
   if (!device.current_item && device.start_image) return { src: startImage(device), key: `s${device.start_image}` };

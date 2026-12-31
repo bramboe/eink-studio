@@ -39,7 +39,7 @@ Content is made from items. Every item is rendered into the panel's four colours
 
 | Item | What it shows |
 | --- | --- |
-| Photo | Any photo, dithered for the panel, with adjustments and an original/panel toggle. Can be split across up to four screens. |
+| Photo | Any photo, dithered for the panel, with adjustments and an original/panel toggle. Can be split across up to four screens, with a crop of its own for those screens together. |
 | Drawing | Draw with a finger, mouse or pen. Tools: pen, line, arrow, shapes, text and eraser. Fullscreen on phones and tablets too. |
 | Agenda | Upcoming events from a Home Assistant calendar or a direct ICS feed, recurring events included. |
 | Weather | The next hours, the day or the week from a Home Assistant weather service, with storm and hail where they fall, in red when it gets severe. Or the rain of the next two hours per five minutes, from Buienradar (the Netherlands and Belgium), also without Home Assistant. |
