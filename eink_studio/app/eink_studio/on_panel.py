@@ -10,11 +10,11 @@ from __future__ import annotations
 import hashlib
 import io
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .config import Settings
-from .devices import get_device, update_device
+from .devices import count_delivery, get_device, get_device_state, update_device
 from .panels import panel_for
 from .render import RenderResult, unpack
 from .render.frame_screens import SCREENS, own_screen
@@ -86,6 +86,28 @@ def has(settings: Settings, device_id: str, frame: bytes, turned: bool) -> None:
     update_device(settings, device_id, {"on_panel": {"etag": etag, "at": _now()}})
 
 
+def by_itself(settings: Settings, device_id: str, turn: dict) -> None:
+    """A playlist went on. A frame that has this turn (ahead.py) shows it now, without asking."""
+    device = get_device(settings, device_id)
+    at = datetime.fromisoformat(turn["last_at"])
+    for row in (device.get("ahead") or {}).get("turns") or []:
+        if row["item"] != turn["item"] or abs(datetime.fromisoformat(row["at"]) - at) > timedelta(seconds=90):
+            continue
+        shown = get_device_state(settings, device_id).get("updated_at")
+        coming = {"etag": f'"{row["image"]}"', "at": _now(), "reported": True}
+        update_device(
+            settings,
+            device_id,
+            {
+                "sent_state": shown,
+                "sent_photo16": row["photo16"],
+                "on_panel": {**(device.get("on_panel") or {}), "next": coming},
+            },
+        )
+        count_delivery(settings, device_id, shown)
+        return
+
+
 def reported(before: dict | None, report: dict) -> dict | None:
     """What to remember after a report. Firmware before 0.1.13 names no screen of its own, so that changes nothing."""
     etag, screen = report.get("etag"), report.get("screen")
@@ -130,5 +152,9 @@ def picture(settings: Settings, device: dict) -> bytes | None:
         seen, mac = device["on_panel"], (device.get("wifi") or {}).get("mac") or ""
         name = f"PicPak {mac[-5:].upper()}" if mac else ""
         return _png(own_screen(on_it["screen"], name, seen["value"], seen["version"]).preview_image())
-    path = _folder(settings, device["id"]) / f"{_file_name(on_it['etag'])}.png"
+    name = _file_name(on_it["etag"])
+    path = _folder(settings, device["id"]) / f"{name}.png"
+    given = settings.data_dir / "devices" / device["id"] / "ahead" / f"{name}.bin"
+    if not path.is_file() and given.is_file():  # the frame had it before its turn came
+        _keep(settings, device, on_it["etag"], given.read_bytes(), device["settings"]["rotate_180"])
     return path.read_bytes() if path.is_file() else None

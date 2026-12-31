@@ -4,6 +4,7 @@
 // The hardware side (panel, battery, power, Wi-Fi) is based on work by varanu5 <https://github.com/varanu5>.
 //
 // The radios and the panel never run at the same time: together they pull the battery below what the board needs.
+#include "ahead.h"
 #include "app_link.h"
 #include "button_event.h"
 #include "charge.h"
@@ -236,6 +237,8 @@ static void sleep_and_watch(uint32_t seconds) {
     uint32_t until = pause ? pause + 1 : seconds;
     bool follow = s_charge.phase == CHARGE_BUSY || s_charge_shown;
     if (follow && until > CHARGE_CHECK_S) until = CHARGE_CHECK_S;
+    uint32_t turn = ahead_wait();
+    if (turn && turn < until) until = turn;
     s_visit_due_s = power_clock_s() + seconds;
     s_short_sleep = until + SLEEP_INTERVAL_MIN_S < seconds;
     crash_ended_well();
@@ -297,6 +300,21 @@ static bool follow_charge(charge_event_t event) {
     return true;
 }
 
+// The next item of the playlist, when its time has come and the frame has it. False: a visit has to bring it.
+static bool take_turn(void) {
+    char etag[CONFIG_ETAG_MAX], now[CONFIG_ETAG_MAX];
+    if (!ahead_due(etag)) return true;
+    if (s_charge_shown) {   // it comes after the charger
+        strlcpy(s_behind, etag, sizeof s_behind);
+        return true;
+    }
+    config_get_etag(now);
+    if (!strcmp(now, etag)) return true;
+    battery_gate(BTN_GESTURE_NONE);
+    if (!picture_load(etag) || config_set_splash(SPLASH_UNKNOWN) != ESP_OK || picture_show() != ESP_OK) return false;
+    return config_image_painted(etag) == ESP_OK;
+}
+
 // Woken by moving. Returns when a visit to the app has to follow.
 static btn_gesture_t after_moving(void) {
     bool computer;
@@ -350,7 +368,7 @@ void app_main(void) {
     s_just_set_up = 0;
 
     btn_gesture_t gesture = power_boot_gesture(origin_present(), app_link_wants_double());
-    if (gesture == BTN_GESTURE_NONE && between && follow_charge(measure_charge(false))) sleep_on();
+    if (gesture == BTN_GESTURE_NONE && between && follow_charge(measure_charge(false)) && take_turn()) sleep_on();
     if (gesture == BTN_GESTURE_MOVED) gesture = after_moving();
     if (gesture == BTN_GESTURE_ORIGINAL) go_back();
     if (s_charge_shown && (gesture == BTN_GESTURE_SINGLE || gesture == BTN_GESTURE_DOUBLE || gesture == BTN_GESTURE_LONG)) {
@@ -427,6 +445,8 @@ void app_main(void) {
             ESP_LOGW(TAG, "image not shown: %s; trying again next time", esp_err_to_name(err));
             if (picture_is_photo()) sleep_s = SLEEP_INTERVAL_MIN_S;   // it is half-finished; four inks come soon
         }
+    } else if (result == LINK_FAILED) {
+        take_turn();   // the app is out of reach; the frame goes on by itself
     } else if (result == LINK_UNKNOWN && config_get_splash() != SPLASH_READY) {
         s_charge_shown = false;
         screen_show_ready();

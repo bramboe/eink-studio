@@ -7,6 +7,7 @@ that was added in the app.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import secrets
@@ -18,6 +19,7 @@ from fastapi.responses import JSONResponse, Response
 
 from . import (
     __version__,
+    ahead,
     battery_log,
     frame_network,
     frame_restarts,
@@ -32,7 +34,7 @@ from .config import Settings
 from .devices import checkin, count_delivery, get_device, get_device_state, image_path, update_device
 from .frame_updates import Updates
 from .on_panel import etag_of
-from .render import FRAME_BYTES, render_flat
+from .render import FRAME_BYTES, render_flat, upside_down
 from .render.identify import identify_image
 from .render.shades import shades_upside_down
 from .render.updating import with_updating_label
@@ -59,14 +61,6 @@ async def _body(request: Request) -> dict:
     if not isinstance(value, dict):
         raise HTTPException(400, "Not an object")
     return value
-
-
-# Four pixels in a byte, two bits each: the same byte with its pixels in reverse order.
-_MIRRORED = bytes((b & 3) << 6 | (b & 12) << 2 | (b & 48) >> 2 | b >> 6 for b in range(256))
-
-
-def upside_down(frame: bytes) -> bytes:
-    return frame[::-1].translate(_MIRRORED)
 
 
 def _number(value, low: int, high: int) -> int | None:
@@ -140,6 +134,17 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
             return None
         return shades_upside_down(data) if device["settings"]["rotate_180"] else data
 
+    async def next_turns(device: dict, able: bool, patience: float) -> dict | None:
+        """What comes next on this screen, for a frame that shows it by itself. See ahead.py."""
+        if device.get("removing") or device.get("identify") or updates.starts_now(device):
+            return None
+        try:
+            now = datetime.now().astimezone()
+            return await asyncio.to_thread(ahead.make, settings, device["id"], now, able, patience)
+        except Exception:  # noqa: BLE001 - it gets its image, and comes back for the next one
+            _LOGGER.exception("Could not look ahead for %s", device["name"])
+            return None
+
     def delivered(
         device_id: str, shown: str | None, image: bytes | None, after_report: bool, in_16: bool = False
     ) -> None:
@@ -193,12 +198,16 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
         now = current_frame(device)
         if now is None:
             return Response(status_code=204)
+        able = query.get("photo16") == "1"
+        coming = None
+        if query.get("ahead") == "1":  # after a press someone waits for the panel
+            coming = await next_turns(device, able, 0.3 if query.get("button") else 2.5)
+        more = {"X-Ahead": coming["name"]} if coming else {}
         data, shown = now
         if len(data) != FRAME_BYTES:
             _LOGGER.error("The image for %s has the wrong size", device["name"])
             return Response(status_code=204)
         # The frame asks for 16 shades only when it can draw them right now. What it already has stays good.
-        able = query.get("photo16") == "1"
         photo = await photo16.wait_for(settings, device, PHOTO16_WAIT if able else 0)
         photo = in_shades(device, shown, photo)
         held = request.headers.get("if-none-match")
@@ -210,7 +219,7 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
             update_device(settings, device["id"], {"sent_state": shown, "sent_photo16": in_16})
             scheduler.frame_has(settings, device["id"], shown)
             on_panel.has(settings, device["id"], data, device["settings"]["rotate_180"])
-            return Response(status_code=304, headers={"ETag": etag})
+            return Response(status_code=304, headers={"ETag": etag, **more})
         # The firmware downloads the image without its key, so the address itself is the secret.
         for name in [
             n for n, d in downloads.items() if d["until"] < time.monotonic() or d["id"] == device["id"]
@@ -225,7 +234,23 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
             "until": time.monotonic() + DOWNLOAD_FOR,
         }
         answer = {"url": f"/api/v1/image/{name}", **({"photo16": True} if in_16 else {})}
-        return JSONResponse(answer, headers={"ETag": etag})
+        return JSONResponse(answer, headers={"ETag": etag, **more})
+
+    @app.get("/api/v1/device/{frame_id}/ahead")
+    async def turns(request: Request, frame_id: str) -> Response:
+        device = screen_for(request, frame_id)
+        data = ahead.packed(settings, device["id"], datetime.now().astimezone())
+        if data is None:
+            raise HTTPException(404, "Nothing is known ahead")
+        return Response(data, media_type="application/octet-stream")
+
+    @app.get("/api/v1/device/{frame_id}/ahead/{name}")
+    async def turn_image(request: Request, frame_id: str, name: str) -> Response:
+        device = screen_for(request, frame_id)
+        data = ahead.image(settings, device["id"], name)
+        if data is None:
+            raise HTTPException(404, "This image is no longer available")
+        return Response(data, media_type="application/octet-stream")
 
     @app.get("/api/v1/image/{name}")
     async def image(name: str) -> Response:
@@ -257,7 +282,8 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
         device = await handle_press(device, payload.get("button"), payload.get("button_event_id"))
         return take_report(device, payload, "wifi")
 
-    def take_report(device: dict, payload: dict, over: str) -> dict:
+    def take_report(device: dict, payload: dict, over: str, coming: dict | None = None) -> dict:
+        """`coming`: what comes next on this screen, for a visit that cannot bring a new list of it."""
         labelled = updates.starts_now(device)
         seen = {"rssi": _number(payload.get("rssi"), -127, 0), "last_link": over}
         seen["bluetooth"] = payload.get("bluetooth") is True or over == "bluetooth"
@@ -291,6 +317,11 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
         seen["restarts"] = frame_restarts.take(settings, device, payload)
         # Of the visit before this one; a visit over Bluetooth leaves it out when there is much to tell.
         seen["awake_ms"] = _number(payload.get("awake_ms"), 1, 3_600_000) or device.get("awake_ms")
+        mine = seen["ahead"] = ahead.reported(settings, device, payload)
+        outdated = over == "bluetooth" and bool(mine)
+        outdated = outdated and not ahead.goes_on(mine, coming, datetime.now().astimezone())
+        if outdated:
+            mine = seen["ahead"] = None
         version = payload.get("fw_version")
         if isinstance(version, str) and version:
             seen["firmware"] = {"mode": wifi_frames.MODE, "version": version[:20]}
@@ -303,9 +334,9 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
             return {"next_poll_s": 86400, "server_time": int(time.time())}
         device = checkin(settings, device["id"])
         now = datetime.now().astimezone()
-        seconds = wifi_frames.next_wake(
-            device["settings"], now, *scheduler.next_change(settings, device["id"], now)
-        )
+        until = datetime.fromisoformat(mine["until"]) if mine and mine["until"] else None
+        change = scheduler.next_change(settings, device["id"], now, (until,) if mine else None)
+        seconds = wifi_frames.next_wake(device["settings"], now, *change, by_itself=bool(mine))
         remember, offer = updates.after_report(device, payload.get("update_error"))
         if labelled and not offer:
             seconds = min(seconds, 60)  # it stopped: come back soon for the image without the label
@@ -325,6 +356,7 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
         frame_network.forget_password(settings)
         return {
             **({"update": offer} if offer else {}),
+            **({"ahead": False} if outdated else {}),  # it should forget what it has
             "config": {
                 "sleep_interval_s": device["settings"]["checkin_minutes"] * 60,
                 "connection": device["settings"]["connection"],
@@ -356,7 +388,8 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
             if there is not None:
                 on_panel.has(settings, device_id, there, device["settings"]["rotate_180"])
                 device = get_device(settings, device_id)
-        answer = take_report(device, report, "bluetooth")
+        coming = await next_turns(device, True, 1) if report.get("ahead") else None
+        answer = take_report(device, report, "bluetooth", coming)
         return {**answer, **({"etag": etag} if image else {})}, image, remember
 
     def bluetooth_delivered(device_id: str, remember: dict) -> None:

@@ -13,7 +13,7 @@
 used, and since when an item or rule is known.
 
 A frame fetches its picture when it checks in. So a refresh counts when the frame took the picture, not when the app
-made it. Counting never stops the app: a failure is logged and that is all.
+made it. A frame that goes on with its playlist by itself (ahead.py) counts at every turn it has. Counting never stops the app: a failure is logged and that is all.
 """
 
 from __future__ import annotations

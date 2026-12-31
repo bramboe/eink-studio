@@ -162,25 +162,36 @@ def secret_for(settings: Settings, mac: str) -> tuple[str, bytes] | None:
     return None
 
 
+def later(wait: float) -> int:
+    """What to tell a frame that should do something after `wait` seconds: its clock is not exact, and too early is
+    worse than a little late."""
+    return int(wait + 10 + wait / 100)
+
+
 # While nothing can change before then, a frame may sleep this many intervals, up to the next change.
 STRETCH = 2
 
 
 def next_wake(
-    device_settings: dict, now: datetime | None = None, change: datetime | None = None, sure: bool = False
+    device_settings: dict,
+    now: datetime | None = None,
+    change: datetime | None = None,
+    sure: bool = False,
+    by_itself: bool = False,
 ) -> int:
     """Seconds until the frame should call again: its interval, or the end of the night when that is later.
 
     `change` is when the screen changes next, as far as the app knows: then it calls just after that. `sure`
-    says that nothing can change the screen before then, so the visit in between is left out."""
+    says that nothing can change the screen before then, so the visit in between is left out. A frame that goes on
+    with its playlist `by_itself` can always leave it out when it is sure."""
     now = now or datetime.now()
     clock = now.timestamp()  # seconds that really pass, also in the nights the clock moves
     seconds = device_settings["checkin_minutes"] * 60
-    if change is not None:
-        wait = max(0, change.timestamp() - clock)
-        if wait <= seconds * (STRETCH if sure else 1):
-            # The clock of a sleeping frame is not exact; too early costs a visit.
-            seconds = int(wait + 10 + wait / 100)
+    wait = max(0, change.timestamp() - clock) if change else None
+    if wait is not None and wait <= seconds * (STRETCH if sure else 1):
+        seconds = later(wait)
+    elif by_itself and sure:
+        seconds *= STRETCH
     night = device_settings.get("night")
     if night:
         wake = datetime.fromtimestamp(clock + seconds, now.tzinfo)

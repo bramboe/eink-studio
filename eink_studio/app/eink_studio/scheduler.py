@@ -22,9 +22,9 @@ from .devices import (
     set_assignment,
 )
 
-from eink_studio import ha_client, insights, item_bin, playlist_turns, vault, wifi_frames
+from eink_studio import ha_client, insights, item_bin, on_panel, playlist_turns, vault, wifi_frames
 from eink_studio.albums import refresh_albums
-from eink_studio.refresh import _refresh_dynamic_designs
+from eink_studio.refresh import DATED, _refresh_dynamic_designs
 from eink_studio.storage import _read_json
 
 _LOGGER = logging.getLogger(__name__)
@@ -146,17 +146,15 @@ def _may_change_by_itself(settings: Settings, design_id: str | None) -> bool:
     return bool(live) or design.get("template") == "combo"
 
 
-def next_change(settings: Settings, device_id: str, now: datetime) -> tuple[datetime | None, bool]:
-    """When this screen changes next, as far as is known, and whether nothing else can change it sooner."""
-    device = get_device(settings, device_id)
-    shown = (get_device_state(settings, device_id).get("current_item") or {}).get("id")
-    runtime = _read_json(settings.data_dir / "rule-runtime.json", {})
-    active = (runtime.get("overrides") or {}).get(device_id)
-    moments, sure = [], not _may_change_by_itself(settings, shown)
-    if active and active.get("waits_until"):
-        moments.append(now + timedelta(seconds=active["seconds"]))  # the frame gets it now
-    elif active and active.get("expires_at"):
-        moments.append(datetime.fromisoformat(active["expires_at"]))
+def changes_by_itself(design: dict) -> bool:
+    """The picture of this item may be another one later today or tomorrow, so it cannot be handed out in advance."""
+    live = (design.get("source_refresh") or {}).get("enabled") or design.get("album")
+    return bool(live) or design.get("template") == "combo" or design.get("template") in DATED
+
+
+def _from_rules(settings: Settings, device_id: str, now: datetime) -> tuple[list[datetime], bool]:
+    """The next moment of every rule with a time for this screen, and whether there are no other rules for it."""
+    moments, sure = [], True
     for rule in list_rules(settings):
         if not rule.get("enabled") or device_id not in rule.get("target_device_ids", ["simulator"]):
             continue
@@ -168,40 +166,135 @@ def next_change(settings: Settings, device_id: str, now: datetime) -> tuple[date
         at += timedelta(days=at <= now)
         if not _in_quiet_window(at, rule.get("quiet_start"), rule.get("quiet_end")):
             moments.append(at)
+    return moments, sure
+
+
+def _override(settings: Settings, device_id: str) -> dict | None:
+    """Something that is on this screen for a while, in place of what belongs there."""
+    runtime = _read_json(settings.data_dir / "rule-runtime.json", {})
+    return (runtime.get("overrides") or {}).get(device_id)
+
+
+def _playlist_on(settings: Settings, device: dict) -> tuple[dict, dict] | None:
+    """The playlist that moves this screen on now, and its place in it: empty when it did not begin yet."""
     assignment = device.get("assignment") or {}
     playlist = next((p for p in list_playlists(settings) if p["id"] == assignment.get("playlist_id")), None)
-    if (
-        playlist
-        and playlist["enabled"]
-        and playlist["design_ids"]
-        and not active
-        and not device.get("paused")
-    ):
-        record = _read_json(settings.data_dir / "playback.json", {}).get("screens", {}).get(device_id, {})
-        if record.get("playlist_id") == playlist["id"]:
+    if not playlist or not playlist["enabled"] or not playlist["design_ids"]:
+        return None
+    if device.get("paused") or _override(settings, device["id"]):
+        return None
+    record = _read_json(settings.data_dir / "playback.json", {}).get("screens", {}).get(device["id"], {})
+    return playlist, record if record.get("playlist_id") == playlist["id"] else {}
 
-            def read(design_id: str) -> dict | None:
-                return _read_json(settings.data_dir / "designs" / design_id / "design.json", None)
 
-            coming = playlist_turns.coming_up(playlist, read, record, shown, now)
-            quiet = device["settings"]["quiet"]
-            start, end = (
-                quiet["from"] or playlist.get("quiet_start"),
-                quiet["to"] or playlist.get("quiet_end"),
-            )
-            if coming and _in_quiet_window(coming[0], start, end):
-                hour, minute = map(int, end.split(":"))
-                after = coming[0].replace(hour=hour, minute=minute, second=0, microsecond=0)
-                coming = (after + timedelta(days=after <= coming[0]), coming[1])
-            if (
-                coming
-                and playlist_turns.item_seconds(playlist, shown) >= 60 * device["settings"]["checkin_minutes"]
-            ):
-                moments.append(coming[0])
-            elif coming:
+def _end_of(moment: datetime, start: str | None, end: str | None) -> datetime | None:
+    """When the hours from `start` to `end` around this moment are over; None when it is not in them."""
+    if not _in_quiet_window(moment, start, end):
+        return None
+    hour, minute = map(int, end.split(":"))
+    after = moment.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    return after + timedelta(days=after <= moment)
+
+
+def _quiet_hours(device: dict, playlist: dict) -> tuple[str | None, str | None]:
+    quiet = device["settings"]["quiet"]
+    return quiet["from"] or playlist.get("quiet_start"), quiet["to"] or playlist.get("quiet_end")
+
+
+# Looking ahead stops after this many turns, for a playlist that goes on every minute.
+_LOOK_AHEAD = 2000
+
+
+def coming_turns(
+    settings: Settings, device_id: str, now: datetime, limit: int
+) -> tuple[list[tuple[datetime, dict]], datetime | None, int]:
+    """What this screen shows next in its playlist: (moment, item) rows, for a frame that shows them by itself.
+
+    Then the first change it cannot do by itself, None when there is none, and after how many seconds the rows may
+    start again when that change never comes, because the frame cannot reach the app; 0: never."""
+    device = get_device(settings, device_id)
+    playing = _playlist_on(settings, device)
+    if playing is None or not playing[1]:
+        return [], None, 0
+    playlist, record = playing
+    shown = (get_device_state(settings, device_id).get("current_item") or {}).get("id")
+    known: dict[str, dict | None] = {}
+
+    def read(design_id: str) -> dict | None:
+        if design_id not in known:
+            known[design_id] = _read_json(settings.data_dir / "designs" / design_id / "design.json", None)
+        return known[design_id]
+
+    quiet, night = _quiet_hours(device, playlist), device["settings"].get("night")
+    interval = timedelta(minutes=device["settings"]["checkin_minutes"])
+
+    def rest(moment: datetime, item_id: str) -> datetime:
+        """From when the panel may change again. It never does so more often than the frame checks in, unless the
+        item itself has less time than that left: how often a panel is drawn is up to the battery too."""
+        fast = playlist_turns.item_seconds(playlist, item_id) < interval.total_seconds()
+        return moment + interval if fast else moment
+
+    rules, _ = _from_rules(settings, device_id, now)
+    ends = min(rules, default=None)
+    line = playlist_turns.future(playlist, read, record, shown, now, lambda at: _end_of(at, *quiet))
+    rows: list[tuple[datetime, dict]] = []
+    last, ready, steps = shown, rest(now, shown) if shown in playlist["design_ids"] else now, 0
+    coming = next(line, None)
+    while coming is not None:
+        moment = max(coming[0], ready)
+        if night:
+            moment = _end_of(moment, night["from"], night["to"]) or moment
+        if ends and moment >= ends:
+            return rows, ends, 0
+        while coming is not None and coming[0] <= moment:
+            item_id, coming, steps = coming[1], next(line, None), steps + 1
+        if item_id == last:
+            continue
+        design = read(item_id)
+        if design is None or changes_by_itself(design) or steps > _LOOK_AHEAD:
+            return rows, moment, 0
+        if len(rows) == limit:
+            plain = not (night or rules or all(quiet))
+            plain = plain and not any(o.get("when") for o in (playlist.get("item_settings") or {}).values())
+            return rows, moment, int((moment - rows[0][0]).total_seconds()) if plain else 0
+        rows.append((moment, design))
+        last, ready = item_id, rest(moment, item_id)
+    return rows, ends, 0
+
+
+def next_change(
+    settings: Settings, device_id: str, now: datetime, by_itself: tuple[datetime | None] | None = None
+) -> tuple[datetime | None, bool]:
+    """When this screen changes next, as far as is known, and whether nothing else can change it sooner.
+
+    `by_itself`: the frame shows the items of its playlist by itself, up to this moment or without end."""
+    device = get_device(settings, device_id)
+    shown = (get_device_state(settings, device_id).get("current_item") or {}).get("id")
+    active = _override(settings, device_id)
+    moments, sure = _from_rules(settings, device_id, now)
+    sure = sure and not _may_change_by_itself(settings, shown)
+    if active and active.get("waits_until"):
+        moments.append(now + timedelta(seconds=active["seconds"]))  # the frame gets it now
+    elif active and active.get("expires_at"):
+        moments.append(datetime.fromisoformat(active["expires_at"]))
+    playing = _playlist_on(settings, device)
+    if by_itself is not None:
+        moments.extend(moment for moment in by_itself if moment)
+    elif playing and playing[1]:
+        playlist, record = playing
+
+        def read(design_id: str) -> dict | None:
+            return _read_json(settings.data_dir / "designs" / design_id / "design.json", None)
+
+        coming = playlist_turns.coming_up(playlist, read, record, shown, now)
+        if coming:
+            moment = _end_of(coming[0], *_quiet_hours(device, playlist)) or coming[0]
+            if playlist_turns.item_seconds(playlist, shown) >= 60 * device["settings"]["checkin_minutes"]:
+                moments.append(moment)
+            else:
                 sure = False  # it goes on faster than the frame looks, which is the choice of the user
-        else:
-            sure = False
+    elif playing:
+        sure = False
     return min(moments, default=None), sure
 
 
@@ -361,6 +454,7 @@ def play(settings: Settings, now: datetime, states: dict | None = None) -> None:
                     read_design(following["item"]),
                     assignment={"type": "playlist", "playlist_id": playlist["id"]},
                 )
+                on_panel.by_itself(settings, key, following)
             playback.setdefault("screens", {})[key] = following
             changed = True
 

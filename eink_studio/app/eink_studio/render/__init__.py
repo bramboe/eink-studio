@@ -36,6 +36,14 @@ _LW = (0.299, 0.587, 0.114)
 _KERNEL = ((1, 0), (2, 0), (-1, 1), (0, 1), (1, 1), (0, 2))
 
 
+# Four pixels in a byte, two bits each: the same byte with its pixels in reverse order.
+_MIRRORED = bytes((b & 3) << 6 | (b & 12) << 2 | (b & 48) >> 2 | b >> 6 for b in range(256))
+
+
+def upside_down(frame: bytes) -> bytes:
+    return frame[::-1].translate(_MIRRORED)
+
+
 def quantize_dither(rgb: bytes, width: int = WIDTH, height: int = HEIGHT) -> bytearray:
     """Return the palette code (0..3) for each pixel, upright, after Atkinson dithering.
 

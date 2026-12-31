@@ -1,4 +1,4 @@
-import { $, state, ago, enc, esc, icon, HOUSINGS, panelOf, isPortrait, ORIENTATIONS, itemPreview, CONNECTIONS, INK_HEX, isFrame, isWifi, connectionOf } from "./state.js";
+import { $, state, ago, enc, esc, icon, HOUSINGS, panelOf, isPortrait, ORIENTATIONS, itemPreview, CONNECTIONS, INK_HEX, isFrame, isWifi, connectionOf, plural } from "./state.js";
 import { checkinChoices, api, json, toast, designById, playlistById, intervalLabel } from "./api.js";
 import { settingsLabel } from "./playlist-times.js";
 import { renderAll, refresh, setPage } from "./navigation.js";
@@ -236,6 +236,7 @@ function overview(d, body) {
   row("Firmware", isWifi(d) ? "E-Ink Studio " + (d.firmware.version || "") : d.firmware?.version || (d.ble_address ? "" : "Simulator"));
   row("Battery", d.battery_percent != null ? d.battery_percent + "%" + (d.battery_mv ? ` · ${(d.battery_mv / 1000).toFixed(2)} V` : "") + (d.charging ? " · charging" : "") : "Not reported");
   if (d.rssi != null) row("Signal", (d.rssi >= -60 ? "Excellent" : d.rssi >= -70 ? "Good" : d.rssi >= -80 ? "Fair" : "Weak") + ` · ${d.rssi} dBm` + (d.last_link === "bluetooth" ? " · Bluetooth" : ""));
+  if (isWifi(d) && d.ahead && Date.parse(d.ahead.last) > Date.now()) row("Goes on by itself", `until ${new Date(d.ahead.last).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false })} · ${plural(d.ahead.images, "image", "images")} on the frame`);
   if (isWifi(d) && d.awake_ms) row("Last visit", `${(d.awake_ms / 1000).toFixed(1)} s awake`);
   row("Area", d.area_id || "No area");
   if (isWifi(d) && d.wifi?.mac) {

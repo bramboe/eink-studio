@@ -277,6 +277,15 @@ def _state_dir(settings: Settings, device_id: str) -> Path:
     return settings.data_dir / "devices" / device_id
 
 
+def _goes_on(device: dict) -> dict | None:
+    """How long a frame can go on with its playlist without the app, see ahead.py. The turns themselves stay out of
+    the list of screens, which is asked for all the time."""
+    mine = device.get("ahead")
+    if not mine or not mine["turns"]:
+        return None
+    return {"images": len({turn["image"] for turn in mine["turns"]}), "last": mine["turns"][-1]["at"]}
+
+
 def list_devices(settings: Settings) -> list[dict]:
     result = []
     midnight = datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
@@ -325,6 +334,7 @@ def list_devices(settings: Settings) -> list[dict]:
                 and state.get("updated_at") is not None
                 and state["updated_at"] != device.get("sent_state"),
                 "charging": device.get("charging"),
+                "ahead": _goes_on(device),
                 "photo16_shown": photo16.on_preview(settings, device),
                 "last_seen": device.get("last_seen") or state.get("updated_at"),
                 "expected_checkin_seconds": device["settings"]["checkin_minutes"] * 60,

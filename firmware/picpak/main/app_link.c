@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 bramboe <https://github.com/bramboe>
 #include "app_link.h"
+#include "ahead.h"
 #include "ble_link.h"
 #include "ble_seal.h"
 #include "board.h"
@@ -49,15 +50,24 @@ typedef struct {
     uint8_t *data;
     size_t len, cap;
     bool too_long;
-    char etag[CONFIG_ETAG_MAX];
+    bool (*take)(void *to, const uint8_t *data, size_t len);   // instead of `data`
+    void *to;
+    char etag[CONFIG_ETAG_MAX], ahead[PLAN_NAME];
 } answer_t;
 
 static esp_err_t on_http(esp_http_client_event_t *event) {
     answer_t *a = event->user_data;
     if (event->event_id == HTTP_EVENT_ON_HEADER && !strcasecmp(event->header_key, "ETag")) {
         if (strlcpy(a->etag, event->header_value, sizeof a->etag) >= sizeof a->etag) a->etag[0] = '\0';
+    } else if (event->event_id == HTTP_EVENT_ON_HEADER && !strcasecmp(event->header_key, "X-Ahead")) {
+        if (strlcpy(a->ahead, event->header_value, sizeof a->ahead) >= sizeof a->ahead) a->ahead[0] = '\0';
     } else if (event->event_id == HTTP_EVENT_ON_DATA) {
         if (a->too_long || (size_t)event->data_len > a->cap - a->len) a->too_long = true;
+        else if (a->take) {
+            // Anything but the image itself, such as the text of an error, is refused by its length and checksum.
+            if (a->take(a->to, event->data, (size_t)event->data_len)) a->len += (size_t)event->data_len;
+            else a->too_long = true;
+        }
         else {
             memcpy(a->data + a->len, event->data, (size_t)event->data_len);
             a->len += (size_t)event->data_len;
@@ -100,11 +110,11 @@ static int call(const char *server, const char *path, const char *token, const c
 }
 
 static cJSON *call_json(const char *server, const char *path, const char *token, const char *etag, const char *body,
-                        int *status, char *new_etag) {
+                        int *status, answer_t *headers) {
     static uint8_t buffer[JSON_MAX];
     answer_t answer = {.data = buffer, .cap = sizeof buffer};
     *status = call(server, path, token, etag, body, &answer);
-    if (new_etag) memcpy(new_etag, answer.etag, sizeof answer.etag);
+    if (headers) *headers = answer;
     return *status == 200 ? cJSON_ParseWithLength((const char *)buffer, answer.len) : NULL;
 }
 
@@ -169,18 +179,24 @@ static bool refused(const char *server, int status) {
     return (status == 401 || status == 403) && app_link_reachable(server);
 }
 
-typedef struct { bool heard, nobody, refused; } outcome_t;   // the press was heard; no connection; it wants no part of us
+typedef struct {
+    bool heard, nobody, refused;   // the press was heard; no connection; it wants no part of us
+    char ahead[PLAN_NAME];         // the list of what comes next; empty: there is none
+} outcome_t;
 
 static link_result_t get_image(const char *server, const char *id, const char *token, press_t press, outcome_t *how) {
-    char path[CONFIG_ID_MAX + 110], etag[CONFIG_ETAG_MAX];
+    char path[CONFIG_ID_MAX + 120], etag[CONFIG_ETAG_MAX];
+    answer_t headers = {0};
     config_get_etag(etag);
     bool photos = picture_photos();
-    int n = snprintf(path, sizeof path, "/api/v1/device/%s/frame%s", id, photos ? "?photo16=1" : "");
+    int n = snprintf(path, sizeof path, "/api/v1/device/%s/frame?ahead=1%s", id, photos ? "&photo16=1" : "");
     if (press.name)
-        snprintf(path + n, sizeof path - (size_t)n, "%cbutton=%s&button_event_id=%lu", photos ? '&' : '?', press.name,
+        snprintf(path + n, sizeof path - (size_t)n, "&button=%s&button_event_id=%lu", press.name,
                  (unsigned long)press.event);
     int status;
-    cJSON *json = call_json(server, path, token, etag, NULL, &status, s_new_etag);
+    cJSON *json = call_json(server, path, token, etag, NULL, &status, &headers);
+    memcpy(s_new_etag, headers.etag, sizeof s_new_etag);
+    memcpy(how->ahead, headers.ahead, sizeof how->ahead);
     link_result_t result = LINK_FAILED;
     how->heard = status == 200 || status == 204 || status == 304;
     how->nobody = status == NOBODY;
@@ -196,6 +212,29 @@ static link_result_t get_image(const char *server, const char *id, const char *t
     if (photos && !picture_is_photo()) picture_no_photo();   // the radio can use the memory
     ESP_LOGI(TAG, "image: %d -> %d", status, (int)result);
     return result;
+}
+
+typedef struct { const char *server, *id, *token; } source_t;
+
+static bool get_ahead(void *with, const char *image, bool (*take)(void *, const uint8_t *, size_t), void *to) {
+    const source_t *from = with;
+    char path[CONFIG_ID_MAX + 80];
+    snprintf(path, sizeof path, "/api/v1/device/%s/ahead/%s", from->id, image);
+    answer_t answer = {.take = take, .to = to, .cap = PHOTO16_BYTES};
+    return call(from->server, path, from->token, NULL, NULL, &answer) == 200;
+}
+
+// Take the list of what comes next, and its images. Whoever pressed the button waits for the panel, so then only the
+// images that are here already count.
+static void look_ahead(const source_t *from, const char *name, bool hurry) {
+    if (!name[0]) { ahead_forget(); return; }
+    if (ahead_has(name)) return;
+    char path[CONFIG_ID_MAX + 40];
+    static uint8_t list[PLAN_BYTES];
+    snprintf(path, sizeof path, "/api/v1/device/%s/ahead", from->id);
+    answer_t answer = {.data = list, .cap = sizeof list};
+    if (call(from->server, path, from->token, NULL, NULL, &answer) != 200) { ahead_forget(); return; }
+    ahead_take(name, list, answer.len, hurry ? 0 : AHEAD_FETCH_MS, get_ahead, (void *)from);
 }
 
 static bool read_offer(const cJSON *update) {
@@ -253,6 +292,7 @@ static void add_crash(cJSON *body) {
 
 // How this frame is doing. free() the text. `brief`: leave out what can wait, for Bluetooth.
 static char *make_report(press_t press, const char *problem, int rssi, bool brief) {
+    char ahead[PLAN_NAME + 4];
     cJSON *body = cJSON_CreateObject();
     int mv = power_battery_mv();
     if (mv > 0) {
@@ -262,8 +302,8 @@ static char *make_report(press_t press, const char *problem, int rssi, bool brie
         cJSON_AddNumberToObject(body, "battery_mv", mv);
     }
     // A computer talks to the frame every millisecond. A plain charger does not; charge.h finds it another way.
-    cJSON_AddBoolToObject(body, "usb_host", usb_serial_jtag_is_connected());
-    cJSON_AddNumberToObject(body, "moves", s_moves);
+    if (!brief) cJSON_AddBoolToObject(body, "usb_host", usb_serial_jtag_is_connected());
+    if (!brief) cJSON_AddNumberToObject(body, "moves", s_moves);
     const spare_pin_t *spare = brief ? NULL : power_spare_pins();
     if (s_awake_ms && !brief) cJSON_AddNumberToObject(body, "awake_ms", s_awake_ms);
     cJSON *pins = spare ? cJSON_AddArrayToObject(body, "pins") : NULL;
@@ -279,6 +319,7 @@ static char *make_report(press_t press, const char *problem, int rssi, bool brie
     cJSON_AddBoolToObject(body, "photo16", epd_photo_known());   // and draws photos in 16 shades on this panel
     if (epd_photo_stopped()) cJSON_AddTrueToObject(body, "photo16_stopped");   // but that kept going wrong
     if (problem) cJSON_AddStringToObject(body, "update_error", problem);
+    if (ahead_told(ahead)[0]) cJSON_AddStringToObject(body, "ahead", ahead);
     add_network(body);
     add_crash(body);
     if (press.name) {
@@ -346,6 +387,7 @@ static void take_wishes(const cJSON *json, const char *problem, uint32_t *next_s
     if (cJSON_IsBool(twice)) s_no_double = cJSON_IsFalse(twice);
     if (cJSON_IsFalse(photos)) epd_photo_forgive();
     if (cJSON_IsNumber(next) && next->valueint > 0) *next_s = (uint32_t)next->valueint;
+    if (cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(json, "ahead"))) ahead_forget();   // something else comes now
     if (json) {
         s_moves = 0;
         crash_told();
@@ -378,12 +420,16 @@ static link_result_t visit_at(const char *server, press_t press, uint32_t *next_
     s_new_etag[0] = '\0';
     config_get_link(id, token);
     if (!token[0]) {
+        ahead_forget();
         link_result_t asked = ask_for_key(server, next_s);
         if (asked != LINK_SAME) return asked;
         config_get_link(id, token);
     }
+    uint32_t began = power_clock_s();
     link_result_t result = get_image(server, id, token, press, how);
     if (how->refused || how->nobody) return LINK_FAILED;
+    if (how->heard) ahead_passed(began);
+    if (how->heard) look_ahead(&(source_t){server, id, token}, how->ahead, press.name != NULL);
     if (how->heard) press.name = NULL;   // otherwise the report carries it, under the same number
     bool reported = report(server, id, token, press, NULL, next_s, how);
     return result == LINK_FAILED && reported ? LINK_SAME : result;
@@ -430,6 +476,7 @@ link_result_t app_link_visit(press_t press, uint32_t *next_s) {
     if (!how.refused) return result;
     ESP_LOGW(TAG, "the app does not know this frame any more");
     config_drop_token();
+    ahead_forget();
     return LINK_UNKNOWN;
 }
 
@@ -440,6 +487,7 @@ link_result_t app_link_bluetooth(press_t press, const char *problem, uint32_t *n
     config_get_link(id, token);
     if (!token[0]) return LINK_FAILED;
     crash_doing(DOING_BLUETOOTH);
+    uint32_t began = power_clock_s();
     char *text = make_report(press, problem, 0, false);
     if (text && strlen(text) > BLE_REPORT_MAX) {
         free(text);
@@ -457,6 +505,7 @@ link_result_t app_link_bluetooth(press_t press, const char *problem, uint32_t *n
                       ? cJSON_ParseWithLength(wishes, wishes_len) : NULL;
     link_result_t result = json ? LINK_SAME : LINK_FAILED;
     if (json) {
+        ahead_passed(began);
         take_wishes(json, problem, next_s);
         const cJSON *shown = cJSON_GetObjectItemCaseSensitive(json, "etag");
         if (image && cJSON_IsString(shown) && strlen(shown->valuestring) < sizeof s_new_etag) {
@@ -470,8 +519,6 @@ link_result_t app_link_bluetooth(press_t press, const char *problem, uint32_t *n
     ESP_LOGI(TAG, "over Bluetooth: %d, next in %lu s", (int)result, (unsigned long)*next_s);
     return result;
 }
-
-typedef struct { const char *server, *id, *token; } source_t;
 
 static int get_part(void *with, unsigned part, uint8_t *out, size_t cap) {
     const source_t *from = with;

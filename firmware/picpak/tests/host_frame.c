@@ -14,6 +14,7 @@
 #include "link_plan.h"
 #include "move_budget.h"
 #include "network_box.h"
+#include "plan_core.h"
 #include "protocomm_security2.h"
 #include "screens.h"
 #include "setup_code.h"
@@ -43,6 +44,7 @@ int main(void) {
     static protocomm_security2_params_t params;
     static volatile unsigned wrong;
     unsigned plan[5];
+    static plan_t ahead;
     protocomm_security_t security;
     protocomm_security_handle_t handle = NULL;
     while (fgets(line, sizeof line, stdin)) {
@@ -177,6 +179,17 @@ int main(void) {
             }
             printf("%d %d %.*s\n", image ? image[0] : -1, image ? image[EPD_FB_BYTES - 1] : -1, (int)text_len, text);
             fflush(stdout);
+        } else if (sscanf(line, "plan %63s %u %1023s", a, &limit, c) == 3) {   // NAME NOW HEX
+            printf("%s\n", plan_read(&ahead, a, in, from_hex(strrchr(line, ' ') + 1, in), limit) ? "ok" : "refused");
+            fflush(stdout);
+        } else if (sscanf(line, "cut %u", &limit) == 1) {
+            plan_cut(&ahead, (uint8_t)limit);
+            printf("%u\n", ahead.count); fflush(stdout);
+        } else if (sscanf(line, "turn %u", &limit) == 1) {   // NOW: the image whose time has come, and the wait for the next
+            const plan_turn_t *turn = plan_due(&ahead, limit);
+            char etag[PLAN_ETAG] = "-";
+            if (turn) plan_etag(turn->image, etag);
+            printf("%s %u\n", etag, plan_wait(&ahead, limit)); fflush(stdout);
         } else if (!strncmp(line, "raw", 3)) {
             security = protocomm_security2;
             printf("ok\n"); fflush(stdout);

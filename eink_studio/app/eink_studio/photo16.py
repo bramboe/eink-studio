@@ -99,6 +99,11 @@ def _make(settings: Settings, device: dict, item_id: str, moment: str) -> None:
         _LOGGER.exception("Could not make the photo on %s in 16 shades", device.get("name"))
 
 
+def in_background(work, *args) -> None:
+    """Do this after the photos that are being made, not beside them."""
+    _worker.submit(work, *args)
+
+
 def prepare(settings: Settings, device: dict) -> Future | None:
     """Start making the image of what this screen shows now. None when there is nothing to make."""
     if not chosen(device) or _is_made(settings, device):

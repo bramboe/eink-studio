@@ -322,6 +322,65 @@ def check_restarts(host):
     print("a restart is remembered until the app knows it, and one that keeps coming back spares the battery")
 
 
+def check_ahead(host):
+    """The list of what comes next, made by the app and read by the frame."""
+    import json
+    import tempfile
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+
+    sys.path.insert(0, str(ROOT / "eink_studio/app"))
+    from eink_studio import ahead
+
+    assert re.search(r"PLAN_TURNS\s+(\d+)", (ROOT / "firmware/picpak/main/plan_core.h").read_text())[1] == str(ahead.TURNS)
+    now = datetime.now(timezone.utc)
+    with tempfile.TemporaryDirectory() as folder:
+        settings = SimpleNamespace(data_dir=Path(folder))
+        home = ahead.folder(settings, "wall")
+        home.mkdir(parents=True)
+
+        def plan(minutes, repeat=0, now_s=5000, name="0123abcd"):
+            images = [hashlib.sha256(bytes([i % 7])).hexdigest()[:32] for i in range(len(minutes))]
+            turns = [
+                {"at": (now + timedelta(minutes=m)).isoformat(), "image": image, "photo16": i % 2 == 1}
+                for i, (m, image) in enumerate(zip(minutes, images))
+            ]
+            (home / "plan.json").write_text(json.dumps({"turns": turns, "repeat_s": repeat}))
+            data = ahead.packed(settings, "wall", now)
+            return host.ask(f"plan {name} {now_s} {data.hex()}"), [f'"{i}"' for i in images], data
+
+        def late(minutes):
+            return minutes * 60 + min(10 + minutes * 60 // 100, 120)
+
+        ok, images, data = plan([10, 70, 130])
+        assert ok == "ok"
+        assert host.ask("turn 5000") == f"- {late(10)}"
+        assert host.ask(f"turn {5000 + late(10) - 1}") == "- 1"
+        assert host.ask(f"turn {5000 + late(10)}") == f"{images[0]} {late(70) - late(10)}"
+        assert host.ask(f"turn {5000 + late(10)}") == f"- {late(70) - late(10)}", "a turn is given once"
+        assert host.ask(f"turn {5000 + late(130) + 9}") == f"{images[2]} 0", "the last one when it missed some"
+        assert host.ask("turn 900000") == "- 0"
+
+        # A visit began just before a turn and ended after it: the turn still comes.
+        plan([10, 70, 130])
+        assert host.ask(f"turn {5000 + late(10) - 1}") == "- 1"
+        assert host.ask(f"turn {5000 + late(10) + 25}") == f"{images[0]} {late(70) - late(10) - 25}"
+
+        every = [60 * n for n in range(1, 49)]
+        ok, images, data = plan(every, repeat=48 * 3600)
+        assert ok == "ok" and len(data) == 1016
+        week = 5000 + late(60) + 7 * 86400 + 200
+        got, wait = host.ask(f"turn {week}").split()
+        assert got == images[(7 * 24) % 48] and 0 < int(wait) <= 3700, (got, wait)
+        plan(every, repeat=48 * 3600)
+        assert host.ask("cut 2") == "2"
+        assert host.ask("turn 90000000") == f"{images[1]} 0", "a list that was cut does not start again"
+        for wrong in (data[:-1], data + b"0", b"\2" + data[1:], b"\1\x31" + data[2:], data[:7], data[:4] + bytes([0, 0, 0, 9]) + data[8:]):
+            assert host.ask(f"plan 0123abcd 5000 {wrong.hex()}") == "refused"
+            assert host.ask("turn 90000000") == "- 0"
+    print("the frame goes on with a playlist as the app planned it, also when the app stays away")
+
+
 def main():
     host, rounds = Host(sys.argv[1]), int(sys.argv[2]) if len(sys.argv) > 2 else 300
     started = time.monotonic()
@@ -373,6 +432,7 @@ def main():
     check_presses(host)
     check_visits(host)
     check_restarts(host)
+    check_ahead(host)
     check_updates(host)
 
 

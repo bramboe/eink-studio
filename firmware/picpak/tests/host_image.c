@@ -5,6 +5,7 @@
 #include "board.h"
 #include "image_store.h"
 #include "photo16.h"
+#include "mbedtls/sha256.h"
 
 static uint8_t s_area[IMAGE_STORE_SIZE], s_before[IMAGE_STORE_SIZE], s_image[PHOTO16_BYTES], s_back[PHOTO16_BYTES];
 static int s_mix;   // 0: four inks, 1: photos in 16 shades, 2 and more: in turn
@@ -102,6 +103,101 @@ static int try_mix(void) {
     return there(1) ? 12 : 0;
 }
 
+#define SHELF 5u   // fits in the area; a frame has a hundred
+static shelf_row_t s_rows[SHELF];
+static int s_keep_from, s_keep_to;   // these numbers are still needed
+
+static size_t shelf_size(int number) { return number % 3 ? EPD_FB_BYTES : PHOTO16_BYTES; }
+static const char *etag(int number) {   // makes the image too, and names it as the app does
+    static char tag[SHELF_TAG_MAX];
+    uint8_t sum[32];
+    make(number);
+    mbedtls_sha256(s_image, shelf_size(number), sum, 0);
+    tag[0] = '"';
+    for (int i = 0; i < 16; i++) snprintf(tag + 1 + 2 * i, 3, "%02x", sum[i]);
+    strcat(tag, "\"");
+    return tag;
+}
+static bool still_needed(const char *tag) {
+    char wanted[SHELF_TAG_MAX];
+    strcpy(wanted, tag);
+    for (int n = s_keep_from; n <= s_keep_to; n++) if (!strcmp(etag(n), wanted)) return true;
+    return false;
+}
+static shelf_t look(void) {
+    shelf_t shelf = {.flash = FLASH, .places = SHELF, .rows = s_rows};
+    shelf_look(&shelf);
+    return shelf;
+}
+static bool put(int number, size_t less) {
+    shelf_t shelf = look();
+    size_t size = shelf_size(number);
+    bool ok = shelf_room(&shelf, size, still_needed);
+    const char *tag = etag(number);
+    for (size_t at = 0; ok && at < size - less; at += 1436) {   // as the network brings it
+        size_t part = size - less - at < 1436 ? size - less - at : 1436;
+        ok = shelf_add(&shelf, s_image + at, part);
+    }
+    ok = ok && shelf_keep(&shelf, tag);
+    shelf_stop(&shelf);
+    return ok;
+}
+static bool on_shelf(int number) {
+    shelf_t shelf = look();
+    int at = shelf_find(&shelf, etag(number));
+    return at >= 0 && shelf_load(&shelf, at, s_back) && !memcmp(s_back, s_image, shelf_size(number));
+}
+
+static int try_shelf(void) {
+    memset(s_area, 0xFF, sizeof s_area);
+    s_steps = -1;
+    s_keep_from = 1; s_keep_to = 0;
+    for (int n = 1; n < 30; n++) {
+        if (!put(n, 0)) return 601;
+        for (int back = 0; back < (int)SHELF && back < n; back++) if (!on_shelf(n - back)) return 602;   // the oldest goes
+    }
+    s_keep_from = 25; s_keep_to = 29;
+    if (put(30, 0) || !on_shelf(25) || !on_shelf(29)) return 603;   // no room for more than what is needed
+    s_keep_from = 28; s_keep_to = 30;
+    if (put(30, 1) || on_shelf(30)) return 604;                       // not complete
+    if (!put(30, 0) || !on_shelf(28) || !on_shelf(29) || !on_shelf(30)) return 605;
+    shelf_t shelf = look();
+    int at = shelf_find(&shelf, etag(30));
+    s_area[(uint32_t)at * IMAGE_PLACE + 0x1000 + 77] ^= 4;
+    if (on_shelf(30)) return 606;                                     // damaged
+    shelf_drop(&shelf, at);
+    if (on_shelf(30) || !put(30, 0) || !on_shelf(30)) return 607;
+
+    // The power fails at every step: what was there stays, and nothing half-finished ever counts.
+    for (s_from_the_end = 0; s_from_the_end < 2; s_from_the_end++)
+        for (int cut = 0; cut < 50; cut++) {
+            memset(s_area, 0xFF, sizeof s_area);
+            for (int n = 1; n < 12; n++) {
+                s_keep_from = n - 2; s_keep_to = n - 1;
+                s_steps = cut;
+                bool ok = put(n, 0);
+                s_steps = -1;
+                if (ok != on_shelf(n)) return 608;
+                if (!ok && !put(n, 0)) return 609;
+                if (n > 2 && (!on_shelf(n - 1) || !on_shelf(n - 2))) return 610;
+            }
+            shelf_clear(&FLASH, SHELF);
+            if (!all(0, sizeof s_area, 0xFF)) return 611;
+        }
+
+    // Photos of the owner stay, and the places without one are still used.
+    memset(s_area + 0x8000, 0x1B, EPD_FB_BYTES);
+    memset(s_area + 3 * IMAGE_PLACE, 0x1B, IMAGE_PLACE);
+    memcpy(s_before, s_area, sizeof s_area);
+    s_keep_from = 1; s_keep_to = 0;
+    for (int n = 1; n < 20; n++) if (!put(n, 0) || !on_shelf(n)) return 612;
+    shelf_clear(&FLASH, SHELF);
+    if (memcmp(s_area, s_before, sizeof s_area)) return 613;
+    memset(s_area, 0x1B, sizeof s_area);
+    if (put(1, 0) || !all(0, sizeof s_area, 0x1B)) return 614;
+    return 0;
+}
+
 int try_images(void) {
     for (s_mix = 0; s_mix < 5; s_mix++) {
         int bad = try_mix();
@@ -123,5 +219,5 @@ int try_images(void) {
         bool owned = at / IMAGE_PLACE % 2 == 0;
         if (!all(at, at + behind, 0xFF) || !all(at + behind, at + IMAGE_PLACE, owned ? 0x1B : 0xFF)) return 504;
     }
-    return 0;
+    return try_shelf();
 }

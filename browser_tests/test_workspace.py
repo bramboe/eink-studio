@@ -2234,6 +2234,7 @@ def test_a_frame_that_restarts_by_itself_says_so(page, app_url):
         rows = route.fetch().json()
         at = page.evaluate("new Date().toISOString()")
         rows[0] |= {"firmware": {"mode": "wifi", "version": "0.1.15"}, "awake_ms": 4210}
+        rows[0]["ahead"] = {"images": 12, "last": "2099-01-01T10:30:00+00:00"}
         rows[0]["restarts"] = [
             {"at": at, "why": "panic", "doing": "app", "times": 1},
             {"at": at, "why": "power", "doing": "draw", "times": 2},
@@ -2247,6 +2248,7 @@ def test_a_frame_that_restarts_by_itself_says_so(page, app_url):
     expect(detail.locator(".sdp-restarts")).to_contain_text("restarted by itself 3 times in the past week")
     expect(detail.locator(".sdp-restarts")).to_contain_text("the battery voltage dropped, while drawing")
     expect(detail).to_contain_text("4.2 s awake")
+    expect(detail).to_contain_text("12 images on the frame")
 
 
 def test_items_about_days(page, app_url, tmp_path):

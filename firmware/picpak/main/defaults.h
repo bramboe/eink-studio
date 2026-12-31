@@ -50,6 +50,8 @@
 #define AWAKE_LONG_S               900               // after setup, on trial, with a computer, going back
 #define AWAKE_UPDATE_S             1800
 
+#define AHEAD_FETCH_MS             20000             // for the images of later in one visit; the rest at the next
+
 #define SETUP_TIMEOUT_S            600
 #define FIRST_LINK_WAIT_S          240               // right after setup: stay awake while the user adds the frame
 #define FIRST_LINK_POLL_MS         3000

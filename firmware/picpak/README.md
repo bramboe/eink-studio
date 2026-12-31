@@ -26,6 +26,10 @@ Put a data cable in and the frame shows *Connected to a computer* within half a 
 
 At every visit the frame tells the app what is on its panel, from firmware 0.1.13: the image it has, or one of its own screens, such as *Charging*, with the value on it. The app keeps or draws that picture itself, so the frame sends no image and it costs next to nothing. *Save as PNG* on the page of the screen saves it. The report is about the moment of the visit: a new image is drawn after it and counts as sent until the next one. The setup code is never in the report, so it is missing from that picture.
 
+## Without the app
+
+From 0.1.15 a frame gets the next turns of its playlist in advance (`main/plan_core.h`), with their images (`main/ahead.c`), and [shows them by itself](../../docs/Playlists%20without%20Wi-Fi.md) with the radio off.
+
 ## When something goes wrong
 
 From 0.1.15 a frame knows a second network and a second address for the app, for when the first ones [change](../../docs/New%20address%20or%20Wi-Fi.md). It tells the app when it restarted by itself: why, and what it was doing (`main/crash_core.h`). After two such restarts in a row it rests for ten minutes, later for an hour and then six; a press tries at once. A frame that is still awake after seven minutes starts again.
@@ -42,7 +46,7 @@ The pulses are in `main/photo16_tables.h`, made by `tools/make_photo_tables.py`.
 pio run -e picpak
 ```
 
-`tools/make_screens.py` prepares the frame's own screens; the app has the code that draws them, in `render/frame_screens.py`. `tests/build_host.sh OUT` builds the encryption, the order of Wi-Fi and Bluetooth, a new network, restarts, the kept image, photos in 16 shades and the screens for a computer, and `tests/check_host.py OUT/host_frame` runs the app's side against it.
+`tools/make_screens.py` prepares the frame's own screens; the app has the code that draws them, in `render/frame_screens.py`. `tests/build_host.sh OUT` builds the encryption, the order of Wi-Fi and Bluetooth, a new network, restarts, the images it keeps, the next turns of a playlist, photos in 16 shades and the screens for a computer, and `tests/check_host.py OUT/host_frame` runs the app's side against it.
 
 ## Origin and licence
 
