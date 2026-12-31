@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.1.74
+
+### Added
+- *Adjust crop* for a photo split over screens. You see the photo as the screens show it together, with a line where one screen ends and the next begins. Drag to move it and zoom to cut it closer, before the photo goes to the screens or afterwards. The crop is kept with the photo for 2, 3 and 4 screens, landscape and portrait, and changes nothing for a single screen.
+- *Split a photo* says so when the screens do not all hang the same way, because the picture then does not run on.
+
+### Changed
+- A passe-partout goes around the whole split photo, and the bar of a photo with a clock runs below all its screens.
+
+### Fixed
+- A photo split over screens is no longer stretched. It is cut to the shape of the screens together.
+- After the app was away, it goes on with a playlist where the frame is. It went on where it had stopped, and took a frame that had gone on by itself back with it.
+
+### Good to know
+- A photo that is already split over screens stays stretched until you show it again or adjust its crop.
+- The space between two frames is not left out of the picture, and every frame gets its part at its own check-in.
+- The firmware for the frames is still 0.1.16. With it, an image of a playlist without Wi-Fi can still come half a minute late; a next firmware version repairs that.
+- Neither change has been tried on a real frame yet.
+- The integration only has a new version number. Home Assistant asks for a restart, but everything keeps working until then if you restarted it after 0.1.72.
+
 ## 0.1.73
 
 ### Added
