@@ -40,6 +40,10 @@ Content is made from items. Every item is rendered into the panel's four colours
 | Agenda | Upcoming events from a Home Assistant calendar or a direct ICS feed, recurring events included. |
 | Reminders | Open items from a to-do list, such as the shopping list. |
 | Weekly menu | Seven days of meals from a to-do list, a calendar, a note in Obsidian or your own text. |
+| Countdown | The nights or days until a date, such as a holiday. |
+| Birthdays | Who is next, and the age when the year is known. |
+| Waste collection | Which bin goes out, from a calendar, an ICS feed or dates you type. The day before it says *Put it out tonight*. |
+| Electricity prices | The price through the day with the cheapest hours in a row, from a Home Assistant sensor of Nord Pool, ENTSO-e, EPEX Spot, Frank Energie or Zonneplan. |
 | Sensor | A live Home Assistant value with its name and area, red for alerts such as a leak. |
 | Notification | A short notice for rules and automations. |
 | Text | A note in your own words. |

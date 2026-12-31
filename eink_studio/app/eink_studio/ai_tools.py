@@ -185,6 +185,8 @@ _OPTIONS = {
     "layout": ["side", "stacked"],
     "split": ["even", "first", "second"],
     "highlight_today": ["true", "false"],
+    "count": ["nights", "days"],
+    "cheap_hours": ["1", "2", "3", "4", "6"],
     "alert": ["auto", "false", "true"],
     "show_max": ["3", "4", "5", "6", "7", "8"],
     "design": [design["id"] for design in WEATHER_DESIGNS],
@@ -199,6 +201,10 @@ _TYPES = {
     "weekly_menu": (("days",), ("todo", "calendar", "note")),
     "sensor": (("friendly_name", "value"), ("sensor",)),
     "weather": ((), ("weather",)),
+    "countdown": (("title", "until"), ()),
+    "birthdays": (("people",), ()),
+    "waste": (("events",), ("calendar", "feed")),
+    "prices": ((), ("sensor",)),
     "obsidian": ((), ("note",)),
     "combo": (("first", "second"), ()),
 }
@@ -213,6 +219,8 @@ _REFRESH = {
 _SOURCE_NAMES = {
     ("agenda", "calendar"): "Home Assistant calendar",
     ("agenda", "feed"): "ICS feed",
+    ("waste", "calendar"): "Home Assistant calendar",
+    ("waste", "feed"): "ICS feed",
     ("weekly_menu", "calendar"): "Home Assistant calendar",
     ("weekly_menu", "todo"): "Home Assistant todo",
     ("weekly_menu", "note"): "Obsidian",
@@ -265,7 +273,7 @@ async def _refresh_of(call: Call, type_: str, source: dict) -> tuple[dict, dict]
     """A source as the app saves it, and the values that name it."""
     kind, id_ = source.get("kind"), source.get("id") or ""
     if kind == "none":
-        return {"enabled": False}, {"source": "manual"} if type_ in ("agenda", "weekly_menu") else {}
+        return {"enabled": False}, {"source": "manual"} if type_ in ("agenda", "waste", "weekly_menu") else {}
     if kind not in _TYPES[type_][1]:
         kinds = ", ".join(_TYPES[type_][1]) or "none: write its values yourself"
         raise ToolError(f'"{type_}" can follow these kinds of source: {kinds}.')
@@ -292,7 +300,16 @@ async def _compose(call: Call, type_: str, args: dict, item: dict | None) -> tup
         values = {key: field["default"] for key, field in _fields(type_).items() if field.get("style")}
         if type_ == "weather":
             values.update({"period": "day", **WEATHER_DESIGNS[0]["values"]})
-        for key in ("show", "layout", "split", "show_max", "highlight_today", "alert"):
+        for key in (
+            "show",
+            "layout",
+            "split",
+            "show_max",
+            "highlight_today",
+            "alert",
+            "count",
+            "cheap_hours",
+        ):
             if key in _fields(type_):
                 values[key] = _fields(type_)[key]["default"]
         refresh, named = None, {}
@@ -302,13 +319,13 @@ async def _compose(call: Call, type_: str, args: dict, item: dict | None) -> tup
     values.update({**named, **given})
     if not item and not follows:
         missing = [key for key in _TYPES[type_][0] if not given.get(key)]
-        if missing or type_ in ("weather", "obsidian"):
+        if missing or type_ in ("weather", "obsidian", "prices"):
             raise ToolError(
                 f'A new "{type_}" needs '
                 + (f"values for {', '.join(missing)}" if missing else "a source")
                 + (" or a source." if missing and _TYPES[type_][1] else ".")
             )
-        if type_ in ("agenda", "weekly_menu"):
+        if type_ in ("agenda", "waste", "weekly_menu"):
             values["source"] = "manual"
     if follows:
         if fixed := sorted(_LIVE & set(given)):
@@ -493,6 +510,8 @@ async def describe_item_types(call: Call, args: dict) -> Answer:
             "good_to_know": [
                 "A screen is 400×300 in four inks: black, white, yellow and red. Large and few words read best.",
                 "agenda events are lines like '09:00  Coffee'; weekly_menu days are seven lines, Monday first.",
+                "countdown until is a date like 2026-07-18. birthdays people and waste events are lines with a "
+                "date, day first: 'Emma 12-03-2018' or '5-1 Paper'. Without a year it comes back every year.",
                 "combo puts two items on one screen; first and second are names or IDs of items.",
             ],
         }

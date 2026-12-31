@@ -34,11 +34,15 @@ const TYPES = {
   weekly_menu: { label: "Weekly menu", plural: "Weekly menus", icon: "food", sub: "What we eat", tone: "yellow" },
   obsidian: { label: "Obsidian", plural: "Obsidian", icon: "type", sub: "A note says what and how", tone: "blue" },
   reminders: { label: "Reminders", plural: "Reminders", icon: "checks", sub: "Lists", tone: "red" },
+  countdown: { label: "Countdown", plural: "Countdowns", icon: "moon", sub: "Nights until a day", tone: "red" },
+  birthdays: { label: "Birthdays", plural: "Birthdays", icon: "gift", sub: "Who is next", tone: "red" },
+  waste: { label: "Waste collection", plural: "Waste collection", icon: "trash", sub: "Which bin tonight", tone: "green" },
+  prices: { label: "Electricity prices", plural: "Electricity prices", icon: "bolt", sub: "The cheapest hours", tone: "yellow" },
   sensor: { label: "Sensor", plural: "Sensors", icon: "gauge", sub: "Value from HA", tone: "green" },
   energy: { label: "Energy", plural: "Energy", icon: "gauge", tone: "green" },
   notification: { label: "Notification", plural: "Notifications", icon: "bell", tone: "red" },
 };
-const TILE_TYPES = ["text", "drawing", "combo", "agenda", "weather", "weekly_menu", "reminders", "sensor", "obsidian"];
+const TILE_TYPES = ["text", "drawing", "combo", "agenda", "weather", "weekly_menu", "reminders", "countdown", "birthdays", "waste", "sensor", "prices", "obsidian"];
 const typeOf = item => item.template || item.type || "photo";
 const typeInfo = id => TYPES[id] || { label: id.replace(/_/g, " "), plural: id.replace(/_/g, " "), icon: "image", tone: "ink" };
 const isPhoto = item => typeOf(item) === "photo" || item.type === "photo";

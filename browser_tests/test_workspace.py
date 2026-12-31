@@ -2133,3 +2133,52 @@ def test_language_on_the_screens(page, app_url):
     expect(page.locator("#dash-screens .mini").first).to_be_visible()
     page.locator("#settings-toggle").click()
     expect(card.get_by_role("radio", name="Nederlands")).to_have_attribute("aria-checked", "true")
+
+
+def test_items_about_days(page, app_url, tmp_path):
+    """A countdown, birthdays and waste start with something to see, and can be changed and saved."""
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.goto(app_url)
+    expect(page.locator("#dash-screens .mini").first).to_be_visible()
+    editor = page.locator("#editor")
+
+    def new(kind):
+        page.evaluate("""async type => (await import('/ui/navigation.js')).setPage('add')""")
+        page.locator(f"#create-tiles [data-type={kind}]").click()
+        expect(editor).to_be_visible()
+        page.wait_for_function("document.querySelector('#item-preview').naturalWidth === 400")
+
+    def save():
+        with page.expect_response(lambda r: "/api/designs" in r.url and r.request.method == "POST") as sent:
+            editor.get_by_role("button", name="Save", exact=True).click()
+        assert sent.value.status == 201, sent.value.text()
+        return sent.value.json()
+
+    new("countdown")
+    until = editor.locator("[name=until]")
+    assert until.get_attribute("type") == "date" and until.input_value()
+    editor.locator("[name=title]").fill("Grandma comes")
+    until.fill("2031-07-18")
+    editor.locator("[name=count]").select_option("days")
+    saved = save()
+    assert saved["name"] == "Grandma comes"
+    assert (saved["config"]["until"], saved["config"]["count"]) == ("2031-07-18", "days")
+
+    page.goto(app_url)
+    expect(page.locator("#dash-screens .mini").first).to_be_visible()
+    new("birthdays")
+    expect(editor.locator(".fld", has=page.locator("[name=people]"))).to_contain_text("day first")
+    assert "Emma" in save()["config"]["people"]
+
+    page.goto(app_url)
+    expect(page.locator("#dash-screens .mini").first).to_be_visible()
+    new("waste")
+    expect(editor.locator("[name=events]")).to_have_value(re.compile("Paper"))
+    expect(editor.locator("[name=source] option")).to_have_count(2)  # a feed, or typed
+    assert save()["config"]["source"] == "manual"
+    # Prices need Home Assistant.
+    page.evaluate("async () => (await import('/ui/navigation.js')).setPage('add')")
+    expect(page.locator("#create-tiles [data-type=waste]")).to_be_visible()
+    expect(page.locator("#create-tiles [data-type=prices]")).to_have_count(0)
+    assert not errors, errors

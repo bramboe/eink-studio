@@ -59,8 +59,8 @@ def _moment(value) -> datetime | None:
 
 def _is_due(metadata: dict, interval: timedelta, current: datetime) -> bool:
     attempt = _moment(metadata.get("source_refresh_attempt_at"))
-    if attempt is None:
-        return True
+    if attempt is None or attempt.date() != current.astimezone().date():
+        return True  # a new day: dates, today's events and today's prices do not wait for the interval
     retry = _moment(metadata.get("source_refresh_retry_at"))
     return current >= (retry or attempt + interval)
 
@@ -128,11 +128,15 @@ def show_again(settings: Settings, metadata: dict, only: set[str] | None = None)
 # Items that add words of their own. A combination is drawn again with its parts.
 WORDED = {
     "agenda",
+    "birthdays",
+    "countdown",
     "energy",
     "notification",
     "obsidian",
+    "prices",
     "reminders",
     "sensor",
+    "waste",
     "weather",
     "weather_calendar",
     "weekly_menu",
@@ -169,6 +173,24 @@ def redraw_combinations(settings: Settings, design_id: str) -> None:
             _LOGGER.exception("Could not draw combination %s again", metadata.get("id"))
 
 
+# Without a source these change too, once a day.
+DATED = {"birthdays", "countdown", "waste", "weekly_menu"}
+
+
+def _redraw_on_a_new_day(settings: Settings, folder: Path, metadata: dict, current: datetime) -> None:
+    drawn = _moment(metadata.get("updated_at"))
+    if metadata.get("template") not in DATED or drawn is None or drawn.date() == current.astimezone().date():
+        return
+    with file_lock(folder / "design.json"):
+        if _read_json(folder / "design.json", None) != metadata:
+            return
+        values = metadata.get("config") or metadata.get("template_values") or {}
+        try:
+            _render_item(settings, folder, metadata, values, current, None)
+        except Exception:  # noqa: BLE001 - the last good image stays
+            _LOGGER.exception("Could not draw %s for a new day", metadata.get("id"))
+
+
 async def _refresh_dynamic_designs(settings: Settings, now: datetime | None = None) -> None:
     """Refresh live items from HA or ICS. Screens are only touched when the content changed, a new day began
     (dates and the highlighted day) or the source has been failing for STALE_AFTER."""
@@ -184,6 +206,7 @@ async def _refresh_dynamic_designs(settings: Settings, now: datetime | None = No
             continue
         refresh = metadata.get("source_refresh")
         if not isinstance(refresh, dict) or not refresh.get("enabled"):
+            _redraw_on_a_new_day(settings, folder, metadata, current)
             continue
         interval = timedelta(minutes=int(refresh.get("interval_minutes", 60)))
         if not _is_due(metadata, interval, current):

@@ -254,6 +254,73 @@ TEMPLATE_SPECS = (
         ],
     },
     {
+        "id": "countdown",
+        "name": "Countdown",
+        "description": "The nights or days until a date.",
+        "needs_image": False,
+        "type": "countdown",
+        "live": False,
+        "fields": [
+            _f("title", "What for", "Holiday"),
+            _f("until", "Date", ""),
+            _f("count", "Count", "nights"),
+            *_style(*_BODY, _f("number_colour", "Number", "red"), *_TYPE),
+        ],
+    },
+    {
+        "id": "birthdays",
+        "name": "Birthdays",
+        "description": "The next birthdays, with the age when the year is known.",
+        "needs_image": False,
+        "type": "birthdays",
+        "live": False,
+        "fields": [
+            _f("title", "Title", "Birthdays"),
+            _f("people", "Names and dates", "Emma 12-03-2018\nNoah 4-7-2020\nGrandma 21-9", multiline=True),
+            *_style(
+                *_header_style("red"),
+                *_BODY,
+                _f("highlight_colour", "Birthday today", "yellow"),
+                *_TYPE,
+            ),
+        ],
+    },
+    {
+        "id": "waste",
+        "name": "Waste collection",
+        "description": "Which bin to put out, and when.",
+        "needs_image": False,
+        "type": "waste",
+        "live": True,
+        "fields": [
+            _f("source", "Dates from", "manual"),
+            _f("title", "Title", "Waste"),
+            _f("calendar_entity_id", "Calendar entity ID", ""),
+            _f("events", "Dates", "", multiline=True),
+            *_style(*_header_style("black"), *_BODY, *_TYPE),
+        ],
+    },
+    {
+        "id": "prices",
+        "name": "Electricity prices",
+        "description": "The price of electricity through the day, and the cheapest hours.",
+        "needs_image": False,
+        "type": "prices",
+        "live": True,
+        "fields": [
+            _f("entity_id", "Price sensor", ""),
+            _f("title", "Title", "Electricity"),
+            _f("cheap_hours", "Cheapest hours in a row", "3"),
+            *_style(
+                *_header_style("black"),
+                *_BODY,
+                _f("cheap_colour", "Cheapest hours", "yellow"),
+                _f("dear_colour", "Highest price", "red"),
+                *_TYPE,
+            ),
+        ],
+    },
+    {
         "id": "sensor",
         "name": "Sensor",
         "description": "A value from any Home Assistant entity.",
@@ -951,7 +1018,8 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
         )
         return image
 
-    from .weather import draw_weather, mood  # it draws with the helpers in this file
+    from . import dates  # these draw with the helpers in this file
+    from .weather import draw_weather, mood
 
     background = _colour(values.get("background_colour"), _WHITE)
     canvas = _new(background)
@@ -976,7 +1044,8 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
         return canvas
 
     header = _colour(
-        values.get("header_colour"), _RED if template_id in {"reminders", "notification"} else _BLACK
+        values.get("header_colour"),
+        _RED if template_id in {"birthdays", "notification", "reminders"} else _BLACK,
     )
     if template_id == "weather" and values.get("header_colour") == "auto":
         header = mood(_sky(values.get("condition")))
@@ -996,6 +1065,14 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
         from .obsidian import draw_note  # it draws with the helpers in this file
 
         draw_note(draw, values, ink, header, header_ink)
+        return canvas
+
+    if template_id == "countdown":
+        dates.draw_countdown(draw, values, ink, background)
+        return canvas
+    if template_id in {"birthdays", "waste", "prices"}:
+        paint = {"birthdays": dates.draw_birthdays, "waste": dates.draw_waste, "prices": dates.draw_prices}
+        paint[template_id](draw, values, ink, background, header, header_ink)
         return canvas
 
     if template_id in {"agenda", "weather_calendar"}:
