@@ -125,6 +125,35 @@ def show_again(settings: Settings, metadata: dict, only: set[str] | None = None)
         redraw_combinations(settings, metadata["id"])
 
 
+# Items that add words of their own. A combination is drawn again with its parts.
+WORDED = {
+    "agenda",
+    "energy",
+    "notification",
+    "obsidian",
+    "reminders",
+    "sensor",
+    "weather",
+    "weather_calendar",
+    "weekly_menu",
+}
+
+
+def redraw_worded_items(settings: Settings) -> None:
+    """Another language was chosen: draw every item with words of its own again."""
+    for path in (settings.data_dir / "designs").glob("*/design.json"):
+        with file_lock(path):
+            metadata = _read_json(path, None)
+            if not isinstance(metadata, dict) or metadata.get("template") not in WORDED:
+                continue
+            values = metadata.get("config") or metadata.get("template_values") or {}
+            try:
+                now, stale = datetime.now().astimezone(), metadata.get("stale_since")
+                _render_item(settings, path.parent, metadata, values, now, stale)
+            except Exception:  # noqa: BLE001 - its last good image stays
+                _LOGGER.exception("Could not draw %s again", metadata.get("id"))
+
+
 def redraw_combinations(settings: Settings, design_id: str) -> None:
     """An item changed: draw the combinations it is part of again, also on the screens that show them."""
     for path in (settings.data_dir / "designs").glob("*/design.json"):

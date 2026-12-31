@@ -44,6 +44,7 @@ Content is made from items. Every item is rendered into the panel's four colours
 | Notification | A short notice for rules and automations. |
 | Text | A note in your own words. |
 
+- **In your language:** the words that items add themselves, such as the days and the weather, can be English or Dutch (*Settings → Language*).
 - **Never an empty canvas:** new items open already filled in from your own Home Assistant data, such as your outdoor temperature, first calendar or shopping list. A new install starts with example items and an Examples playlist.
 - **Styling:** colours per element from the four panel colours, a choice of bundled open-source typefaces, weight, size and header style. Text always fits: it shrinks, then wraps, then shows "+N more".
 - **Live refresh:** items from Home Assistant, calendars and ICS update by themselves. A screen only refreshes when something changed. If a source fails, the last good image stays and the app tries again, first after a minute and then less often; after half an hour a strip on the image says since when it was not updated.

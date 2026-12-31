@@ -58,6 +58,8 @@ from eink_studio.start_screen import app_address, save_app_address, start_screen
 from fastapi import APIRouter
 from eink_studio.designs_store import _design_path, _read_design, _save_simulator_state
 from eink_studio import ha_client
+from eink_studio.refresh import redraw_worded_items
+from eink_studio.render import words
 from eink_studio.storage import _read_json
 from eink_studio.scheduler import _detach_devices_from_playlists, _test_rule
 
@@ -772,6 +774,20 @@ def build_router(
             raise HTTPException(422, UNKNOWN_STYLE)
         save_default_colour_style(settings, style)
         return {"style": style}
+
+    @router.get("/api/settings/language")
+    async def get_language() -> dict:
+        """The language of the words that items add by themselves."""
+        return {"screens": words.saved_language(settings), "languages": words.LANGUAGES}
+
+    @router.put("/api/settings/language")
+    def set_language(payload: dict = Body(...)) -> dict:
+        try:
+            words.save_language(settings, payload.get("screens"))
+        except (TypeError, ValueError) as err:
+            raise HTTPException(422, "Choose one of the languages") from err
+        redraw_worded_items(settings)
+        return {"screens": words.saved_language(settings)}
 
     @router.get("/api/settings/new-screens")
     async def new_screen_defaults() -> dict:

@@ -14,6 +14,7 @@ from typing import Any
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from . import HEIGHT, WIDTH
+from .words import day_month, sensor_word, weekday, when as day_or_time, word
 
 
 def _f(key: str, label: str, default: str, **extra: Any) -> dict:
@@ -506,11 +507,11 @@ def _wrap(draw: ImageDraw.ImageDraw, value: str, font, max_width: int) -> list[s
     lines: list[str] = []
     for paragraph in value.splitlines() or [""]:
         line = ""
-        for word in paragraph.split():
-            candidate = f"{line} {word}".strip()
+        for part in paragraph.split():
+            candidate = f"{line} {part}".strip()
             if line and draw.textlength(candidate, font=font) > max_width:
                 lines.append(line)
-                line = word
+                line = part
             else:
                 line = candidate
         lines.append(line)
@@ -686,7 +687,7 @@ def _with_stale_strip(content: Image.Image, since: str) -> Image.Image:
     moment = datetime.fromisoformat(since).astimezone()
     _fit(
         draw,
-        f"Not updated since {moment.day} {moment.strftime('%b, %H:%M')}",
+        word("Not updated since {}", f"{day_month(moment)}, {moment:%H:%M}"),
         (8, height - _STALE_HEIGHT + 1, width - 8, height),
         size=14,
         min_size=11,
@@ -817,7 +818,7 @@ def _forecast(value: Any) -> list[list[str]]:
     rows = [
         [part.strip() for part in line.split("|")] for line in str(value or "").splitlines() if "|" in line
     ]
-    return [(row + [""] * 5)[:5] for row in rows]
+    return [[day_or_time(row[0]), *(row + [""] * 5)[1:5]] for row in rows]
 
 
 def _weather(draw, values: dict, ink, paper, header, header_ink) -> None:
@@ -826,7 +827,7 @@ def _weather(draw, values: dict, ink, paper, header, header_ink) -> None:
     now = " ".join(
         part for part in (_safe(values.get("temperature"), 12), _condition(values.get("condition"))) if part
     )
-    place = _safe(values.get("location") or "Weather", 80)
+    place = _safe(word(values.get("location") or "Weather"), 80)
     draw.rectangle((0, 0, W, bar), fill=header)
     top = bar + 6
     if H < _LOW:  # no room for the weather now on its own
@@ -846,7 +847,7 @@ def _weather(draw, values: dict, ink, paper, header, header_ink) -> None:
         top += 66
         draw.line((0, top - 2, W, top - 2), fill=ink, width=1)
     if not rows:
-        _fit(draw, "No forecast yet", (16, top + 6, W - 16, H - 6), size=18, min_size=12, fill=ink)
+        _fit(draw, word("No forecast yet"), (16, top + 6, W - 16, H - 6), size=18, min_size=12, fill=ink)
         return
     room, count = H - top - 2, len(rows)
     if count <= 3:
@@ -1001,15 +1002,16 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
         draw.rectangle((0, 0, W, _bar()), fill=header)
         if template_id == "weather_calendar":
             parts = (
-                _safe(values.get("location", "Home"), 80),
+                _safe(word(values.get("location", "Home")), 80),
                 _safe(values.get("temperature", "18 °C"), 12),
                 _condition(values.get("condition", "Cloudy")),
             )
             _header(draw, " · ".join(part for part in parts if part), size=21, fill=header_ink)
         else:
+            now = datetime.now()
             _header(
                 draw,
-                f"{datetime.now().strftime('%a · %d %b')}  {values.get('calendar', 'Agenda')}",
+                f"{weekday(now.weekday())} · {day_month(now)}  {word(values.get('calendar', 'Agenda'))}",
                 fill=header_ink,
             )
         divider = values.get("divider_colour", "none")
@@ -1020,6 +1022,7 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
         if left_out:
             events.pop()
         hidden = int(left_out[1]) if left_out else 0
+        events = [word(event.strip()) if event.strip() == "No events" else event for event in events]
         row = dict(size=18, single_min=18, wrap_size=15, min_size=13, max_lines=2, fill=ink)
         boxes, y = [], _bar() + 10
         for event in events:
@@ -1031,7 +1034,7 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
             fitting = [box for box in boxes if box[1] <= H - 26]
             hidden += len(boxes) - len(fitting)
             boxes = fitting
-            _text(draw, (18, H - 22), f"+{hidden} more", size=14, fill=ink)
+            _text(draw, (18, H - 22), word("+{} more", hidden), size=14, fill=ink)
         for index, (event, (top, bottom)) in enumerate(zip(events, boxes)):
             if divider_fill and index:
                 draw.line((18, top - 3, W - 18, top - 3), fill=divider_fill, width=1)
@@ -1041,11 +1044,12 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
     if template_id == "weekly_menu":
         bar = _bar()
         draw.rectangle((0, 0, W, bar), fill=header)
-        title = f"{values.get('title') or 'Weekly menu'} · week {datetime.now().isocalendar().week}"
+        week = word("week {}", datetime.now().isocalendar().week)
+        title = f"{word(values.get('title') or 'Weekly menu')} · {week}"
         _header(
             draw, title.upper() if values.get("header_case", "upper") == "upper" else title, fill=header_ink
         )
-        days = ("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
+        days = [weekday(index).upper() for index in range(7)]
         meals = str(values.get("days", "")).splitlines()
         today = datetime.now().weekday()
         highlight = _colour(values.get("highlight_colour"), _YELLOW)
@@ -1093,8 +1097,9 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
 
     if template_id == "reminders":
         draw.rectangle((0, 0, W, _bar()), fill=header)
-        _header(draw, str(values.get("list", "Reminders")), fill=header_ink)
+        _header(draw, word(str(values.get("list", "Reminders"))), fill=header_ink)
         items = [line for line in str(values.get("items", "")).splitlines() if line.strip()]
+        items = [word(item) if item == "Nothing on this list" else item for item in items]
         try:
             limit = max(1, min(8, int(values.get("show_max", 6))))
         except (TypeError, ValueError):
@@ -1110,13 +1115,13 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
             height = _fit(draw, item, (50, y, W - 18, H), measure=True, **row) - y
             last = index == len(items) - 1
             if y + height > H - (8 if last else 28):  # keep room to say how many are missing
-                _text(draw, (50, H - 24), f"+{len(items) - index} more", size=14, fill=ink)
+                _text(draw, (50, H - 24), word("+{} more", len(items) - index), size=14, fill=ink)
                 break
             draw.rectangle((18, y + 2, 37, y + 21), outline=box_ink, width=2)
             _fit(draw, item, (50, y, W - 18, y + height), **row)
             y += height + 12
         if not items:
-            _text(draw, (18, y + 18 if _bar() == 56 else y), "No open items", size=20, fill=ink)
+            _text(draw, (18, y + 18 if _bar() == 56 else y), word("No open items"), size=20, fill=ink)
         return canvas
 
     if template_id in {"sensor", "energy"}:
@@ -1130,6 +1135,8 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
             draw = _draw(canvas)
             ink = _ink(values, "alert_text_colour", background)
         fg = ink
+        if str(values.get("entity_id", "")).startswith("binary_sensor."):
+            values = {**values, "value": sensor_word(values.get("value", "—"))}
         if template_id == "energy":
             usage = _positive_number(values.get("usage", 0), "usage")
             target = _positive_number(values.get("target", 1), "daily target")
@@ -1139,7 +1146,7 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
             dy = (H - 300) // 2
             _fit(
                 draw,
-                values.get("date", "Today"),
+                word(values.get("date", "Today")),
                 (20, 32 + dy, W - 20, 62 + dy),
                 size=22,
                 min_size=13,
@@ -1148,7 +1155,7 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
             _fit(draw, f"{usage:g} kWh", (20, 88 + dy, W - 20, 138 + dy), size=42, min_size=20, fill=fg)
             _fit(
                 draw,
-                f"of {target:g} kWh daily target",
+                word("of {} kWh daily target", f"{target:g}"),
                 (20, 142 + dy, W - 20, 166 + dy),
                 size=18,
                 min_size=12,
@@ -1162,7 +1169,7 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
                 )
             _fit(
                 draw,
-                f"{round(progress * 100)}% of daily target",
+                word("{}% of daily target", round(progress * 100)),
                 (20, 252 + dy, W - 20, 276 + dy),
                 size=18,
                 min_size=12,
@@ -1181,7 +1188,7 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
             third = H // 4
             _fit(
                 draw,
-                values.get("friendly_name", "Sensor"),
+                word(values.get("friendly_name", "Sensor")),
                 (14, 10, W - 14, third + 6),
                 size=22,
                 min_size=12,
@@ -1207,7 +1214,7 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
             return canvas
         _fit(
             draw,
-            values.get("friendly_name", "Sensor"),
+            word(values.get("friendly_name", "Sensor")),
             (20, 22 + dy, W - 20, 80 + dy),
             size=24,
             single_min=21,
@@ -1234,17 +1241,17 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
         )
         _fit(draw, values.get("subline", ""), (22, 230 + dy, W - 20, 260 + dy), size=18, min_size=12, fill=fg)
         if not values.get("stale"):  # the strip below gives the time
-            _text(draw, (22, 270 + dy), f"Updated {datetime.now().strftime('%H:%M')}", size=14, fill=fg)
+            _text(draw, (22, 270 + dy), word("Updated {}", f"{datetime.now():%H:%M}"), size=14, fill=fg)
         return canvas
 
     if template_id == "notification":
         draw.rectangle((0, 0, W, 72), fill=header)
         draw.ellipse((18, 18, 54, 54), fill=header_ink)
         _text(draw, (30, 21), "!", size=25, fill=header)
-        _text(draw, (68, 23), "NOTIFICATION", size=22, fill=header_ink)
+        _text(draw, (68, 23), word("Notification").upper(), size=22, fill=header_ink)
         _fit(
             draw,
-            values.get("title", "Notification"),
+            word(values.get("title", "Notification")),
             (18, 88, W - 18, H - 96),
             size=34,
             min_size=16,
@@ -1283,7 +1290,7 @@ _CONDITIONS = {
 
 def _condition(value: Any) -> str:
     text = _safe(value, 40).strip()
-    return _CONDITIONS.get(text.lower(), text[:1].upper() + text[1:])
+    return word(_CONDITIONS.get(text.lower(), text[:1].upper() + text[1:]))
 
 
 def _positive_number(value: Any, label: str) -> float:

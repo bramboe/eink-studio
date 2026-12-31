@@ -2084,3 +2084,17 @@ def test_ai_control_is_off_until_the_user_allows_it(page, app_url):
     expect(card.locator("#ai-options")).to_be_hidden()
     assert saved()["enabled"] is False
     assert errors == []
+
+
+def test_language_on_the_screens(page, app_url):
+    page.goto(app_url)
+    expect(page.locator("#dash-screens .mini").first).to_be_visible()
+    page.locator("#settings-toggle").click()
+    card = page.locator("#set-language")
+    expect(card.get_by_role("radio", name="English")).to_have_attribute("aria-checked", "true")
+    card.get_by_role("radio", name="Nederlands").click()
+    expect(page.locator("#language-status")).to_contain_text("Saved")
+    page.reload()
+    expect(page.locator("#dash-screens .mini").first).to_be_visible()
+    page.locator("#settings-toggle").click()
+    expect(card.get_by_role("radio", name="Nederlands")).to_have_attribute("aria-checked", "true")

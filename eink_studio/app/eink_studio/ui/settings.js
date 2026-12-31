@@ -72,6 +72,23 @@ async function defaultsForm() {
     finally { save.disabled = false; }
   };
 }
+// The language of the words that items add themselves. Choosing another one draws those items again.
+async function screenLanguage() {
+  const box = $("#set-language .seg"), status = $("#language-status"), now = await api("settings/language");
+  status.textContent = "";
+  const buttons = Object.entries(now.languages).map(([key, name]) => {
+    const b = document.createElement("button"); b.type = "button"; b.setAttribute("role", "radio"); b.dataset.language = key; b.lang = key; b.textContent = name; return b;
+  });
+  const show = language => buttons.forEach(b => { const on = b.dataset.language === language; b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); });
+  let chosen = now.screens; box.replaceChildren(...buttons); show(chosen);
+  buttons.forEach(b => b.onclick = async () => {
+    if (b.dataset.language === chosen) return;
+    show(b.dataset.language); buttons.forEach(x => x.disabled = true); status.textContent = "Drawing your items again…";
+    try { chosen = (await api("settings/language", json("PUT", { screens: b.dataset.language }))).screens; status.textContent = "Saved. Frames change at their next check-in."; await refresh("designs", "devices"); }
+    catch (err) { show(chosen); status.textContent = err.message; }
+    finally { buttons.forEach(x => x.disabled = false); }
+  });
+}
 // Colours: the style new items start with. Items you have keep theirs; each one changes in its editor.
 async function photoStyle() {
   // Only while you have a PicPak (or no screen yet): other screens render one way.
@@ -152,7 +169,7 @@ $("#settings-toggle").onclick = () => {
   $("#restart-banner").hidden = !(haMode() && needsRestart);
   $("#reload-entities").disabled = !haMode();
   addressRow();
-  photoStyle().catch(e => toast(e.message)); defaultsForm().catch(e => toast(e.message)); sources().catch(e => toast(e.message));
+  screenLanguage().catch(e => toast(e.message)); photoStyle().catch(e => toast(e.message)); defaultsForm().catch(e => toast(e.message)); sources().catch(e => toast(e.message));
 };
 /* The address in the codes on empty screens, with a way to use the one this page is opened at. */
 function addressRow() {

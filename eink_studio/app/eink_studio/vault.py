@@ -741,7 +741,7 @@ def fill(vault: Vault, path: str, moment: datetime) -> dict:
         "typeface": _choice(properties, "font", ("sans", "serif", "mono"), "Outfit" if poster else "sans"),
         "weight": _choice(properties, "weight", ("regular", "bold"), "bold" if poster else "regular"),
         "scale": size,
-        "language": _choice(properties, "language", ("en", "nl", "de"), "en"),
+        "language": _choice(properties, "language", ("en", "nl", "de"), ""),
     }
     columns = properties.get("columns")
     source = properties.get("from")

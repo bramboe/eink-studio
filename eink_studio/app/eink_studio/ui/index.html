@@ -458,7 +458,7 @@
   <dialog id="settings-dialog" class="sheet-dialog" aria-labelledby="settings-heading">
     <div class="sheet settings-sheet"><header class="sheet-head"><div class="grow"><p class="eyebrow">E-Ink Studio</p><h2 id="settings-heading">Settings</h2></div><button class="hbtn close-settings" aria-label="Close settings"><svg class="i"><use href="#i-x"/></svg></button></header>
     <nav class="set-nav" aria-label="Settings sections">
-      <a href="#set-appearance">Appearance</a><a href="#set-photos" id="set-photos-link">PicPak colours</a><a href="#set-defaults">New screens</a><a href="#set-ha">Home Assistant</a><a href="#set-sources">Sources</a><a href="#set-ai">AI control</a><a href="#set-library">Library</a><a href="#set-about">About</a>
+      <a href="#set-appearance">Appearance</a><a href="#set-language">Language</a><a href="#set-photos" id="set-photos-link">PicPak colours</a><a href="#set-defaults">New screens</a><a href="#set-ha">Home Assistant</a><a href="#set-sources">Sources</a><a href="#set-ai">AI control</a><a href="#set-library">Library</a><a href="#set-about">About</a>
     </nav>
     <div class="sheet-body settings-body">
       <section class="set-card" id="set-appearance">
@@ -472,6 +472,11 @@
           <button type="button" role="radio" data-side-choice="full">Full</button><button type="button" role="radio" data-side-choice="icons">Icons only</button>
         </div>
         <p class="hint">On wide screens. You can also switch with the menu button at the top of the sidebar.</p>
+      </section>
+      <section class="set-card" id="set-language">
+        <header><h3>Language on the screens</h3><p>For the words that items add themselves, such as the days, the weather and <b>Weekly menu</b>. What you write yourself stays as it is, and so does this app.</p></header>
+        <div class="seg theme-seg" role="radiogroup" aria-label="Language on the screens"></div>
+        <p class="hint" id="language-status" role="status"></p>
       </section>
       <section class="set-card" id="set-photos">
         <header><h3>PicPak colours</h3><p>How new items are turned into the four colours of a PicPak panel. Each item can have its own: open it and choose under the preview. Text and graphics stay crisp either way. Other kinds of screen are not affected: their colours have not been measured.</p></header>
