@@ -443,7 +443,7 @@ def test_a_photo_split_over_screens_gets_a_crop_of_its_own(page, app_url, width)
     page.mouse.move(middle[0] + 40, middle[1], steps=4)
     page.mouse.up()
     wait_saved(page, app_url, item, lambda d: framing(d)["cx"] < 0.5)
-    page.locator("#close-editor").click()
+    editor.get_by_role("button", name="Save", exact=True).click()
     expect(editor).to_be_hidden()
     # The picker is still there; what it puts on the screens is the crop just made.
     picker.get_by_role("button", name="Use", exact=True).click()
@@ -457,6 +457,11 @@ def test_a_photo_split_over_screens_gets_a_crop_of_its_own(page, app_url, width)
     page.locator("#preview-shape .wide").click()
     page.locator("#photo-centre").click()
     wait_saved(page, app_url, item, lambda d: not framing(d))
+    # Closing without saving brings the crop back, also the one of several screens.
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.locator("#close-editor").click()
+    expect(editor).to_be_hidden()
+    wait_saved(page, app_url, item, lambda d: framing(d).get("zoom") == 2 and framing(d)["cx"] < 0.5)
     assert not errors, errors
 
 
