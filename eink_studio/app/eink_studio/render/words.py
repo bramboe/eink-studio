@@ -75,6 +75,8 @@ _DUTCH = {
     "{} is {} today!": "{} is vandaag {}!",
     "Waste": "Afval",
     "Put it out tonight": "Vanavond buiten zetten",
+    "Put it out today": "Vandaag buiten zetten",
+    "Then {}": "Daarna {}",
     "Nothing to put out": "Niets om buiten te zetten",
     "Electricity": "Stroom",
     "Outside": "Buiten",

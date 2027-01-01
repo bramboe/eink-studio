@@ -191,7 +191,8 @@
             <div id="rule-trigger-fields" class="form-span trigger-fields"></div>
             <h3 class="set-sub form-span">2 · Show</h3>
             <label class="fld"><span class="lbl">Item</span><select class="in" id="rule-item" required></select></label>
-            <label class="fld"><span class="lbl">Show it for</span><select class="in" id="rule-duration"><option value="60">1 minute</option><option value="120">2 minutes</option><option value="600" selected>10 minutes</option><option value="1800">30 minutes</option><option value="3600">1 hour</option><option value="7200">2 hours</option><option value="14400">4 hours</option><option value="until_change">Until it changes back</option></select></label>
+            <label class="fld"><span class="lbl">Show it for</span><select class="in" id="rule-duration"><option value="60">1 minute</option><option value="120">2 minutes</option><option value="600" selected>10 minutes</option><option value="1800">30 minutes</option><option value="3600">1 hour</option><option value="7200">2 hours</option><option value="14400">4 hours</option><option value="until_time">Until a time of day</option><option value="until_change">Until it changes back</option></select></label>
+            <label class="fld" id="rule-until-field" hidden><span class="lbl">Until</span><input class="in" id="rule-until" type="time"></label>
             <div class="group form-span"><span class="lbl">On these screens</span><div id="rule-targets" class="toggles"></div><p class="hint" id="rule-frames" hidden></p></div>
             <h3 class="set-sub form-span">3 · Then</h3>
             <p class="hint form-span">Afterwards each screen goes back to its playlist or photo by itself.</p>

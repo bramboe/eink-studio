@@ -137,7 +137,7 @@ class BinTests(unittest.TestCase):
         self.restore(self.one)
         (back,) = self.get("rules")
         self.assertEqual(back["id"], rule["id"])
-        self.assertIsNone(_due_since(back, now))
+        self.assertIsNone(_due_since(self.settings, back, now))
 
     def test_after_thirty_days_or_on_request_it_is_gone_for_good(self):
         for item in (self.one, self.two, self.three):

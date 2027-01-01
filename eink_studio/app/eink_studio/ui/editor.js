@@ -28,13 +28,13 @@ const LIVE_FIELDS = { sensor: ["value", "unit"], agenda: ["events"], waste: ["ev
 const PRICE_VALUES = ["prices", "day", "currency"];
 const WEATHER_VALUES = ["forecast", "temperature", "condition", "gust", "rain"];
 const ROOM_VALUES = ["readings", "unit"];
-/* A new countdown and waste item start with dates that are still to come. */
+/* A new countdown and waste item start with a day that is still to come. */
 function dateSample(type) {
-  const day = n => { const d = new Date(); d.setDate(d.getDate() + n); return d; }, short = d => `${d.getDate()}-${d.getMonth() + 1}`;
+  const day = n => { const d = new Date(); d.setDate(d.getDate() + n); return d; };
   if (type === "countdown") { const d = day(5); return { until: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` }; }
-  return type === "waste" ? { events: [[1, "Paper"], [4, "Garden waste"], [8, "Plastic"], [15, "General waste"]].map(([n, what]) => `${short(day(n))} ${what}`).join("\n") } : {};
+  return type === "waste" ? { events: `every ${day(1).toLocaleDateString("en", { weekday: "long" })} Garden waste` } : {};
 }
-const FIELD_HINTS = { people: "One per line, day first: Emma 12-03-2018. Without a year the age is left out.", events: "One per line, day first: 5-1 Paper. Without a year it is every year." };
+const FIELD_HINTS = { people: "One per line, day first: Emma 12-03-2018. Without a year the age is left out.", events: "One per line. A day that comes back: every Tuesday Organic, or every 2 weeks from 5-1-2027 Paper. A single date, day first: 5-1 Glass." };
 // Items that can be part of a combination.
 const comboParts = () => state.designs.filter(d => d.template !== "combo" && d.id !== state.edit?.id);
 const prettyChoice = v => CHOICE_LABELS[v] || (v.charAt(0).toUpperCase() + v.slice(1)).replace(/-/g, " / ");

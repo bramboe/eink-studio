@@ -1,4 +1,4 @@
-import { $, state, setField, $$, plural, icon, esc, enc, HOUSINGS, isWifi, isFrame, previewV } from "./state.js";
+import { $, state, setField, $$, plural, icon, esc, enc, HOUSINGS, isWifi, isFrame, previewV, typeOf } from "./state.js";
 import { toast, api, json, designById } from "./api.js";
 import { refresh } from "./navigation.js";
 import { selectedOrder } from "./screens.js";
@@ -7,7 +7,7 @@ import { haMode } from "./library.js";
 import { loadEntities } from "./editor.js";
 import { undoToast } from "./on-screen.js";
 import { mayDrop } from "./unsaved.js";
-import { ALL, DAYS } from "./playlist-times.js";
+import { ALL, BIN_RULE, DAYS } from "./playlist-times.js";
 
 /* ---------- rules ---------- */
 function populateRuleForm(rule = null) {
@@ -25,12 +25,20 @@ let addEntityRow = () => {};
 const STATE_WORDS = { on: "turns on (open, detected)", off: "turns off (closed, clear)", home: "is home", not_home: "is away" };
 function renderTriggerFields() {
   const trigger = $("#rule-trigger-type").value, fields = $("#rule-trigger-fields"); fields.replaceChildren();
-  const until = $("#rule-duration").querySelector('option[value="until_change"]'); until.disabled = trigger === "time"; if (trigger === "time" && $("#rule-duration").value === "until_change") setField($("#rule-duration"), "600");
+  // One way of ending belongs to a time, the other to something in Home Assistant.
+  for (const [ends, type] of [["until_change", "state"], ["until_time", "time"]]) {
+    const option = $(`#rule-duration option[value="${ends}"]`); option.disabled = option.hidden = trigger !== type;
+    if (trigger !== type && $("#rule-duration").value === ends) setField($("#rule-duration"), "600");
+  }
+  renderUntil();
   const field = (label, id, attrs) => { const l = document.createElement("label"); l.className = "fld"; l.innerHTML = `<span class="lbl">${label}</span>`; const i = document.createElement("input"); i.className = "in"; i.id = id; i.required = true; Object.assign(i, attrs); l.append(i); fields.append(l); return i; };
   if (trigger === "time") {
     field("At", "rule-at", { type: "time" });
-    const days = document.createElement("div"); days.className = "group form-span"; days.innerHTML = `<span class="lbl">On these days</span><div class="toggles pl-days" id="rule-days" role="group" aria-label="Days">${DAYS.map((d, i) => `<label class="tg"><input type="checkbox" value="${i}" checked>${d}</label>`).join("")}</div>`;
-    fields.append(days); return;
+    const which = document.createElement("label"); which.className = "fld"; which.id = "rule-waste-field";
+    which.innerHTML = `<span class="lbl">Which days</span><select class="in" id="rule-waste"><option value="">Days of the week</option>${Object.entries(WASTE).map(([value, text]) => `<option value="${value}">${text}</option>`).join("")}</select>`;
+    fields.append(which); $("select", which).onchange = renderDays;
+    const days = document.createElement("div"); days.className = "group form-span"; days.id = "rule-days-field"; days.innerHTML = `<span class="lbl">On these days</span><div class="toggles pl-days" id="rule-days" role="group" aria-label="Days">${DAYS.map((d, i) => `<label class="tg"><input type="checkbox" value="${i}" checked>${d}</label>`).join("")}</div>`;
+    fields.append(days); renderDays(); return;
   }
   const box = document.createElement("div"); box.className = "fld rule-entities"; box.id = "rule-entities"; box.setAttribute("role", "group"); box.setAttribute("aria-label", "Lights, people or sensors");
   box.innerHTML = '<span class="lbl">Lights, people or sensors</span><div class="re-rows"></div><button type="button" class="btn text re-add">Add another</button>';
@@ -75,16 +83,39 @@ function renderTriggerFields() {
   });
 }
 $("#rule-trigger-type").addEventListener("change", renderTriggerFields);
+/* A waste item knows its own days, so a rule can follow those. */
+const WASTE = { day_before: "The day before a bin goes out", day_of: "The day a bin goes out" };
+const isWaste = () => typeOf(state.designs.find(d => d.id === $("#rule-item").value) || {}) === "waste";
+function renderDays() {
+  const which = $("#rule-waste"); if (!which) return;
+  $("#rule-waste-field").hidden = !isWaste(); if (!isWaste()) setField(which, "");
+  $("#rule-days-field").hidden = !!which.value;
+}
+function renderUntil() {
+  const on = $("#rule-duration").value === "until_time"; $("#rule-until-field").hidden = !on; $("#rule-until").required = on;
+}
+$("#rule-duration").addEventListener("change", renderUntil);
+/* A new rule for a waste item starts as most people need it: from the evening before until the bin is emptied. */
+function binTimes() {
+  if (isWaste() && !$("#rule-id").value && !($("#rule-trigger-type").value === "time" && $("#rule-at").value)) {
+    setField($("#rule-trigger-type"), "time"); renderTriggerFields();
+    setField($("#rule-at"), BIN_RULE.at); setField($("#rule-waste"), BIN_RULE.waste); setField($("#rule-duration"), "until_time"); setField($("#rule-until"), BIN_RULE.until);
+  }
+  renderDays(); renderUntil();
+}
+$("#rule-item").addEventListener("change", binTimes);
 /* What the form says now, as the app saves it. */
 function readRule() {
   const type = $("#rule-trigger-type").value, id = $("#rule-id").value, existing = id ? state.rules.find(r => r.id === id) : null;
   const days = $$("#rule-days input:checked").map(i => Number(i.value)), change = $("#rule-change")?.value, value = $("#rule-to-state")?.value.trim();
-  const trigger = type === "time" ? { type, at: $("#rule-at").value, days } : { type, entity_ids: pickedEntities(), match: $("#rule-match").value, [change]: change === "to_state" ? value : value === "" ? null : Number(value) };
-  return { name: $("#rule-name").value.trim(), design_id: $("#rule-item").value, trigger, target_device_ids: $$("#rule-targets input:checked").map(i => i.value), duration: $("#rule-duration").value === "until_change" ? "until_change" : Number($("#rule-duration").value), quiet_start: $("#rule-quiet-start").value || null, quiet_end: $("#rule-quiet-end").value || null, example: false, enabled: existing ? existing.enabled !== false : true };
+  const waste = $("#rule-waste")?.value, ends = $("#rule-duration").value, until = ends === "until_time" ? { until: $("#rule-until").value } : {};
+  const trigger = type === "time" ? { type, at: $("#rule-at").value, ...until, ...(waste ? { waste } : { days }) } : { type, entity_ids: pickedEntities(), match: $("#rule-match").value, [change]: change === "to_state" ? value : value === "" ? null : Number(value) };
+  return { name: $("#rule-name").value.trim(), design_id: $("#rule-item").value, trigger, target_device_ids: $$("#rule-targets input:checked").map(i => i.value), ...(ends === "until_time" ? {} : { duration: ends === "until_change" ? ends : Number(ends) }), quiet_start: $("#rule-quiet-start").value || null, quiet_end: $("#rule-quiet-end").value || null, example: false, enabled: existing ? existing.enabled !== false : true };
 }
 /* What the app would refuse, said before you send it. */
 function missing(rule) {
-  if (rule.trigger.type === "time" && !rule.trigger.days.length) return ["Choose at least one day.", "#rule-days input"];
+  if (rule.trigger.type === "time" && rule.trigger.until === rule.trigger.at) return ["Choose another time for it to end than to begin.", "#rule-until"];
+  if (rule.trigger.days && !rule.trigger.days.length) return ["Choose at least one day.", "#rule-days input"];
   if (rule.enabled && !rule.target_device_ids.length) return ["Choose at least one screen.", "#rule-targets input"];
   if (!rule.quiet_start !== !rule.quiet_end) return ["Fill in both quiet hours, or leave both empty.", rule.quiet_start ? "#rule-quiet-end" : "#rule-quiet-start"];
   return null;
@@ -96,7 +127,7 @@ function openRule(rule = null) {
   if (!state.designs.length) return toast("Add an item to your library first.");
   const stateOpt = $("#rule-trigger-type").querySelector('option[value="state"]'); stateOpt.hidden = stateOpt.disabled = !haMode();
   setField($("#rule-id"), rule?.id || ""); setField($("#rule-name"), rule?.name || ""); setField($("#rule-trigger-type"), rule?.trigger?.type || (haMode() ? "state" : "time"));
-  setField($("#rule-duration"), String(rule?.duration || 600)); setField($("#rule-quiet-start"), rule?.quiet_start || ""); setField($("#rule-quiet-end"), rule?.quiet_end || "");
+  setField($("#rule-duration"), rule?.trigger?.until ? "until_time" : String(rule?.duration || 600)); setField($("#rule-until"), rule?.trigger?.until || ""); setField($("#rule-quiet-start"), rule?.quiet_start || ""); setField($("#rule-quiet-end"), rule?.quiet_end || "");
   $("#rule-editor-title").textContent = rule ? "Edit rule" : "New rule"; populateRuleForm(rule);
   if (rule?.trigger?.type === "time") { setField($("#rule-at"), rule.trigger.at); $$("#rule-days input").forEach(i => { i.checked = (rule.trigger.days || ALL).includes(Number(i.value)); }); } else if (rule) {
     $("#rule-entities .re-rows").replaceChildren(); triggerEntities(rule.trigger).forEach(id => addEntityRow(id));
@@ -104,7 +135,8 @@ function openRule(rule = null) {
     setField($("#rule-change"), change); $("#rule-change").onchange(); setField($("#rule-to-state"), String(rule.trigger[change] ?? ""));
   }
   $("#rule-form details").open = !!(rule?.quiet_start || rule?.quiet_end);
-  if (rule) setField($("#rule-item"), rule.design_id);
+  if (rule) { setField($("#rule-item"), rule.design_id); if ($("#rule-waste")) setField($("#rule-waste"), rule.trigger.waste || ""); }
+  binTimes();
   $("#rule-save-status").textContent = ""; renderRuleFrames(); $("#rule-editor").hidden = false; $("#new-rule").hidden = true; $("#rule-editor").scrollIntoView({ block: "start", behavior: "smooth" }); $("#rule-name").focus();
   opened = JSON.stringify(readRule());
 }
@@ -112,7 +144,7 @@ function openRule(rule = null) {
 function renderRuleFrames() {
   const note = $("#rule-frames"), chosen = $$("#rule-targets input:checked").map(i => i.value);
   const frames = state.devices.filter(d => chosen.includes(d.id) && isWifi(d)), most = Math.max(0, ...frames.map(d => d.settings?.checkin_minutes || 0));
-  const one = frames.length === 1, stays = $("#rule-duration").value !== "until_change" ? " Its time starts when it is on the frame." : "";
+  const one = frames.length === 1, stays = Number($("#rule-duration").value) ? " Its time starts when it is on the frame." : "";
   note.hidden = !most;
   note.textContent = $("#rule-trigger-type").value === "time" ? `${one ? "The frame wakes" : "The frames wake"} up for this, a minute or two after the time you choose.${stays}`
     : `${one ? "The frame shows" : "The frames show"} this at the next check-in, up to ${plural(most, "minute", "minutes")} later.${stays}`;
@@ -126,7 +158,7 @@ $("#rule-form").addEventListener("submit", async e => {
   try { await api(`rules${id ? `/${id}` : ""}`, json(id ? "PUT" : "POST", body)); await refresh("rules"); closeRule(); toast("Rule saved."); }
   catch (error) { $("#rule-save-status").textContent = error.message; }
 });
-const durationLabel = d => d === "until_change" ? "until it changes back" : d >= 3600 ? "for " + plural(d / 3600, "hour", "hours") : d >= 60 ? "for " + plural(Math.round(d / 60), "minute", "minutes") : "for " + plural(d, "second", "seconds");
+const durationLabel = (d, until) => until ? `until ${until}` : d === "until_change" ? "until it changes back" : d >= 3600 ? "for " + plural(d / 3600, "hour", "hours") : d >= 60 ? "for " + plural(Math.round(d / 60), "minute", "minutes") : "for " + plural(d, "second", "seconds");
 let names = {}, classes = {};
 const VERBS = {
   door: ["opens", "closes"], garage_door: ["opens", "closes"], window: ["opens", "closes"], opening: ["opens", "closes"],
@@ -134,6 +166,7 @@ const VERBS = {
 };
 const dayNames = days => !days ? "Every day" : String(days) === "0,1,2,3,4" ? "Weekdays" : String(days) === "5,6" ? "Weekends" : days.map(d => DAYS[d]).join(", ");
 function whenText(t) {
+  if (t.waste) return `${WASTE[t.waste]}, at <b>${esc(t.at)}</b>`;
   if (t.type === "time") return `${dayNames(t.days)} at <b>${esc(t.at)}</b>`;
   const ids = triggerEntities(t), called = ids.map(id => names[id] || id);
   const level = ["above", "below"].find(key => t[key] != null), goes = level && `${level} <b>${esc(t[level])}</b>`;
@@ -178,7 +211,7 @@ function renderRules() {
       <div class="r-body">${item ? `<img alt="" loading="lazy" src="api/designs/${enc(item.id)}/preview?v=${previewV(item)}">` : "<div></div>"}
         <ol class="r-flow">
           <li><span class="k">When</span><span>${whenText(rule.trigger)}</span></li>
-          <li><span class="k">Show</span><span><b>${esc(item?.name || "Missing item")}</b> ${esc(durationLabel(rule.duration))}</span></li>
+          <li><span class="k">Show</span><span><b>${esc(item?.name || "Missing item")}</b> ${esc(durationLabel(rule.duration, rule.trigger.until))}</span></li>
           <li><span class="k">On</span><span class="r-screens">${screens.length ? screens.map(d => `<span class="sdot" style="--h:${(HOUSINGS[d.case_color] || HOUSINGS.black).h}"><i></i>${esc(d.name)}</span>`).join("") : '<span class="muted">No screens chosen</span>'}</span></li>
           <li><span class="k">Then</span><span>Back to the playlist or photo${rule.quiet_start && rule.quiet_end ? ` · quiet ${esc(rule.quiet_start)}–${esc(rule.quiet_end)}` : ""}</span></li>
         </ol></div>
