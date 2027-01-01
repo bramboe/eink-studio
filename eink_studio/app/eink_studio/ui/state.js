@@ -40,11 +40,12 @@ const TYPES = {
   birthdays: { label: "Birthdays", plural: "Birthdays", icon: "gift", sub: "Who is next", tone: "red" },
   waste: { label: "Waste collection", plural: "Waste collection", icon: "trash", sub: "Which bin tonight", tone: "green" },
   prices: { label: "Electricity prices", plural: "Electricity prices", icon: "bolt", sub: "The cheapest hours", tone: "yellow" },
+  rooms: { label: "Room temperatures", plural: "Room temperatures", icon: "home", sub: "How warm it is in every room", tone: "yellow" },
   sensor: { label: "Sensor", plural: "Sensors", icon: "gauge", sub: "Value from HA", tone: "green" },
   energy: { label: "Energy", plural: "Energy", icon: "gauge", tone: "green" },
   notification: { label: "Notification", plural: "Notifications", icon: "bell", tone: "red" },
 };
-const TILE_TYPES = ["text", "drawing", "combo", "agenda", "weather", "weekly_menu", "reminders", "countdown", "birthdays", "waste", "sensor", "prices", "obsidian"];
+const TILE_TYPES = ["text", "drawing", "combo", "agenda", "weather", "weekly_menu", "reminders", "countdown", "birthdays", "waste", "sensor", "rooms", "prices", "obsidian"];
 const typeOf = item => item.template || item.type || "photo";
 const typeInfo = id => TYPES[id] || { label: id.replace(/_/g, " "), plural: id.replace(/_/g, " "), icon: "image", tone: "ink" };
 const isPhoto = item => typeOf(item) === "photo" || item.type === "photo";

@@ -142,7 +142,7 @@ $$("[data-place-close]").forEach(b => b.addEventListener("click", () => dlg.clos
 dlg.addEventListener("close", () => { const back = state.returnTo; state.returnTo = null; if (back) setPage(back); });
 
 /* ---------- Add content page ---------- */
-const HA_CARDS = { agenda: "Your calendar, today and next", weather: "Rain in the next two hours, the day or the week", reminders: "A to-do or shopping list", weekly_menu: "What you eat this week", sensor: "Any value, like the outside temperature" };
+const HA_CARDS = { agenda: "Your calendar, today and next", weather: "Rain in the next two hours, the day or the week", reminders: "A to-do or shopping list", weekly_menu: "What you eat this week", sensor: "Any value, like the outside temperature", rooms: "How warm it is in every room" };
 export function renderHaCards(types) {
   const box = $("#ha-cards"); box.replaceChildren();
   types.forEach(t => {

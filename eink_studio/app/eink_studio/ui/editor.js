@@ -7,6 +7,7 @@ import { haMode, HA_ONLY } from "./library.js";
 import { setupDrawing, setDrawFull, exportDrawing } from "./drawing.js";
 import { openPlace } from "./add-content.js";
 import { showAlbum, saveAlbum, onNextPhoto } from "./album.js";
+import { roomsField } from "./rooms-field.js";
 
 /* ---------- item editor ----------
    UX principle: never start with an empty canvas. A new item opens with real data where we
@@ -21,11 +22,12 @@ const HA_CALENDAR = "Home Assistant calendar", ICS_FEED = "ICS feed", VAULT = "O
 const choicesFor = key => key === "period" && !haMode() ? [RAIN] : key !== "source" ? CHOICES[key] : FEED_TYPES.includes(state.editorTemplate) ? [...(haMode() ? [HA_CALENDAR] : []), ICS_FEED, "manual"]
   : ["manual", ...(haMode() ? ["Home Assistant todo", HA_CALENDAR] : []), VAULT];
 const ENTITY_FIELDS = { entity_id: "sensor", calendar_entity_id: "calendar", todo_entity_id: "todo", weather_entity_id: "weather", obsidian_note: "obsidian" };
-const ENTITY_LABELS = { sensor: "Sensor", calendar: "Calendar", todo: "To-do list", weather: "Weather service", obsidian: "Screen note" };
+const ENTITY_LABELS = { sensor: "Sensor", calendar: "Calendar", todo: "To-do list", weather: "Weather service", obsidian: "Screen note", room: "Sensor", outdoor: "Sensor" };
 const LIVE_FIELDS = { sensor: ["value", "unit"], agenda: ["events"], waste: ["events"], reminders: ["items"] };
 // What the source fills in for a weather item: it has no field of its own in the form.
 const PRICE_VALUES = ["prices", "day", "currency"];
 const WEATHER_VALUES = ["forecast", "temperature", "condition", "gust", "rain"];
+const ROOM_VALUES = ["readings", "unit"];
 /* A new countdown and waste item start with dates that are still to come. */
 function dateSample(type) {
   const day = n => { const d = new Date(); d.setDate(d.getDate() + n); return d; }, short = d => `${d.getDate()}-${d.getMonth() + 1}`;
@@ -39,8 +41,14 @@ const prettyChoice = v => CHOICE_LABELS[v] || (v.charAt(0).toUpperCase() + v.sli
 const editor = { extra: {}, nameTouched: false, entityNames: {}, previewSeq: 0, shape: "landscape", crop: {}, mat: null, dirty: false, feed: null, place: null, opened: 0 }; // place: is there a location for the rain? null: not known yet
 
 const noPrices = "No sensor in Home Assistant lists the prices per hour. Integrations that do: Nord Pool, ENTSO-e, EPEX Spot, Frank Energie and Zonneplan.";
+const noRooms = "No room in Home Assistant has a temperature sensor yet. Give your sensors a room there, or add them here yourself.";
 async function loadEntities(domain) {
   state.ha = state.ha || {};
+  if (["room", "outdoor"].includes(domain)) {
+    if (!state.ha.rooms) { state.ha.rooms = api("home-assistant/rooms"); state.ha.rooms.catch(() => { delete state.ha.rooms; }); }
+    const found = await state.ha.rooms;
+    return domain === "room" ? found.rooms : [{ entity_id: "", name: "Not on the screen", value: "", unit: "", area: "" }, ...found.outdoor];
+  }
   if (domain === "obsidian") return loadNotes(); // asked again each time: notes come and go
   if (!state.ha[domain]) {
     state.ha[domain] = domain === "sensor"
@@ -91,11 +99,13 @@ function entityFieldVisible(key) {
   if (state.editorTemplate !== "weekly_menu") return true;
   return key === "todo_entity_id" ? source === "Home Assistant todo" : key === "calendar_entity_id" ? source === "Home Assistant calendar" : true;
 }
+const wantsRooms = () => state.editorTemplate === "rooms" && haMode();
 const wantsRain = () => state.editorTemplate === "weather" && $('#item-fields [name="period"]')?.value === RAIN;
 const wantsFeed = () => FEED_TYPES.includes(state.editorTemplate) && $('#item-fields [name="source"]')?.value === ICS_FEED;
 /* The source the item is filled from: a Home Assistant entity, or the calendar feed once it is connected. */
 function activeSource() {
   if (wantsFeed()) return editor.feed ? { domain: "ics", id: ICS_FEED } : null;
+  if (wantsRooms()) return $('#item-fields [name="rooms"]')?.value ? { domain: "rooms", id: "rooms" } : null;
   for (const [key, domain] of Object.entries(ENTITY_FIELDS)) {
     const input = $(`#item-fields [name="${key}"]`);
     if (input && input.value && entityFieldVisible(key)) return { key, domain, id: input.value };
@@ -127,6 +137,7 @@ function syncEditorFields() {
   if (isNote()) $("#live-hint").textContent = `${trouble ? `${trouble.reason} ` : last && state.edit.source_refresh?.enabled ? `Last updated ${ago(last)}. ` : ""}What it shows and how it looks is set in the note in Obsidian. If your vault cannot be reached, the screen goes on with the app's own copy.`;
   else if (entity?.domain === "obsidian") $("#live-hint").textContent = `${trouble ? `${trouble.reason} ` : last && state.edit.source_refresh?.enabled ? `Last updated ${ago(last)}. ` : ""}The dishes come from the note “${editor.entityNames[entity.id] || entity.id}”; how it looks is set here. If your vault cannot be reached, the screen goes on with the app's own copy.`;
   else if (entity?.domain === "rain") $("#live-hint").textContent = `${trouble ? `${trouble.reason} ` : last && state.edit.source_refresh?.enabled ? `Last updated ${ago(last)}. ` : ""}Updates from Buienradar. A screen shows the new rain at its next check-in, so let it check in often. If Buienradar cannot be reached, the last image stays on the screen. After half an hour it says since when it was not updated.`;
+  else if (wantsRooms()) $("#live-hint").textContent = entity ? `${trouble ? `${trouble.reason} ` : last && state.edit.source_refresh?.enabled ? `Last updated ${ago(last)}. ` : ""}A screen only changes when a room is half a degree warmer or colder. If Home Assistant cannot be reached, the last image stays on the screen. After half an hour it says since when it was not updated.` : "Add a room above to keep this item up to date.";
   else $("#live-hint").textContent = entity ? `${trouble ? `${trouble.reason} ` : last && state.edit.source_refresh?.enabled ? `Last updated ${ago(last)}. ` : ""}Updates from ${feed ? "your calendar feed" : editor.entityNames[entity.id] || entity.id}. If ${feed ? "it" : "Home Assistant"} cannot be reached, the last image stays on the screen. After half an hour it says since when it was not updated.` : `Choose a ${ENTITY_LABELS[ENTITY_FIELDS[Object.keys(ENTITY_FIELDS).find(k => $(`#item-fields [name="${k}"]`) && entityFieldVisible(k))] || "sensor"]?.toLowerCase() || "source"} above to keep this item up to date.`;
 }
 
@@ -141,10 +152,10 @@ function entityField(field, value) {
   btn.addEventListener("keydown", e => { if (["ArrowDown", "Enter", " "].includes(e.key) && !openMenu) { e.preventDefault(); openEntityMenu(domain, fld, btn, input); } });
   return fld;
 }
-async function openEntityMenu(domain, fld, btn, input) {
+async function openEntityMenu(domain, fld, btn, input, pick = e => pickEntity(domain, e, input, btn, true), skip = []) {
   closeMenu();
   const m = document.createElement("div"); m.className = "menu select-menu entity-menu"; m.setAttribute("role", "dialog"); m.setAttribute("aria-label", `Choose a ${ENTITY_LABELS[domain].toLowerCase()}`);
-  m.innerHTML = `<div class="menu-search"><svg class="i"><use href="#i-search"/></svg><input type="search" placeholder="Search ${{ sensor: "sensors", todo: "to-do lists", weather: "weather services", obsidian: "screen notes" }[domain] || "calendars"}" aria-label="Search"></div><div class="menu-list" role="listbox"><p class="menu-note">Loading from ${domain === "obsidian" ? "your vault" : "Home Assistant"}…</p></div>`;
+  m.innerHTML = `<div class="menu-search"><svg class="i"><use href="#i-search"/></svg><input type="search" placeholder="Search ${{ sensor: "sensors", todo: "to-do lists", weather: "weather services", obsidian: "screen notes", room: "sensors", outdoor: "sensors" }[domain] || "calendars"}" aria-label="Search"></div><div class="menu-list" role="listbox"><p class="menu-note">Loading from ${domain === "obsidian" ? "your vault" : "Home Assistant"}…</p></div>`;
   (btn.closest("dialog") || document.body).append(m);
   const r = fld.getBoundingClientRect(), width = Math.max(r.width, 340);
   m.style.width = `${width}px`; m.style.maxWidth = "calc(100vw - 16px)"; m.style.left = `${Math.max(8, Math.min(r.left, innerWidth - width - 8))}px`;
@@ -153,21 +164,21 @@ async function openEntityMenu(domain, fld, btn, input) {
   trackMenu({ m, anchor: btn, onClose: () => fld.classList.remove("open") });
   const search = m.querySelector("input"), listEl = m.querySelector(".menu-list"); search.focus();
   let list;
-  try { list = await choicesIn(domain); } catch (error) { listEl.innerHTML = `<p class="menu-note">${esc(error.message)}</p>`; return; }
+  try { list = (await choicesIn(domain)).filter(e => !skip.includes(e.entity_id)); } catch (error) { listEl.innerHTML = `<p class="menu-note">${esc(error.message)}</p>`; return; }
   if (!openMenu || openMenu.m !== m) return;
   const draw = () => {
     const q = search.value.trim().toLowerCase();
     const hits = list.filter(e => !q || `${e.name} ${e.entity_id} ${e.area} ${e.device_class || ""}`.toLowerCase().includes(q));
     listEl.replaceChildren();
-    if (!hits.length) { listEl.innerHTML = `<p class="menu-note">${list.length ? "Nothing matches." : domain === "obsidian" ? noNotes() : state.editorTemplate === "prices" ? noPrices : `No ${ENTITY_LABELS[domain].toLowerCase()}s in Home Assistant.`}</p>`; place(); return; }
-    const groups = !q && domain === "sensor" && hits.length > 12 ? [["Suggested", hits.slice(0, 8)], ["All sensors", hits.slice(8, 250)]] : [[null, hits.slice(0, 250)]];
+    if (!hits.length) { listEl.innerHTML = `<p class="menu-note">${list.length ? "Nothing matches." : domain === "obsidian" ? noNotes() : state.editorTemplate === "prices" ? noPrices : domain === "room" ? "No other sensor in Home Assistant tells a temperature." : `No ${ENTITY_LABELS[domain].toLowerCase()}s in Home Assistant.`}</p>`; place(); return; }
+    const groups = !q && domain === "sensor" && hits.length > 12 ? [["Suggested", hits.slice(0, 8)], ["All sensors", hits.slice(8, 250)]] : domain === "room" ? [["Of a room", hits.filter(e => e.likely)], ["Other sensors", hits.filter(e => !e.likely).slice(0, 200)]].filter(([, items]) => items.length) : [[null, hits.slice(0, 250)]];
     groups.forEach(([title, items]) => {
       if (title) { const h = document.createElement("div"); h.className = "mh"; h.textContent = title; listEl.append(h); }
       items.forEach(e => {
         const b = document.createElement("button"); b.type = "button"; b.className = "mi two-line"; b.setAttribute("role", "option"); b.setAttribute("aria-selected", String(e.entity_id === input.value));
         const line = entityLine(e);
         b.innerHTML = `<span class="t">${esc(e.name)}</span><span class="s">${esc(line ? `${line} · ` : "")}${esc(e.entity_id)}</span>`;
-        b.onclick = ev => { ev.stopPropagation(); closeMenu(); btn.focus(); pickEntity(domain, e, input, btn, true); };
+        b.onclick = ev => { ev.stopPropagation(); closeMenu(); btn.focus(); pick(e); };
         listEl.append(b);
       });
     });
@@ -184,19 +195,21 @@ async function pickEntity(domain, entity, input, btn, userPicked) {
   await fillFromSource(userPicked);
 }
 const noNotes = () => `${isNote() ? "No screen notes yet. A screen note has the property “eink”." : "No screen note for a week yet. It has the property “eink: week”."} Settings, under Sources, has examples to copy.`;
-const refreshFrom = source => ["ics", "rain"].includes(source.domain) ? { [source.domain]: true } : source.domain === "obsidian" ? { obsidian: source.id } : { [`${source.domain}_entity`]: source.id };
+const refreshFrom = source => ["ics", "rain", "rooms"].includes(source.domain) ? { [source.domain]: true } : source.domain === "obsidian" ? { obsidian: source.id } : { [`${source.domain}_entity`]: source.id };
 async function fillFromSource(picked, keepLive = false) {
-  const entity = activeSource(); if (!entity) return previewTemplate();
+  const entity = activeSource() || (picked && wantsRooms() ? { domain: "rooms", id: "rooms" } : null); if (!entity) return previewTemplate();
   const seq = ++editor.previewSeq, from = { ics: "Calendar feed", obsidian: "Obsidian", rain: "Buienradar" }[entity.domain] || "Home Assistant";
   $("#item-status").textContent = entity.domain === "ics" ? "Reading your calendar feed…" : entity.domain === "obsidian" ? "Reading your vault…" : entity.domain === "rain" ? "Asking Buienradar…" : "Getting data from Home Assistant…";
   try {
     const values = await api("home-assistant/fill", json("POST", { template_id: state.editorTemplate, values: collectFields(), refresh: refreshFrom(entity), picked }));
     if (seq !== editor.previewSeq) return;
     Object.entries(values).forEach(([k, v]) => { const input = $(`#item-fields [name="${k}"]`); if (input && !ENTITY_FIELDS[k]) setField(input, v); else if (!input) editor.extra[k] = v; });
+    $(".rooms-field")?.update(values);
     if (!editor.nameTouched) setField($("#item-name"), autoName(values));
     if (!keepLive) $("#live-refresh").checked = true;
     if (["sensor", "obsidian"].includes(entity.domain) && !state.edit) setField($("#live-interval"), "15");
     $("#item-status").textContent = "";
+    if (wantsRooms()) { syncEditorFields(); if (picked && !values.rooms) $("#item-status").textContent = noRooms; }
   } catch (error) { if (seq === editor.previewSeq) $("#item-status").textContent = error.message.startsWith("Buienradar") ? error.message : `${from}: ${error.message}`; }
   previewTemplate();
 }
@@ -322,6 +335,8 @@ function fieldsFor(templateId, values = {}) {
   const styleFields = ordered.filter(f => f.style), contentFields = ordered.filter(f => !f.style);
   const build = (field, into) => {
     if (ENTITY_FIELDS[field.key]) { if (haMode() || field.key === "obsidian_note") into.append(entityField(field, values[field.key] ?? "")); return; }
+    if (templateId === "rooms" && field.key === "rooms") { into.append(roomsField(values, { live: haMode(), names: loadEntities, choose: chooseSensor, changed: roomsChanged })); return; }
+    if (templateId === "rooms" && field.key === "outdoor") return; // part of the field above
     if (field.key === "design") { into.append(designField(field, values.design)); return; }
     if (isColourField(field.key)) { into.append(colourField(field, values[field.key])); return; }
     const label = document.createElement("label"); label.className = "fld"; const title = document.createElement("span"); title.className = "lbl"; title.textContent = field.key === "friendly_name" ? "Title" : field.label; label.append(title);
@@ -355,6 +370,12 @@ function fieldsFor(templateId, values = {}) {
     wrap.append(section);
   }
 }
+const chooseSensor = (domain, fld, btn, current, pick, skip) => openMenu?.anchor === btn ? closeMenu() : openEntityMenu(domain, fld, btn, { value: current }, pick, skip);
+function roomsChanged(read) {
+  const had = !$("#live-refresh").disabled; // whether it stays up to date is already chosen
+  editor.dirty = true; clearTimeout(state.previewTimer); syncEditorFields();
+  if (read && activeSource()) fillFromSource(false, had); else previewTemplate();
+}
 function typefaceSelect() {
   const select = document.createElement("select");
   const families = state.fonts?.families?.length ? state.fonts.families.map(f => f.name) : ["sans", "serif", "mono"];
@@ -383,6 +404,7 @@ async function openItemEditor(item = null, type = "photo", note = "", shape = ""
   $("#editor-title").textContent = item ? item.name : spec.id === "obsidian" ? "New Obsidian screen" : `New ${spec.name.toLowerCase()}`;
   const config = item?.config || item?.template_values || (spec.id === "combo" ? startCombo() : spec.id === "weather" ? { ...weatherDesigns()[0]?.values } : dateSample(spec.id));
   if (spec.id === "prices") PRICE_VALUES.forEach(k => { if (config[k]) editor.extra[k] = config[k]; });
+  if (spec.id === "rooms") ROOM_VALUES.forEach(k => { if (config[k]) editor.extra[k] = config[k]; });
   if (spec.id === "weather") WEATHER_VALUES.forEach(k => { if (config[k]) editor.extra[k] = config[k]; });
   if (spec.id === "obsidian") Object.entries(config).forEach(([k, v]) => { if (k !== "obsidian_note") editor.extra[k] = v; });
   if (config.alert_active) editor.extra.alert_active = config.alert_active;
@@ -401,7 +423,7 @@ async function openItemEditor(item = null, type = "photo", note = "", shape = ""
   $("#photo-adjust").hidden = !item || !photo; setOriginal(false); $("#show-original").hidden = !item || !photo;
   openCompare(false); showItemStyle(spec.id === "combo" ? null : item || null); // each half keeps its own colours
   $("#combo-hint").hidden = spec.id !== "combo"; showAlbum(item);
-  $("#live-refresh").checked = !!sr.enabled; setField($("#live-interval"), String(sr.interval_minutes || 60));
+  $("#live-refresh").checked = !!sr.enabled; setField($("#live-interval"), String(sr.interval_minutes || (spec.id === "rooms" ? 30 : 60)));
   if (!item) rainInterval();
   syncEditorFields();
   syncDesigns();
@@ -435,6 +457,7 @@ async function openItemEditor(item = null, type = "photo", note = "", shape = ""
   };
   if (feedKnown && !haMode()) { await useFeed(); return; }
   if (placeKnown) { if (await placeKnown && editor.place && !editor.dirty) await fillFromSource(true); return; }
+  if (wantsRooms()) { await fillFromSource(true); return; }
   // Never an empty canvas: pick the most useful Home Assistant source and fill the item from it.
   const keys = Object.keys(ENTITY_FIELDS).filter(k => $(`#item-fields [data-entity-key="${k}"]`) && entityFieldVisible(k));
   if (!keys.length) return;

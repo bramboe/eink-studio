@@ -9,7 +9,7 @@ An AI app such as Claude can help with E-Ink Studio: "put the weekly menu in the
 | Allow AI control | Look at the library, playlists and rules, and at the screens you choose. Nothing else |
 | Show items and playlists | Put something on a screen, for an hour or until it changes; pause, resume, next |
 | Send messages | A short message on a screen, for an hour |
-| Make and change items | Texts, agendas, lists, menus, sensors, weather, notes and combinations. No photos or drawings |
+| Make and change items | Texts, agendas, lists, menus, sensors, room temperatures, weather, notes and combinations. No photos or drawings |
 | Make and change playlists | Items, order and times |
 | Prepare rules | A rule that AI saves is always off, until you switch it on |
 | Change screen settings | Name, check-in interval, orientation, quiet hours and night mode |

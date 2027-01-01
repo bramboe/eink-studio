@@ -10,7 +10,7 @@ from urllib.parse import quote, urlencode
 
 from fastapi import HTTPException
 
-from . import rain, vault
+from . import rain, rooms, vault
 from .config import Settings
 from .prices import day_prices
 from .render.dates import waste_ink
@@ -473,6 +473,62 @@ async def rain_place(settings: Settings) -> tuple[float, float]:
     return place
 
 
+async def _degrees_unit(settings: Settings) -> str:
+    """Whether this home counts in °C or °F."""
+    config = await _ha_api_get(settings, "config")
+    unit = ((config or {}).get("unit_system") or {}).get("temperature")
+    return unit if unit == rooms.FAHRENHEIT else rooms.CELSIUS
+
+
+async def _places(settings: Settings) -> dict[str, tuple[str, str]]:
+    """The area and floor of everything that can tell a temperature; empty when HA cannot render it."""
+    template = (
+        "{%- for s in (states.sensor | list) + (states.climate | list) -%}"
+        "{%- if s.domain == 'climate' or s.attributes.device_class == 'temperature' -%}"
+        "{%- set area = area_name(s.entity_id) -%}{%- if area %}{{ s.entity_id }}\t{{ area }}\t"
+        "{{ (floor_name(s.entity_id) or '') if floor_name is defined else '' }}\n{% endif -%}"
+        "{%- endif -%}{%- endfor -%}"
+    )
+    try:
+        text = await _ha_template(settings, template)
+    except Exception:  # noqa: BLE001 - without areas there is no proposal, but a room can still be added by hand
+        return {}
+    lines = (line.split("\t") for line in text.splitlines())
+    return {parts[0].strip(): (parts[1].strip(), parts[2].strip()) for parts in lines if len(parts) == 3}
+
+
+async def room_choices(settings: Settings) -> dict:
+    """What an item with the temperature of every room can show: sources for a room, and for outside."""
+    unit = await _degrees_unit(settings)
+    states = [item for item in await _ha_api_get(settings, "states") if isinstance(item, dict)]
+    found = rooms.candidates(states, await _places(settings), unit)
+    return {"unit": unit, "rooms": found, "outdoor": rooms.outdoor_choices(states, found, unit)}
+
+
+async def _room_values(settings: Settings, values: dict, picked: bool) -> dict:
+    """The temperatures now. A new item without rooms gets a proposal."""
+    chosen, outdoor = rooms.read_rooms(values.get("rooms")), values.get("outdoor")
+    unit = values.get("unit")
+    if unit not in (rooms.CELSIUS, rooms.FAHRENHEIT):
+        unit = await _degrees_unit(settings)
+    if picked and not chosen:
+        choices = await room_choices(settings)
+        chosen = rooms.propose(choices["rooms"])
+        if not outdoor and choices["outdoor"]:
+            outdoor = choices["outdoor"][0]["entity_id"]
+    states = {
+        item["entity_id"]: item
+        for item in await _ha_api_get(settings, "states")
+        if isinstance(item, dict) and "entity_id" in item
+    }
+    said = rooms.readings_text(chosen, str(outdoor or ""), states, values.get("readings"), unit)
+    known = rooms.read_readings(said)
+    if chosen and not picked and not any(room.source in known for room in chosen):
+        # Such as just after a restart of Home Assistant: the last image stays, and it is asked again soon.
+        raise HTTPException(502, "None of the rooms has a temperature now")
+    return {"rooms": rooms.rooms_text(chosen), "outdoor": outdoor or "", "unit": unit, "readings": said}
+
+
 async def _live_values(
     settings: Settings,
     template_id: str,
@@ -495,6 +551,8 @@ async def _live_values(
         if not picked and values.get("title"):
             found.pop("title")
         return {**values, **found, "obsidian_note": note}
+    if refresh.get("rooms"):
+        return {**values, **await _room_values(settings, values, picked)}
     days = _SHOW_DAYS.get(str(values.get("show", "")), 3)
     if refresh.get("rain"):
         values["period"] = rain.PERIOD  # without a weather service there is nothing else to show

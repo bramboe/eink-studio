@@ -52,6 +52,7 @@ Content is made from items. Every item is rendered into the panel's four colours
 | Waste collection | Which bin goes out, from a calendar, an ICS feed or dates you type. The day before it says *Put it out tonight*. |
 | Electricity prices | The price through the day with the cheapest hours in a row, from a Home Assistant sensor of Nord Pool, ENTSO-e, EPEX Spot, Frank Energie or Zonneplan. |
 | Sensor | A live Home Assistant value with its name and area, red for alerts such as a leak. |
+| Room temperatures | How warm it is in every room, on one scale, from Home Assistant. Each room has its own comfort zone in yellow; too warm is red and too cold is black. |
 | Notification | A short notice for rules and automations. |
 | Text | A note in your own words. |
 

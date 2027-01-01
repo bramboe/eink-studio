@@ -363,7 +363,7 @@ class ToolTests(AiCase):
             "waste": {"events": "5-1 Paper"},
         }
         kinds = {kind["type"]: kind for kind in self.call("describe_item_types")["types"]}
-        self.assertEqual(set(kinds) - set(samples), {"weather", "obsidian", "prices"})
+        self.assertEqual(set(kinds) - set(samples), {"weather", "obsidian", "prices", "rooms"})
         for type_, values in samples.items():
             for key, value in kinds[type_]["values"].items():
                 self.assertTrue(
@@ -509,6 +509,29 @@ class SourceTests(AiCase):
                     name, type="reminders", source=source, **({"name": "L"} if name == "save_item" else {})
                 )
                 self.assertIn("Look up your data", answer)
+
+    def test_the_rooms_of_the_house(self):
+        attrs = {"friendly_name": "Hall", "device_class": "temperature", "unit_of_measurement": "°C"}
+        states = [{"entity_id": "sensor.hall", "state": "18.1", "attributes": attrs}]
+
+        async def get(settings, path, *_):
+            return states if path == "states" else {}
+
+        places = AsyncMock(return_value="sensor.hall\tHall\tGround floor")
+        with patch.multiple("eink_studio.ha_client", _ha_api_get=get, _ha_template=places):
+            self.allow(**EVERYTHING)
+            self.assertEqual(self.call("find_sources", kind="rooms")["sources"][0]["id"], "sensor.hall")
+            made = self.call("save_item", type="rooms", name="House", source={"kind": "rooms"})
+            saved = self.client.get(f"/api/designs/{made['id']}").json()
+            self.assertEqual(saved["config"]["rooms"], "sensor.hall|Hall|Ground floor|15|21")
+            self.assertEqual(saved["config"]["readings"], "sensor.hall 18")
+            self.assertEqual(saved["source_refresh"]["interval_minutes"], 30)
+            # Which sensors it reads is part of the user's data, also in an item that is already there.
+            self.allow(**{**EVERYTHING, "sources": False})
+            mine = {"rooms": "sensor.hall|Mine"}
+            self.assertIn("Look up your data", self.call("save_item", item="House", values=mine))
+            self.assertIn("Look up your data", self.call("preview_item", item="House", values=mine))
+            self.assertIsInstance(self.call("save_item", item="House", values={"zone_colour": "red"}), dict)
 
 
 class McpTests(AiCase):

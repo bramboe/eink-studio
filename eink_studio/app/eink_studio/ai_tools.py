@@ -206,6 +206,7 @@ _TYPES = {
     "birthdays": (("people",), ()),
     "waste": (("events",), ("calendar", "feed")),
     "prices": ((), ("sensor",)),
+    "rooms": ((), ("rooms",)),
     "obsidian": ((), ("note",)),
     "combo": (("first", "second"), ()),
 }
@@ -217,7 +218,9 @@ _REFRESH = {
     "note": "obsidian",
     "feed": "ics",
     "rain": "rain",
+    "rooms": "rooms",
 }
+_WITHOUT_ID = ("feed", "rain", "rooms")
 _SOURCE_NAMES = {
     ("agenda", "calendar"): "Home Assistant calendar",
     ("agenda", "feed"): "ICS feed",
@@ -281,11 +284,12 @@ async def _refresh_of(call: Call, type_: str, source: dict, given: dict) -> tupl
         kinds = ", ".join(_TYPES[type_][1]) or "none: write its values yourself"
         raise ToolError(f'"{type_}" can follow these kinds of source: {kinds}.')
     call.need("sources")
-    if kind not in ("feed", "rain") and not id_:
+    if kind not in _WITHOUT_ID and not id_:
         raise ToolError("Give the id of the source, as find_sources lists it.")
     soon = kind == "rain" or given.get("period") == rain.PERIOD  # a shower does not wait for an hour
-    refresh = {"enabled": True, "interval_minutes": source.get("interval_minutes", 15 if soon else 60)}
-    refresh[_REFRESH[kind]] = True if kind in ("feed", "rain") else id_
+    usual = 15 if soon else 30 if kind == "rooms" else 60
+    refresh = {"enabled": True, "interval_minutes": source.get("interval_minutes", usual)}
+    refresh[_REFRESH[kind]] = True if kind in _WITHOUT_ID else id_
     name = _SOURCE_NAMES.get((type_, kind))
     return refresh, {"source": name} if name else {}
 
@@ -293,6 +297,8 @@ async def _refresh_of(call: Call, type_: str, source: dict, given: dict) -> tupl
 async def _compose(call: Call, type_: str, args: dict, item: dict | None) -> tuple[dict, dict | None]:
     """The values and the source of a new item, or of `item` with these changes."""
     given = _clean_values(type_, args.get("values") or {})
+    if type_ == "rooms" and {"rooms", "outdoor"} & set(given):
+        call.need("sources")  # these values say which sensors are read
     if type_ == "combo":
         for key in ("first", "second"):
             if key in given:
@@ -323,7 +329,7 @@ async def _compose(call: Call, type_: str, args: dict, item: dict | None) -> tup
     values.update({**named, **given})
     if not item and not follows:
         missing = [key for key in _TYPES[type_][0] if not given.get(key)]
-        if missing or type_ in ("weather", "obsidian", "prices"):
+        if missing or type_ in ("weather", "obsidian", "prices", "rooms"):
             raise ToolError(
                 f'A new "{type_}" needs '
                 + (f"values for {', '.join(missing)}" if missing else "a source")
@@ -517,6 +523,9 @@ async def describe_item_types(call: Call, args: dict) -> Answer:
                 "countdown until is a date like 2026-07-18. birthdays people and waste events are lines with a "
                 "date, day first: 'Emma 12-03-2018' or '5-1 Paper'. Without a year it comes back every year.",
                 "combo puts two items on one screen; first and second are names or IDs of items.",
+                "rooms, with a source of kind rooms, proposes the rooms of the house when you leave its values "
+                "out. To choose: lines like 'sensor.attic|Attic|Top floor|14|24' (id, name, floor, comfortable "
+                "from and to), the top of the house first. outdoor is the id of a sensor or weather service.",
             ],
         }
     )
@@ -617,12 +626,13 @@ async def save_item(call: Call, args: dict) -> Answer:
     "find_sources",
     "Find data to show",
     "Sensors, calendars, to-do lists and weather from Home Assistant, the calendar feed, and screen notes from "
-    "Obsidian. Use the id as source in save_item, or as entity in save_rule. The kinds feed and rain have no id; "
-    "rain is the rain of the next two hours at home, for a weather item with period 2 hours.",
+    "Obsidian. Use the id as source in save_item, or as entity in save_rule. The kinds feed, rain and "
+    "rooms need no id as source; rain is the rain of the next two hours at home, for a weather item with period "
+    "2 hours, and rooms lists what can tell the temperature of a room, for an item of type rooms.",
     {
         "kind": {
             "type": "string",
-            "enum": ["sensor", "calendar", "todo", "weather", "light", "note", "feed", "rain"],
+            "enum": ["sensor", "calendar", "todo", "weather", "light", "note", "feed", "rain", "rooms"],
         },
         "query": {"type": "string", "description": "Only names, areas and ids with this text"},
     },
@@ -642,6 +652,10 @@ async def find_sources(call: Call, args: dict) -> Answer:
         ]
     elif not call.settings.is_ha_app:
         raise ToolError("The app runs without Home Assistant, so there are no such sources.")
+    elif kind == "rooms":
+        keys = ("name", "area", "floor", "value", "unit", "outside")
+        choices = (await call.api("GET", "home-assistant/rooms"))["rooms"]
+        found = [{"id": c["entity_id"], **{key: c[key] for key in keys}} for c in choices]
     elif kind == "sensor":
         found = [
             {"id": s["entity_id"], **{key: s.get(key) for key in ("name", "area", "state", "value", "unit")}}
