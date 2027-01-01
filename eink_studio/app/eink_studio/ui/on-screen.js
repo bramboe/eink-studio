@@ -1,4 +1,4 @@
-import { touchFirst, $, state, enc, esc, icon, isPhoto, panelOf, isPortrait, itemPreview, isFrame, isWifi, splitShape, splitOf, base } from "./state.js";
+import { gapShare, groupOf, sameGroup, splitLook, touchFirst, $, state, enc, esc, icon, isPhoto, panelOf, isPortrait, itemPreview, isFrame, isWifi, splitShape, splitOf, base } from "./state.js";
 import { clock as time, dayTime } from "./times.js";
 import { api, json, toast, designById, playlistById, intervalLabel } from "./api.js";
 import { renderAll, refresh, setPage } from "./navigation.js";
@@ -9,6 +9,7 @@ import { openPlaylist } from "./playlists.js";
 import { openScreenPage } from "./screen-page.js";
 import { openItemEditor } from "./editor.js";
 import { closeBeside } from "./unsaved.js";
+import { openGroup } from "./groups.js";
 
 /* "On this screen": what the selected screen shows, and the ways to change it.
    Actions are grouped by kind so they do not all look alike:
@@ -78,9 +79,10 @@ export async function assign(assignment, targets = picked()) {
    previews it on the screen card; Use applies it. */
 export function picker(devices, mode = "content") {
   stopDemo(false);
+  const group = mode === "content" ? groupOf(devices) : null;
   const titles = { content: "Change content", temporary: "Show something now", split: "Split a photo" };
   const hints = {
-    content: `Choose what ${devices.length === 1 ? devices[0].name : devices.length + " screens"} should show.${touchFirst() ? "" : " Point at a choice to preview it on the screen."}`,
+    content: `Choose what ${group ? group.name : devices.length === 1 ? devices[0].name : devices.length + " screens"} should show.${touchFirst() ? "" : " Point at a choice to preview it on the screen."}`,
     temporary: "Shown for a while, then the screen goes back to its playlist or item.",
     split: `One photo across ${devices.length} screens, left to right in the order of the screens list.${new Set(devices.map(isPortrait)).size > 1 ? " For one picture that runs on, hang them all the same way: landscape or portrait." : ""}`,
   };
@@ -109,13 +111,15 @@ export function picker(devices, mode = "content") {
   const use = el("button", "btn pri", "Use"); use.type = "button"; use.disabled = true;
   // What of the photo shows is chosen in its editor, which opens on top; the cards here follow.
   const adjust = el("button", "btn", "Adjust crop"); adjust.type = "button"; adjust.disabled = true;
-  adjust.onclick = () => adjustSplit(selected, splitShape(devices[0], devices.length));
-  if (mode === "split") foot.append(adjust);
+  adjust.onclick = () => adjustSplit(selected, devices[0], devices.length, group?.gap_mm);
+  if (mode === "split" || group) foot.append(adjust);
+  // The screens of a group show a photo together, unless you want the same one on each.
+  const across = () => mode === "split" || !!group && kind === "item" && $(".duration select", dlg).value === "across";
   foot.append(use);
 
   function preview(row) {
     const item = kind === "playlist" ? designById(row.design_ids[0]) : row;
-    if (item) { state.preview = { item, split: mode === "split" }; renderScreens(); }
+    if (item) { state.preview = { item, split: across() && isPhoto(item) }; renderScreens(); }
   }
   function fill(type) {
     selected = null; kind = type; use.disabled = adjust.disabled = true; grid.replaceChildren(); state.preview = null; renderScreens();
@@ -142,7 +146,7 @@ export function picker(devices, mode = "content") {
         (type === "playlist" ? `<span class="meta">${row.design_ids.length} items · ${esc(intervalLabel(row.interval_seconds))}</span>` : "");
       card.onclick = () => {
         selected = row; preview(row); use.disabled = false;
-        adjust.disabled = !canAdjust(row);
+        adjust.disabled = kind === "playlist" || !across() || !canAdjust(row);
         for (const c of grid.children) c.setAttribute("aria-selected", String(c === card));
       };
       card.onpointerenter = card.onfocus = () => preview(row);
@@ -156,6 +160,11 @@ export function picker(devices, mode = "content") {
       const b = el("button", "", label); b.type = "button"; b.dataset.kind = type; b.setAttribute("role", "tab"); b.onclick = () => fill(type); tabs.append(b);
     }
   } else tabs.remove();
+  if (group) {
+    const box = $(".duration", dlg);
+    box.innerHTML = '<label class="fld"><span class="lbl">A photo goes</span><select class="in"><option value="across">Over the screens together</option><option value="each">On every screen, whole</option></select></label>';
+    $("select", box).onchange = () => { if (selected) { preview(selected); adjust.disabled = !across() || !canAdjust(selected); } };
+  }
   if (mode === "temporary") {
     const box = $(".duration", dlg);
     box.innerHTML = '<label class="fld"><span class="lbl">Show for</span><select class="in"><option value="hour">One hour</option><option value="manual">Until I return it</option></select></label>';
@@ -170,7 +179,7 @@ export function picker(devices, mode = "content") {
         undoToast("Showing " + selected.name + " for now.", () => command(devices[0], { action: "return" }));
       } else {
         const a = kind === "playlist" ? { type: kind, playlist_id: selected.id } : { type: kind, item_id: selected.id };
-        if (mode === "split") a.slice = { count: devices.length };
+        if (across() && isPhoto(selected)) a.slice = { count: devices.length };
         await assign(a, devices);
       }
       dlg.close();
@@ -182,12 +191,12 @@ export function picker(devices, mode = "content") {
 }
 /* A split photo is cut to the shape of the screens together; its editor shows where one screen ends and the next begins. */
 const canAdjust = item => (item?.template || "photo") === "photo" && !!item?.has_original;
-const adjustSplit = (item, shape) => openItemEditor(designById(item.id) || item, undefined, undefined, shape).catch(e => toast(e.message));
+const adjustSplit = (item, d, count, gap) => openItemEditor(designById(item.id) || item, undefined, undefined, splitShape(d, count), splitLook(d, gap)).catch(e => toast(e.message));
 function splitFact(dl, d, item) {
   const part = splitOf(d, item);
   if (!part) return false;
   const dd = fact(dl, "Source", `Part ${part.index + 1} of ${part.count} of one photo`);
-  if (canAdjust(item)) inlineLink(dd, "Adjust crop", () => adjustSplit(item, splitShape(d, part.count)));
+  if (canAdjust(item)) inlineLink(dd, "Adjust crop", () => adjustSplit(item, d, part.count, part.gap_mm));
   return true;
 }
 export async function command(d, data) { await post("devices/" + enc(d.id) + "/playback", data); await refresh("devices"); }
@@ -206,11 +215,11 @@ export function renderPanel() {
     panel.append(el("p", "hint", "Select a screen to see what it shows and change it."));
     return;
   }
-  const d = devices[0], single = devices.length === 1, pl = playlistById(base(d)?.playlist_id);
+  const d = devices[0], single = devices.length === 1, pl = playlistById(base(d)?.playlist_id), group = groupOf(devices);
 
   // Header: the screen(s) and actions about the screen itself.
   const head = el("header", "sp-head"), title = el("div", "sp-title grow");
-  title.append(el("span", "eyebrow", single ? "On this screen" : "Selected screens"), el("h2", "", single ? d.name : devices.length + " screens"));
+  title.append(el("span", "eyebrow", single ? "On this screen" : group ? "Group of " + devices.length + " screens" : "Selected screens"), el("h2", "", single ? d.name : group ? group.name : devices.length + " screens"));
   head.append(title);
   if (single) { const s = screenStatus(d); head.append(el("span", statusTone(s), s)); }
   const tools = el("div", "sp-tools"); head.append(tools);
@@ -220,6 +229,7 @@ export function renderPanel() {
   }
   if (single) button(tools, "Details", () => openScreenPage(d), "btn text", "expand").title = "Details";
   if (single) iconButton(tools, "Screen settings", "gear", () => openManage(d));
+  if (group) iconButton(tools, "Group settings", "gear", () => openGroup(group, devices));
   if (!(single && state.page === "home")) iconButton(tools, "Close", "x", () => { state.sel.clear(); state.preview = null; stopDemo(false); renderAll(); });
   panel.append(head);
 
@@ -249,6 +259,7 @@ export function renderPanel() {
         fact(dl, "Order", strip);
       }
     } else if (base(d)?.type === "item" && !splitFact(dl, d, designById(d.current_item?.id))) fact(dl, "Source", "A single item");
+    if (d.group) { const g = fact(dl, "Group", `${d.group.name}, ${d.group.index + 1} of ${d.group.count}`); inlineLink(g, "Select all", () => { state.sel = new Set(state.devices.filter(x => sameGroup(x, d)).map(x => x.id)); renderAll(); }); }
     const quiet = d.settings.quiet || {}, start = quiet.from || pl?.quiet_start, end = quiet.to || pl?.quiet_end;
     const q = fact(dl, "Quiet hours", start && end ? start + "–" + end : "Off"); inlineLink(q, "Edit", () => editQuiet(d));
     const n = state.rules.filter(r => r.enabled && r.target_device_ids?.includes(d.id)).length;
@@ -256,13 +267,15 @@ export function renderPanel() {
     if (n) inlineLink(r, "View", () => { state.ruleScreen = d.id; setPage("rules"); renderRules(); });
     fact(dl, "Status", [d.last_seen ? (d.available === false ? "Last seen " : "Seen ") + dayTime(d.last_seen) : "No check-in yet", d.battery_percent != null ? "battery " + d.battery_percent + "%" : "", isFrame(d) ? "over " + (isWifi(d) && d.last_link !== "bluetooth" ? "Wi-Fi" : "Bluetooth") : "simulated"].filter(Boolean).join(" · "));
   } else {
-    const names = el("div", "sp-names"); devices.forEach(x => names.append(el("span", "chip", x.name))); body.append(names);
+    if (group) body.append(wall(devices, group));
+    else { const names = el("div", "sp-names"); devices.forEach(x => names.append(el("span", "chip", x.name))); body.append(names); }
     const same = devices.every(x => JSON.stringify(base(x)) === JSON.stringify(base(d)));
     const item = designById(d.current_item?.id), part = splitOf(d, item);
     const together = part && devices.every(x => x.current_item?.id === item.id && splitOf(x, item)?.count === part.count);
     const dl = el("dl", "sp-facts"); body.append(dl);
     const dd = fact(dl, "Showing", together ? `${item.name}, split over ${part.count} screens` : same ? (pl ? "All play " + pl.name : "All show " + (d.current_item?.name || "nothing")) : "Different content");
-    if (together && canAdjust(item)) inlineLink(dd, "Adjust crop", () => adjustSplit(item, splitShape(d, part.count)));
+    if (together && canAdjust(item)) inlineLink(dd, "Adjust crop", () => adjustSplit(item, d, part.count, part.gap_mm));
+    if (group) { const g = fact(dl, "Space between", group.gap_mm ? group.gap_mm + " mm" : "None"); inlineLink(g, "Edit", () => openGroup(group, devices)); }
   }
 
   // A screen waiting to be cleared and removed: say so, and offer to keep it.
@@ -280,7 +293,7 @@ export function renderPanel() {
   // Action bar: changing what it shows. One primary, the rest lighter.
   const actions = el("div", "sp-actions"); panel.append(actions);
   button(actions, "Change content", () => picker(devices), "btn pri", "edit");
-  if (devices.length >= 2 && devices.length <= 4) button(actions, "Split a photo", () => picker(devices, "split"), "btn tint", "split");
+  if (!group && devices.length >= 2 && devices.length <= 4) button(actions, "Split a photo", () => picker(devices, "split"), "btn tint", "split");
   if (single) {
     if (d.override) button(actions, backLabel(d), () => command(d, { action: "return" }), "btn tint", "refresh");
     else button(actions, "Show something now", () => picker(devices, "temporary"), "btn tint", "show");
@@ -302,6 +315,19 @@ export function renderPanel() {
     }
     panel.append(sim);
   }
+}
+
+/* The screens of a group as they hang, with the space between them. */
+function wall(devices, group) {
+  const box = el("div", "sp-wall");
+  for (const d of devices) {
+    const view = screenView(d), part = el("figure", "sp-part" + (isPortrait(d) ? " portrait" : "")), img = el("img");
+    if (view.src) { img.alt = "What " + d.name + " shows now"; img.src = view.src; part.append(img); } else part.append(el("span", "hint", "Nothing yet"));
+    part.append(el("figcaption", "", d.name)); box.append(part);
+  }
+  const share = gapShare(splitLook(devices[0], group.gap_mm), isPortrait(devices[0]));
+  box.style.setProperty("--gap", 100 * share / (devices.length + share * (devices.length - 1)) + "%");
+  return box;
 }
 
 function editQuiet(d) {

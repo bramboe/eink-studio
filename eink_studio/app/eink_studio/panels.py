@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import math
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -54,6 +55,7 @@ PANELS: dict[str, dict] = {
         "name": "PicPak 4.2″",
         "model": "PicPak",
         "size": "4.2″",
+        "inches": 4.2,
         "width": 400,
         "height": 300,
         "colours": ["black", "white", "yellow", "red"],
@@ -71,6 +73,7 @@ PANELS: dict[str, dict] = {
         "name": "XIAO 13.3″ Spectra 6",
         "model": "XIAO ePaper 13.3″",
         "size": "13.3″",
+        "inches": 13.3,
         "width": 1600,
         "height": 1200,
         "colours": ["black", "white", "yellow", "red", "blue", "green"],
@@ -102,6 +105,11 @@ def panel_for(device: dict) -> dict:
 def panel_style(panel: dict, design: dict | None) -> str:
     """The colour style this item gets on this panel: its own where the inks are measured, else the one way."""
     return item_colour_style(design) if panel["palette"] else "classic"
+
+
+def gap_pixels(panel: dict, millimetres: float) -> int:
+    """How many of this panel's pixels go into a space beside it, from the size of the panel in inches."""
+    return round(millimetres * math.hypot(panel["width"], panel["height"]) / (panel["inches"] * 25.4))
 
 
 def public_panels() -> list[dict]:
@@ -324,13 +332,14 @@ def photo_picture(
     """A photo for a screen of `size` and `shape` with these `inks`: framed the way the user chose, adjusted,
     and, with a passe-partout, set in a mat (the mat itself is never adjusted, so it stays one clean colour).
     The measured colour style and the 16 shades have their own way to shrink a photo. `across` is how many
-    screens show it together; `size` is then that of all of them."""
+    screens show it together; `size` is then that of all of them, with the space between them."""
     image = image.convert("RGB")
     framing = (design.get("crop") or {}).get(f"{shape}-{across}" if across > 1 else shape)
+    aspect = size[0] / size[1] if across > 1 else SHAPES[shape]
     mat = design.get("mat")
     if not mat:
         return _adjusted(
-            _scaled(image.crop(crop_box(image.size, SHAPES[shape] * across, framing)), size, style),
+            _scaled(image.crop(crop_box(image.size, aspect, framing)), size, style),
             design.get("adjust"),
         )
     scale = float((mat.get("size") or {}).get(shape, MAT_DEFAULT_SIZE))
@@ -591,13 +600,14 @@ def design_shades(folder: Path, design: dict, orientation: str = "landscape") ->
 
 
 def wide_image(
-    folder: Path, design: dict, panel: dict, count: int, orientation: str = "landscape"
+    folder: Path, design: dict, panel: dict, count: int, orientation: str = "landscape", gap: int = 0
 ) -> tuple[Image.Image, bool]:
     """The item as one picture over `count` screens side by side, and whether it is a photo (dithered). A photo
-    is cut to that shape, the way the user framed it for this many screens; it is never stretched."""
+    is cut to that shape, the way the user framed it for this many screens; it is never stretched. Between two
+    screens is `gap` pixels of the picture that nobody sees."""
     portrait = orientation == "portrait"
     width, height = (panel["height"], panel["width"]) if portrait else (panel["width"], panel["height"])
-    size = (width * count, height)
+    size = (width * count + gap * (count - 1), height)
     template, original = design.get("template"), folder / "original.png"
     if design.get("type", "photo") == "photo" and original.is_file():
         source = Image.open(original).convert("RGB")
@@ -624,14 +634,17 @@ def design_slices(
     count: int,
     orientation: str = "landscape",
     only: int | None = None,
+    gap_mm: float = 0,
 ) -> list[PanelRender]:
-    """What each of `count` screens shows of an item split over them, from left to right; or `only` that one."""
-    image, photo = wide_image(folder, design, panel, count, orientation)
-    width, style = image.width // count, item_colour_style(design)
+    """What each of `count` screens shows of an item split over them, from left to right; or `only` that one.
+    With `gap_mm` of space between two pictures, that part is left out, so lines run on from frame to frame."""
+    gap = gap_pixels(panel, gap_mm)
+    image, photo = wide_image(folder, design, panel, count, orientation, gap)
+    width, style = (image.width + gap) // count - gap, item_colour_style(design)
     return [
         render_for(
             panel,
-            image.crop((index * width, 0, (index + 1) * width, image.height)),
+            image.crop((index * (width + gap), 0, index * (width + gap) + width, image.height)),
             photo,
             orientation == "portrait",
             style,

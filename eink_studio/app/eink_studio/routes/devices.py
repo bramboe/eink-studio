@@ -17,11 +17,13 @@ from eink_studio import (
     activity,
     battery_log,
     frame_network,
+    groups,
     insights,
     on_panel,
     panel_marks,
     photo16,
     playlist_turns,
+    together,
     wifi_frames,
 )
 from eink_studio.config import Settings
@@ -75,10 +77,14 @@ from eink_studio.scheduler import _detach_devices_from_playlists, _test_rule
 
 
 def build_router(
-    settings: Settings, waiting: wifi_frames.Waiting | None = None, updates: Updates | None = None
+    settings: Settings,
+    waiting: wifi_frames.Waiting | None = None,
+    updates: Updates | None = None,
+    pairing: groups.Pairing | None = None,
 ):
     waiting = waiting or wifi_frames.Waiting()
     updates = updates or Updates()
+    pairing = pairing or groups.Pairing()
     router = APIRouter()
 
     def read_item(design_id: str) -> dict | None:
@@ -625,13 +631,19 @@ def build_router(
                     or len(set(device_ids)) != len(device_ids)
                 ):
                     raise HTTPException(422, "Choose 2–4 unique screens, one for each image slice")
+                # A group knows its own order and the space between its frames.
+                group = groups.group_with(settings, device_ids) if split and not restore else None
+                device_ids = group["device_ids"] if group else device_ids
                 _detach_devices_from_playlists(settings, device_ids)
                 set_assignments(settings, device_ids, assignment)
                 devices = [get_device(settings, device_id) for device_id in device_ids]
                 for position, device in enumerate(devices):
-                    slice_info = (
-                        (split if restore else {"index": position, "count": len(devices)}) if split else None
-                    )
+                    slice_info = None
+                    if split and restore:
+                        slice_info = split
+                    elif split:
+                        slice_info = {"index": position, "count": len(devices)}
+                        slice_info = groups.part(group, device["id"]) if group else slice_info
                     display_item(
                         settings,
                         device["id"],
@@ -705,7 +717,7 @@ def build_router(
     @router.put("/api/devices/order")
     async def order_screens(payload: list = Body(...)) -> list:
         reorder_devices(settings, payload)
-        return get_devices(settings)
+        return await list_devices()
 
     async def validate_mapping(mapping: dict) -> None:
         if not isinstance(mapping, dict) or set(mapping) != {"single", "double", "long"}:
@@ -890,6 +902,11 @@ def build_router(
         if not wifi_frames.is_wifi_frame(device):  # those report their own check-ins
             checkin(settings, device_id)
         action = choice["action"]
+        if "try_action" not in payload and pairing.takes(device_id):
+            # Someone is making a group in the app: this press only says which frame is next.
+            activity.record(settings, device_id, "press", press=press, action="pair")
+            at = datetime.now(timezone.utc).isoformat()
+            return {"screen_id": device_id, "press": press, "action": "pair", "pressed_at": at}
         if "try_action" not in payload:
             activity.record(settings, device_id, "press", press=press, action=action)
             insights.pressed(settings, device_id, press, action)
@@ -967,6 +984,7 @@ def build_router(
         if not clear:
             wifi_frames.unlink(settings, device_id)
             remove_device(settings, device_id)
+            together.settle(settings)  # the others of its group share the picture without it
             return Response(status_code=204)
         now = datetime.now(timezone.utc)
         update_device(
@@ -1011,7 +1029,10 @@ def build_router(
         _write_schedule(settings.data_dir / "rules.json", rules)
         update_device(settings, device_id, {"removing": None, "pending": []})
         if removing.get("assignment"):
-            await assign_screens({"device_ids": [device_id], "assignment": removing["assignment"]})
+            await assign_screens(
+                {"device_ids": [device_id], "assignment": removing["assignment"]}, restore=True
+            )
+            together.settle(settings)
         return get_device(settings, device_id)
 
     @router.get("/api/devices/{device_id}/preview")
@@ -1089,4 +1110,5 @@ def build_router(
         return FileResponse(path, media_type="application/octet-stream", filename="picpak-frame.bin")
 
     router.press_button = press_button  # what a press does, also for the server the frames talk to
+    router.assign_screens = assign_screens
     return router

@@ -1,4 +1,4 @@
-import { esc, state, enc, $, $$, setField, panelOf, CONNECTIONS, isWifi, isFrame } from "./state.js";
+import { sameGroup, esc, state, enc, $, $$, setField, panelOf, CONNECTIONS, isWifi, isFrame } from "./state.js";
 import { api, json, toast } from "./api.js";
 import { dayTime, later } from "./times.js";
 import { askToClose, mayDrop } from "./unsaved.js";
@@ -11,7 +11,7 @@ import { openScreenPage } from "./screen-page.js";
 const gestureLabels = {single: "Single press", double: "Double press", long: "Long press"};
 const actionLabels = {next_item: "Next item", previous_item: "Previous item", show_item: "Show a specific item",
   switch_playlist: "Switch to playlist", toggle_pause: "Pause or resume playlist", show_status: "Show status",
-  refresh_now: "Refresh the content now", send_to_ha: "Send to Home Assistant", run_script: "Run a script", none: "Do nothing"};
+  refresh_now: "Refresh the content now", send_to_ha: "Send to Home Assistant", run_script: "Run a script", none: "Do nothing", pair: "Chose this frame for a group"};
 /* What "Connect over" offers for this screen, and what to know about it. */
 function connectionChoices(d) {
   const now = d.settings.connection, both = ["ble_wifi", "ble"].map(c => [c, CONNECTIONS[c]]);
@@ -71,11 +71,18 @@ export function checkinLine(d) {
   if (d.available === false) return `${what}The app last heard from it ${d.last_seen ? dayTime(d.last_seen) : "a while ago"}.`;
   return `${what}The frame is asleep until its next check-in${later(d.next_checkin) ? `, around ${dayTime(d.next_checkin)}` : ""}. Tap its button to wake it now.`;
 }
+/* The list of screens, with those of a group as one: a group moves as a whole. */
+function blocks() {
+  const rows = [];
+  for (const d of state.devices) if (sameGroup(d, rows.at(-1)?.[0])) rows.at(-1).push(d); else rows.push([d]);
+  return rows;
+}
+const blockOf = id => blocks().findIndex(row => row.some(d => d.id === id));
 async function moveScreen(id, target) {
-  const ids = state.devices.map(d => d.id);
-  ids.splice(ids.indexOf(id), 1);
-  ids.splice(target, 0, id);
-  state.devices = await api("devices/order", json("PUT", ids));
+  const rows = blocks(), from = blockOf(id);
+  if (from === target) { if (rows[from].length > 1) toast("The order within a group is in its settings."); return; }
+  rows.splice(target, 0, ...rows.splice(from, 1));
+  state.devices = await api("devices/order", json("PUT", rows.flat().map(d => d.id)));
   renderAll();
 }
 /* The screen itself: its name, its place and looking after it. What it shows and how it updates is on its own page. */
@@ -162,4 +169,4 @@ function openManage(device) {
   dialog.showModal();
 }
 
-export { batteryImpact, impactOf, connectionChoices, actionPairs, actionLabels,gestureLabels,pressScreen,options, openManage, moveScreen, assignmentFor, contentChoices };
+export { blockOf, batteryImpact, impactOf, connectionChoices, actionPairs, actionLabels,gestureLabels,pressScreen,options, openManage, moveScreen, assignmentFor, contentChoices };

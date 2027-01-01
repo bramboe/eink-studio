@@ -523,6 +523,35 @@ dialog::backdrop{background:rgba(0,0,0,.34)}
 }
 @container screen-panel (max-width:340px){.sp-tools .btn span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}}
 
+/* A group of screens: a bar above each of them, how they hang, and the window to make one */
+.group-bar{display:flex;align-items:center;gap:7px;width:100%;min-height:32px;margin:0 0 8px;padding:0 12px;border:0;border-radius:10px;background:var(--fill);color:var(--mute);font-size:12.5px;font-weight:600;text-align:left}
+.group-bar .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.group-bar .of{flex:none;font-weight:400}
+.group-bar svg{width:15px;height:15px;flex:none}
+.group-bar:hover,.group-bar[aria-pressed=true]{background:var(--chip);color:var(--primary)}
+.sp-wall{grid-column:1/-1;display:flex;gap:var(--gap,0);align-items:flex-start;max-width:680px}
+.sp-wall~.sp-facts{grid-column:1/-1}
+.sp-part{flex:1 1 0;min-width:0;margin:0;display:grid;gap:6px}
+.sp-part img,.sp-part>.hint{width:100%;aspect-ratio:4/3;object-fit:cover;image-rendering:pixelated;background:var(--paper);border-radius:3px;box-shadow:0 0 0 1px var(--line)}
+.sp-part.portrait img,.sp-part.portrait>.hint{aspect-ratio:3/4}
+.sp-part>.hint{display:grid;place-items:center;margin:0;color:#6d6f68}
+.sp-part figcaption{font-size:12.5px;color:var(--mute);text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.group-body{display:grid;gap:14px;padding:6px 20px 18px;overflow-y:auto}
+.group-body .hint{margin:-8px 2px 0}
+.group-say{margin:0}
+.group-row{list-style:none;display:flex;gap:10px;margin:0;padding:0}
+.group-row:empty,.group-more[hidden]{display:none}
+.group-row li{flex:0 1 150px;min-width:0;display:grid;gap:4px;justify-items:center}
+.group-pic{position:relative;width:100%;aspect-ratio:4/3;border-radius:6px;overflow:hidden;background:var(--paper);box-shadow:inset 0 0 0 1px var(--line)}
+.group-pic.portrait{aspect-ratio:3/4}
+.group-pic img{width:100%;height:100%;object-fit:cover;image-rendering:pixelated}
+.group-pic b{position:absolute;left:6px;top:6px;min-width:24px;height:24px;border-radius:12px;display:grid;place-items:center;background:var(--primary);color:var(--on-primary);font-size:13px}
+.group-row .nm{max-width:100%;font-size:13px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.group-tools{display:flex}
+.group-tools .hbtn:disabled{opacity:.3}
+.group-more{display:flex;flex-wrap:wrap;gap:8px}
+@media(max-width:600px){.group-row{gap:6px}.group-tools .hbtn{width:28px;padding:0}}
+
 /* Change content picker: thumbnails, clear tabs, one primary action */
 .picker-dialog{border:0;padding:0;border-radius:16px;background:var(--card);color:var(--fg);width:min(720px,calc(100vw - 24px));max-height:min(86vh,760px);box-shadow:var(--shadow)}
 .picker-dialog::backdrop{background:rgba(0,0,0,.34)}
@@ -542,6 +571,7 @@ dialog::backdrop{background:rgba(0,0,0,.34)}
 .choice-card[aria-selected="true"]{border-color:var(--primary);box-shadow:0 0 0 2px var(--primary)}
 .picker-foot{display:flex;align-items:flex-end;gap:8px;padding:12px 20px;border-top:1px solid var(--line)}
 .picker-foot .duration .fld{max-width:280px}
+@media(max-width:600px){.picker-foot{flex-wrap:wrap;justify-content:flex-end}.picker-foot .duration:not(:empty){flex:1 0 100%}.picker-foot .duration .fld{max-width:none}}
 
 /* Library cards: buttons keep one height, labels do not wrap */
 .i-foot{align-items:center}
@@ -1174,6 +1204,8 @@ body[data-page=playlists] .content-head [data-upload],body[data-page=playlists] 
 .preview-shape button.wide{display:flex;align-items:center;justify-content:center;gap:2px;padding-inline:10px}
 .panel.wide{aspect-ratio:var(--aspect)}
 .panel.wide::after{content:"";position:absolute;inset:0 -3px 0 0;z-index:1;pointer-events:none;background:repeating-linear-gradient(90deg,transparent 0 calc(100%/var(--across) - 3px),var(--rim) 0 calc(100%/var(--across)))}
+/* With space between the frames: a strip over the part of the photo that nobody sees. */
+.panel.wide.spaced::after{inset:0;background:repeating-linear-gradient(90deg,transparent 0 var(--part),rgba(20,22,22,.78) var(--part) var(--step))}
 .frame-row{display:flex;gap:8px;align-items:flex-start;justify-content:space-between}
 .frame-row .hint{margin:0}
 

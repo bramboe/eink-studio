@@ -447,6 +447,125 @@ def test_photo_framing(page, app_url):
 
 
 @pytest.mark.parametrize("width", (1280, 375))
+def test_a_group_is_made_by_pressing_the_frames_from_left_to_right(page, app_url, width):
+    """The presses give the order, the space between the frames is left out, and one photo goes over all of them."""
+    import io
+
+    from PIL import Image
+
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.set_viewport_size({"width": width, "height": 860})
+    buffer = io.BytesIO()
+    Image.linear_gradient("L").rotate(90).resize((1600, 600)).convert("RGB").save(buffer, format="JPEG")
+    photo = {"name": "p.jpg", "mimeType": "image/jpeg", "buffer": buffer.getvalue()}
+    r = page.request.post(app_url + "/api/designs", multipart={"name": "Wide view", "file": photo})
+    assert r.status == 201, r.text()
+
+    def press(screen):
+        r = page.request.post(f"{app_url}/api/devices/{screen}/press", data={"press": "single"})
+        return r.json()["action"]
+
+    page.goto(app_url)
+    page.locator("[data-page=home]:visible").click()
+    with page.expect_response("**/api/groups/pairing"):  # from here on it listens
+        page.get_by_role("button", name="Group screens").click()
+    window = page.locator(".group-dialog")
+    say, row = window.get_by_role("status"), window.locator(".group-row li")
+    expect(say).to_have_text("Choose the screen on the far left.")
+    expect(window.get_by_role("button", name="Save")).to_be_disabled()
+    assert press("simulator-red") == "pair"
+    expect(say).to_contain_text("Office is number 1.")
+    assert press("simulator") == "pair"
+    expect(row).to_have_text(["1Office", "2Living room"])
+    assert press("simulator") == "pair"
+    expect(say).to_have_text("Living room is number 2 already.")
+    window.locator("[name=name]").fill("Above the sofa")
+    window.get_by_label("Space between the pictures").fill("40")
+    with page.expect_response(lambda r: r.url.endswith("/pairing") and r.request.method == "DELETE"):
+        window.get_by_role("button", name="Save").click()
+    expect(window).to_have_count(0)
+
+    # It is selected, and its screens hang together in the list.
+    panel = page.locator("#on-screen")
+    expect(panel.get_by_role("heading", name="Above the sofa")).to_be_visible()
+    expect(panel).to_contain_text("40 mm")
+    names = page.locator("#screen-list .device .nm")
+    expect(names).to_have_text(["Office", "Living room", "Kitchen", "Bedroom"])
+    panel.get_by_role("button", name="Change content").click()
+    picker = page.locator(".picker-dialog")
+    picker.get_by_role("option", name="Wide view").click()
+    for button in ("Cancel", "Adjust crop", "Use"):
+        box = picker.get_by_role("button", name=button, exact=True).bounding_box()
+        assert box["x"] >= 0 and box["x"] + box["width"] <= width
+    picker.get_by_role("button", name="Adjust crop").click()
+    editor = page.locator("#editor")
+    expect(editor.locator(".panel.wide.spaced.framing")).to_be_visible()
+    box = framed_photo(page)
+    # Two pictures of 4:3 and 40 mm between them, of which one is 85 mm wide.
+    assert abs(box["width"] / box["height"] - 4 / 3 * (2 + 40 / 85.3)) < 0.06
+    page.locator("#close-editor").click()
+    picker.get_by_role("button", name="Use", exact=True).click()
+    expect(panel).to_contain_text("Wide view, split over 2 screens")
+    devices = page.request.get(app_url + "/api/devices").json()
+    parts = [
+        (d["id"], d["assignment"]["slice"]["index"], d["assignment"]["slice"]["gap_mm"]) for d in devices[:2]
+    ]
+    assert parts == [("simulator-red", 0, 40), ("simulator", 1, 40)]
+    assert press("simulator") == "next_item"  # the window is closed, so the button does its own work
+
+    # One screen of the group can still be looked at alone, and leads back to the group.
+    page.locator("#screen-list .device").nth(1).click()
+    expect(panel).to_contain_text("Above the sofa, 2 of 2")
+    panel.get_by_role("button", name="Select all").click()
+    expect(panel.get_by_role("heading", name="Above the sofa")).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    assert not errors
+
+
+def test_a_group_is_put_in_order_by_hand_and_ended(page, app_url):
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.set_viewport_size({"width": 1280, "height": 860})
+    page.goto(app_url)
+    page.locator("[data-page=home]:visible").click()
+    page.get_by_role("button", name="Group screens").click()
+    window = page.locator(".group-dialog")
+    row = window.locator(".group-row li")
+    for name in ("Living room", "Kitchen", "Bedroom"):
+        window.get_by_role("button", name="Add " + name).click()
+    expect(window.locator("[name=name]")).to_have_value("Living room + Kitchen + Bedroom")
+    window.get_by_role("button", name="Move Bedroom to the left").click()
+    window.get_by_role("button", name="Take Living room out").click()
+    expect(row).to_have_text(["1Bedroom", "2Kitchen"])
+    # Closing it asks first, because there is something to lose.
+    page.once("dialog", lambda dialog: dialog.dismiss())
+    window.get_by_role("button", name="Cancel").click()
+    expect(window).to_be_visible()
+    window.get_by_role("button", name="Save").click()
+    names = page.locator("#screen-list .device .nm")
+    expect(names).to_have_text(["Living room", "Bedroom", "Kitchen", "Office"])
+
+    # The whole group moves, also when you move one of its screens.
+    page.locator("#screen-list .device").nth(2).press("Alt+ArrowUp")
+    expect(names).to_have_text(["Bedroom", "Kitchen", "Living room", "Office"])
+
+    bar = page.get_by_role("button", name="Select the group Bedroom + Kitchen, this is screen 2 of 2")
+    bar.click()
+    expect(bar).to_have_attribute("aria-pressed", "true")
+    page.locator("#on-screen").get_by_role("button", name="Group settings").click()
+    window.get_by_role("button", name="Move Kitchen to the left").click()
+    window.get_by_role("button", name="Save").click()
+    expect(names).to_have_text(["Kitchen", "Bedroom", "Living room", "Office"])
+    page.locator("#on-screen").get_by_role("button", name="Group settings").click()
+    page.once("dialog", lambda dialog: dialog.accept())
+    window.get_by_role("button", name="End group").click()
+    expect(page.locator(".group-bar")).to_have_count(0)
+    expect(names).to_have_count(4)
+    assert not errors
+
+
+@pytest.mark.parametrize("width", (1280, 375))
 def test_a_photo_split_over_screens_gets_a_crop_of_its_own(page, app_url, width):
     """Picked for two screens, cropped for the two together before it is sent, and adjusted again afterwards."""
     import io
@@ -1514,7 +1633,7 @@ def test_an_open_page_follows_the_frame(page, app_url):
         route.fulfill(json=rows)
 
     page.route("**/api/devices", devices)
-    page.clock.install()
+    page.clock.install(time=datetime(2026, 12, 31, 9, 30, tzinfo=timezone.utc))  # the day of its check-ins
     page.goto(app_url)
     expect(page.locator("#greeting")).to_be_visible()
     screen = page.evaluate("fetch('api/devices').then(r => r.json()).then(d => d[0].id)")

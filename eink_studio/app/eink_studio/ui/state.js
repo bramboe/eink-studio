@@ -50,7 +50,7 @@ const typeInfo = id => TYPES[id] || { label: id.replace(/_/g, " "), plural: id.r
 const isPhoto = item => typeOf(item) === "photo" || item.type === "photo";
 
 /* A screen's profile (panel size, colours, connections, button), from /api/info. */
-const PICPAK = { id: "picpak_42", name: "PicPak 4.2″", model: "PicPak", size: "4.2″", width: 400, height: 300, colours: ["black", "white", "yellow", "red"], colour_label: "4 colours", connections: ["ble", "ble_wifi"], button: true, case_colours: true };
+const PICPAK = { id: "picpak_42", name: "PicPak 4.2″", model: "PicPak", size: "4.2″", inches: 4.2, width: 400, height: 300, colours: ["black", "white", "yellow", "red"], colour_label: "4 colours", connections: ["ble", "ble_wifi"], button: true, case_colours: true };
 const panelById = id => state.info?.panels?.find(p => p.id === (id || "picpak_42")) || PICPAK;
 const panelOf = d => panelById(d?.panel);
 /* The colour style is measured for PicPak panels only: it matters while you have a PicPak, or no screen yet. */
@@ -64,6 +64,15 @@ const shapeOf = d => isPortrait(d) ? "portrait" : "landscape";
 const splitShape = (d, count) => `${shapeOf(d)}-${count}`;
 const splitOf = (d, item) => [d.assignment, d.override?.assignment].find(a => a?.slice && a.item_id === item?.id)?.slice;
 const splitShapes = item => [...new Set(state.devices.filter(d => splitOf(d, item)).map(d => splitShape(d, splitOf(d, item).count)))];
+/* Screens that hang side by side as one: each knows its group, and the list has them together, left to right. */
+const sameGroup = (a, b) => !!a?.group && a.group.group === b?.group?.group;
+/* The group that exactly these screens make up, or null. */
+const groupOf = devices => devices.length > 1 && devices[0].group?.count === devices.length && devices.every(d => sameGroup(d, devices[0])) ? devices[0].group : null;
+/* How the screens of a split photo hang: the space between two pictures, and the kind of panel it is measured on. */
+const splitLook = (d, gap) => ({ gap: gap || 0, panel: d.panel || "picpak_42" });
+const splitLooks = item => Object.fromEntries(state.devices.filter(d => splitOf(d, item)).map(d => [splitShape(d, splitOf(d, item).count), splitLook(d, splitOf(d, item).gap_mm)]));
+/* That space as a part of the width of one picture (the server: panels.gap_pixels). */
+const gapShare = ({ gap, panel }, portrait) => { const p = panelById(panel); return gap * Math.hypot(p.width, p.height) / (p.inches * 25.4) / (portrait ? p.height : p.width); };
 /* An item's picture as screen d shows it: its own shape and panel (the library picture for a landscape PicPak). */
 const itemPreview = (item, d) => {
   const id = typeof item === "string" ? item : item?.id, q = new URLSearchParams();
@@ -115,7 +124,7 @@ const isFrame = d => !!d.ble_address || isWifi(d);
 const connectionOf = d => d.ble_address ? "Bluetooth" : isWifi(d) && !d.bluetooth ? "Wi-Fi" : CONNECTIONS[d.settings.connection] || "Bluetooth";
 const INK_HEX = { black: "#17171a", white: "#f4f3ee", red: "#d8342a", yellow: "#f2c230", blue: "#2f5fb3", green: "#2f8a4c" };
 
-export { base, isWifi, isFrame, connectionOf, startImage, panelImage, ago, itemTrouble, upToDate, $, state, plural, icon, esc, $$, setField, enc, HOUSINGS, touchFirst, TILE_TYPES, typeInfo, typeOf, TYPES, isPhoto, pointer, panelOf, panelById, hasPicPak, hasOtherPanel, isPortrait, ORIENTATIONS, shapeOf, splitShape, splitOf, splitShapes, itemPreview, previewV, itemOriginal, usualShape, itemScreen, CONNECTIONS, INK_HEX };
+export { sameGroup, groupOf, splitLook, splitLooks, gapShare, base, isWifi, isFrame, connectionOf, startImage, panelImage, ago, itemTrouble, upToDate, $, state, plural, icon, esc, $$, setField, enc, HOUSINGS, touchFirst, TILE_TYPES, typeInfo, typeOf, TYPES, isPhoto, pointer, panelOf, panelById, hasPicPak, hasOtherPanel, isPortrait, ORIENTATIONS, shapeOf, splitShape, splitOf, splitShapes, itemPreview, previewV, itemOriginal, usualShape, itemScreen, CONNECTIONS, INK_HEX };
 
 /* The version in an item's preview address: it changes when the item changes or is rendered again. */
 const previewV = item => encodeURIComponent((item?.updated_at || "") + (item?.rendered_at ? "~" + item.rendered_at : ""));

@@ -134,7 +134,7 @@ Sources: [PicPak BLE protocol gist](https://gist.github.com/andycopley/a44654da2
 
 **MVP:** device entities for battery, signal, last seen, next wake, online state, configurable wake interval, and firmware update; short/long/double button events; `eink_studio.show` for an image, URL, media source, camera snapshot, or text; per-frame notification entity; photos from folders or Immich, HA dashboard screenshots, text/template cards; preview in four colours before sending.
 
-**Later:** IMU events and rotation, 12 MiB local photo cache (about 400 frames of 30 KiB), quiet hours and schedules, multi-frame groups/triptychs, and blueprints for doorbell snapshots, washer completion, and morning weather.
+**Later:** IMU events and rotation, 12 MiB local photo cache (about 400 frames of 30 KiB), quiet hours and schedules, and blueprints for doorbell snapshots, washer completion, and morning weather.
 
 ### 4. Restore
 
