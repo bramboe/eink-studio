@@ -581,8 +581,7 @@ def test_a_group_goes_through_a_playlist_together(page, app_url, width):
     assert now() == [("Words", False)] * 2
     page.request.post(f"{app_url}/api/devices/simulator-white/press", data={"press": "single"})
     assert now() == [("First", False)] * 2
-    page.reload()
-    page.locator("[data-page=home]:visible").click()
+    page.reload()  # it opens on the screens again
     page.locator("#screen-list .group-bar").first.click()
     panel.get_by_role("button", name="Pause").click()
     expect(panel.get_by_role("button", name="Resume")).to_be_visible()
