@@ -6,6 +6,7 @@ import io
 import json
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import zipfile
@@ -298,6 +299,40 @@ class NotTrusted(unittest.TestCase):
         self.assertEqual(reply.status_code, 413)
         with patch.object(library_file, "PART", 4):
             self.assertEqual(client.put("/api/library/import", content=b"abcde").status_code, 413)
+
+    def test_the_last_file_is_gone_before_a_new_one_may_come(self):
+        """The worker once said it was done and then removed the file, which could be the next one already."""
+        path, unlink = self.home.data / "library-import.zip", Path.unlink
+        note = [{"id": SOME, "name": "Note", "template": "text", "config": {"title": "Hi"}}]
+        for end, broken in (("done", None), ("failed", RuntimeError("no"))):
+            removing, go_on = threading.Event(), threading.Event()
+            self.addCleanup(go_on.set)
+
+            def held(which, missing_ok=False, removing=removing, go_on=go_on):
+                if which == path:
+                    removing.set()
+                    go_on.wait(10)
+                unlink(which, missing_ok=missing_ok)
+
+            with (
+                self.subTest(end),
+                patch.object(Path, "unlink", held),
+                patch.object(library_file, "bring_in", side_effect=broken, wraps=library_file.bring_in),
+                patch.object(library_file, "_LOGGER") as log,
+            ):
+                self.assertEqual(self.home.send(packed(note)).status_code, 202)
+                self.assertTrue(removing.wait(10))
+                self.assertEqual(self.home.get("library/import")["state"], "working")
+                reply = self.home.client.put("/api/library/import?offset=0", content=b"abc")
+                self.assertEqual(reply.status_code, 409)
+                self.assertIn("being added already", reply.json()["detail"])
+                go_on.set()
+                while (state := self.home.get("library/import"))["state"] == "working":
+                    time.sleep(0.05)
+                self.assertEqual(state["state"], end)
+                self.assertEqual(log.exception.called, end == "failed")
+                self.assertFalse(path.exists())
+            self.assertEqual(self.home.bring(packed(note))["items"], 1)
 
 
 if __name__ == "__main__":
