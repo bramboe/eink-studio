@@ -187,6 +187,7 @@ class BuilderApiTests(unittest.TestCase):
                 "birthdays",
                 "waste",
                 "prices",
+                "rooms",
                 "weather",
                 "combo",
             },

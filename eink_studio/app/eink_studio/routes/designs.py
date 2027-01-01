@@ -163,7 +163,9 @@ def build_router(settings: Settings):
         dynamic_sources = _parse_source_refresh(source_refresh, template_id)
         if dynamic_sources:
             if (
-                dynamic_sources.get("weather_entity") or dynamic_sources.get("calendar_entity")
+                dynamic_sources.get("weather_entity")
+                or dynamic_sources.get("calendar_entity")
+                or dynamic_sources.get("rooms")
             ) and not settings.supervisor_token:
                 raise HTTPException(
                     422, "Home Assistant entities for refresh are available only in HA app mode"
@@ -403,6 +405,7 @@ def build_router(settings: Settings):
                 or source_refresh.get("calendar_entity")
                 or source_refresh.get("sensor_entity")
                 or source_refresh.get("todo_entity")
+                or source_refresh.get("rooms")
             )
             and not settings.supervisor_token
         ):

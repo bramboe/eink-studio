@@ -136,6 +136,7 @@ WORDED = {
     "obsidian",
     "prices",
     "reminders",
+    "rooms",
     "sensor",
     "waste",
     "weather",

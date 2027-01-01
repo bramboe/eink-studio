@@ -31,6 +31,18 @@ Reminders and weekly-menu items can refresh from a selected `todo` entity. The a
 
 Sensor items can refresh from a selected `sensor` entity. The entity state, friendly name, unit, and device class are copied into the design configuration before the flat-colour template is rendered. The feature is available in Home Assistant app mode.
 
+## The temperature of every room
+
+A *Room temperatures* item shows all rooms on one scale. For a new item the app proposes the rooms: one source for every area in Home Assistant that has a temperature, with the name of the area, its floor, and a comfort zone that suits the name ("Bedroom" gets 16–19°, "Bathroom" 20–24°; English, Dutch and German names are known). You can rename, move, add and leave out rooms and change every zone. Without areas in Home Assistant there is no proposal, and you add the rooms yourself.
+
+- **Which sources.** `sensor` entities with the device class `temperature`, and `climate` entities with a `current_temperature`, for rooms where only the thermostat knows. A sensor goes before a thermostat. Names that tell the temperature of a thing, such as a window, a fridge or a printer, are not proposed; they are in the list under *Other sensors*. Outside comes from a sensor in the garden or from a weather service.
+- **What is asked.** One `GET /api/states` per refresh, for the whole house. The areas and floors are read through a template, only to propose and to choose.
+- **When the screen changes.** Rooms are rounded to half a degree, outside to a whole one. A reading keeps the value it had until it is 0.35° away from it, so a room that hovers between two values does not refresh the screen each time. The default interval is 30 minutes.
+- **What is missing.** A room whose sensor says nothing shows *no reading*. When no room at all has a temperature, such as just after a restart of Home Assistant, the last image stays and the app asks again soon.
+- **°F.** A home that counts in °F gets zones and a scale in °F, and whole degrees. A sensor in the other unit is converted.
+
+The scale runs from 14° to 24° and grows, up to 10–30°, when a room is outside it. Beyond that a number stands at the end of the scale and still tells the real temperature. Half a screen, in a combination, is too small for a scale: there the rooms are a list, with the same colours.
+
 ## Direct ICS feed
 
 Connect the feed once in Settings, under Sources; an agenda item then offers it under "Events from", with or without Home Assistant. The feed is an `https://`, `http://`, or `webcal://` address. The `webcal://` scheme is converted to HTTPS. The feed is tested when connected. An agenda item reads the period chosen under Show and can refresh every 15 minutes to 24 hours. The URL, including any secret query parameter, is stored locally in `ics-source.json` with mode `0600` and is not returned by a status endpoint. Redirects are rejected and responses are limited to 2 MB.

@@ -199,6 +199,20 @@ class RoundTrip(unittest.TestCase):
         self.assertIsNone(made["source_refresh"])
         self.assertEqual(made["config"]["items"], "Milk")
 
+    def test_rooms_without_home_assistant(self):
+        item = {
+            "id": SOME,
+            "name": "House",
+            "template": "rooms",
+            "config": {"rooms": "sensor.hall|Hall||15|21", "readings": "sensor.hall 18"},
+            "source_refresh": {"enabled": True, "interval_minutes": 30, "rooms": True},
+        }
+        home = Home(self)
+        self.assertEqual(home.bring(packed([item]))["without_source"], 1)
+        made = home.get("designs")[0]
+        self.assertIsNone(made["source_refresh"])
+        self.assertEqual(made["config"]["readings"], "sensor.hall 18")
+
 
 class NotTrusted(unittest.TestCase):
     def setUp(self):

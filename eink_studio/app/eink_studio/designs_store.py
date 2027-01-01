@@ -65,7 +65,8 @@ def _parse_values(raw: str) -> dict:
     if len(value) > 30 or any(
         not isinstance(key, str)
         or not isinstance(item, (str, int, float, bool, type(None)))
-        or len(str(item)) > {"objects": 200_000, "content": 40_000}.get(key, 1000)
+        or len(str(item))
+        > {"objects": 200_000, "content": 40_000, "rooms": 6000, "readings": 4000}.get(key, 1000)
         for key, item in value.items()
     ):
         raise HTTPException(422, "Template values contain oversized or invalid fields")
@@ -126,6 +127,10 @@ def _parse_source_refresh(raw: str, template_id: str) -> dict | None:
         if value["rain"] is not True or template_id != "weather":
             raise HTTPException(422, "Only a weather item can follow the rain")
         refresh["rain"] = selected = True
+    if value.get("rooms", False) is not False:  # the item itself says which sensors, one per room
+        if value["rooms"] is not True or template_id != "rooms":
+            raise HTTPException(422, "Only an item with room temperatures can follow rooms")
+        refresh["rooms"] = selected = True
     note = value.get("obsidian")
     if note not in (None, ""):
         if template_id not in ("obsidian", "weekly_menu") or not isinstance(note, str) or len(note) > 500:

@@ -328,6 +328,26 @@ TEMPLATE_SPECS = (
         ],
     },
     {
+        "id": "rooms",
+        "name": "Room temperatures",
+        "description": "The temperature of every room on one scale, and whether that is comfortable there.",
+        "needs_image": False,
+        "type": "rooms",
+        "live": True,
+        "fields": [
+            _f("rooms", "Rooms", "", multiline=True),
+            _f("outdoor", "Outside", ""),
+            *_style(
+                *_BODY,
+                _f("zone_colour", "Comfortable", "yellow"),
+                _f("warm_colour", "Too warm", "red"),
+                _f("cold_colour", "Too cold", "black"),
+                _f("typeface", "Typeface", "Outfit"),
+                _f("weight", "Weight", "bold"),
+            ),
+        ],
+    },
+    {
         "id": "sensor",
         "name": "Sensor",
         "description": "A value from any Home Assistant entity.",
@@ -1099,6 +1119,11 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
 
     if template_id == "countdown":
         dates.draw_countdown(draw, values, ink, background)
+        return canvas
+    if template_id == "rooms":
+        from .rooms import draw_rooms
+
+        draw_rooms(draw, values, ink, background)
         return canvas
     if template_id in {"birthdays", "waste", "prices"}:
         paint = {"birthdays": dates.draw_birthdays, "waste": dates.draw_waste, "prices": dates.draw_prices}

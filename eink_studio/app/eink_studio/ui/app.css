@@ -1302,6 +1302,8 @@ body[data-page=playlists] .content-head [data-upload],body[data-page=playlists] 
 .pl-open small{font-size:12px;color:var(--mute)}
 .pl-open svg{flex:none;transition:transform .15s}
 .pl-open[aria-expanded="true"] svg{transform:rotate(180deg)}
+.rooms-field{display:grid;gap:10px}
+.rooms-field [data-add]{justify-self:start}
 .pl-options{display:grid;gap:12px;padding:10px 8px 8px}
 .pl-options .fld{background:var(--card)}
 .pl-options input.in{width:100%;height:auto}

@@ -77,6 +77,9 @@ _DUTCH = {
     "Put it out tonight": "Vanavond buiten zetten",
     "Nothing to put out": "Niets om buiten te zetten",
     "Electricity": "Stroom",
+    "Outside": "Buiten",
+    "No rooms yet": "Nog geen kamers",
+    "no reading": "geen meting",
     "No prices yet": "Nog geen prijzen",
     "Cheapest {}": "Goedkoopst {}",
     "Highest {}": "Duurst {}",
@@ -186,6 +189,11 @@ def weekday(index: int) -> str:
 def when(text: str) -> str:
     """A day of a forecast ("Today", "Mon"), or a time, which stays as it is."""
     return weekday(_DAYS["en"].index(text)) if text in _DAYS["en"] else word(text)
+
+
+def decimal(number: str) -> str:
+    """A number such as "21.5" as the chosen language writes it."""
+    return number.replace(".", ",") if _chosen == "nl" else number
 
 
 def day_month(day: date) -> str:

@@ -179,7 +179,9 @@ def _source(settings: Settings, item: dict) -> tuple[dict | None, bool]:
         found = _parse_source_refresh(json.dumps(wanted), item["template"])
     except HTTPException:
         return None, True
-    entities = any(found.get(f"{kind}_entity") for kind in ("weather", "calendar", "sensor", "todo"))
+    entities = found.get("rooms") or any(
+        found.get(f"{kind}_entity") for kind in ("weather", "calendar", "sensor", "todo")
+    )
     if (entities and not settings.supervisor_token) or (found["ics"] and not load_ics_url(settings.data_dir)):
         return None, True
     return found, False

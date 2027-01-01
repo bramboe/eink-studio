@@ -6,7 +6,7 @@ import re
 from datetime import date, datetime, time, timedelta, timezone
 
 from . import templates as t
-from .words import day_month, weekday, word
+from .words import day_month, decimal, weekday, word
 
 _MIDDLE = {"valign": "middle"}
 _CENTRE = {"align": "center", "valign": "middle"}
@@ -245,8 +245,7 @@ def draw_waste(draw, values: dict, ink, paper, header, header_ink) -> None:
 
 
 def _price(value: float, currency: str) -> str:
-    amount = f"{abs(value):.2f}"
-    amount = amount.replace(".", ",") if word("Today") == "Vandaag" else amount
+    amount = decimal(f"{abs(value):.2f}")
     return f"{'-' if value < 0 and float(f'{abs(value):.2f}') else ''}{currency}{amount}"
 
 

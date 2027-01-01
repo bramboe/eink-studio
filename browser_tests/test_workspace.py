@@ -1157,6 +1157,113 @@ def test_weather_and_a_frame_that_hides_its_colour(page, app_url):
     assert not errors, errors
 
 
+def test_the_temperature_of_every_room(page, app_url):
+    """Home Assistant itself is faked in the browser: only the editor is under test here."""
+    errors, asked = [], []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.set_viewport_size({"width": 1280, "height": 900})
+    warm = {"sensor.attic": "15.5", "sensor.bed": "17.5", "sensor.hall": "14.5", "sensor.shed": "4"}
+    house = [("sensor.attic", "Attic", "Top floor", 5, 26), ("sensor.bed", "Bedroom", "First floor", 16, 19)]
+    house += [("sensor.hall", "Hall", "Ground floor", 15, 21)]
+
+    def choice(source, room, floor, low, high, likely=True):
+        named = {
+            "entity_id": source,
+            "name": f"{room} temperature",
+            "area": room,
+            "floor": floor,
+            "room": room,
+        }
+        found = {"value": warm[source], "unit": "°C", "low": low, "high": high}
+        return {**named, **found, "outside": False, "likely": likely}
+
+    def info(route):
+        answer = route.fetch()
+        route.fulfill(response=answer, json={**answer.json(), "mode": "ha_app"})
+
+    def choices(route):
+        weather = {"entity_id": "weather.home", "name": "Home", "area": "", "value": "3", "unit": "°C"}
+        found = [*(choice(*room) for room in house), choice("sensor.shed", "Shed", "", 5, 26, False)]
+        route.fulfill(json={"unit": "°C", "rooms": found, "outdoor": [weather]})
+
+    def fill(route):
+        sent = route.request.post_data_json
+        values = sent["values"]
+        asked.append((sent["refresh"], sent["picked"]))
+        if sent["picked"] and not values["rooms"]:
+            values["rooms"] = "\n".join("|".join(map(str, room)) for room in house)
+            values["outdoor"] = "weather.home"
+        sources = [line.split("|")[0] for line in values["rooms"].splitlines()]
+        said = [f"{source} {warm[source]}" for source in sources]
+        said += ["weather.home 3"] if values["outdoor"] else []
+        route.fulfill(json={**values, "unit": "°C", "readings": "\n".join(said)})
+
+    page.route("**/api/info", info)
+    page.route("**/api/home-assistant/rooms", choices)
+    page.route("**/api/home-assistant/fill", fill)
+    page.goto(app_url)
+    _open_editor(page, "rooms")
+    field, rows = page.locator(".rooms-field"), page.locator(".rooms-field .pl-item")
+    expect(page.locator("#item-name")).to_have_value("Room temperatures")
+    expect(rows.locator("b")).to_have_text(["Attic", "Bedroom", "Hall"])
+    expect(rows.locator("small").nth(2)).to_have_text("14.5° · comfortable 15–21° · Ground floor")
+    expect(field.locator("[data-outdoor] button")).to_have_text("Home")
+    expect(page.locator("#live-refresh")).to_be_checked()
+    expect(page.locator("#live-interval")).to_have_value("30")
+    expect(page.locator("#live-hint")).to_contain_text("half a degree")
+    assert asked == [({"rooms": True}, True)]
+    # A name and a comfort zone of your own need no new temperatures.
+    rows.nth(1).locator(".pl-open").click()
+    rows.nth(1).get_by_label("Name").fill("Our | room")
+    rows.nth(1).get_by_label("Comfortable to").fill("18.5")
+    expect(rows.locator("b").nth(1)).to_have_text("Our room")
+    expect(rows.locator("small").nth(1)).to_have_text("17.5° · comfortable 16–18.5° · First floor")
+    expect(rows.nth(1).locator(".entity button")).to_have_text("Bedroom temperature")
+    # Order: with the keys, and by dragging.
+    rows.nth(1).locator(".pl-grip").press("ArrowUp")
+    expect(rows.locator("b")).to_have_text(["Our room", "Attic", "Hall"])
+    expect(rows.first.locator(".pl-grip")).to_be_focused()
+    last = rows.nth(2).locator(".pl-grip")
+    last.scroll_into_view_if_needed()  # the mouse does not scroll by itself
+    grip, top = last.bounding_box(), rows.first.bounding_box()
+    page.mouse.move(grip["x"] + 10, grip["y"] + 20)
+    page.mouse.down()
+    page.mouse.move(grip["x"] + 10, top["y"] + 4, steps=8)
+    page.mouse.up()
+    expect(rows.locator("b")).to_have_text(["Hall", "Our room", "Attic"])
+    assert len(asked) == 1
+    # Another room has a temperature to ask for, and the one that is there already is not offered again.
+    rows.nth(2).locator(".pl-out").click()
+    field.get_by_role("button", name="Add a room").click()
+    menu = page.locator(".entity-menu")
+    expect(menu.locator(".mi .t")).to_have_text(["Attic temperature", "Shed temperature"])
+    expect(menu.locator(".mh")).to_have_text(["Of a room", "Other sensors"])
+    menu.locator(".mi", has_text="Shed").click()
+    expect(rows.locator("b")).to_have_text(["Hall", "Our room", "Shed"])
+    expect(rows.locator("small").nth(2)).to_have_text("4° · comfortable 5–26°")
+    field.locator("[data-outdoor] button").click()
+    menu.locator(".mi", has_text="Not on the screen").click()
+    expect(field.locator("[data-outdoor] button")).to_have_text("Not on the screen")
+    page.wait_for_function("() => document.querySelector('#item-status').textContent === ''")
+    assert asked[1:] == [({"rooms": True}, False)] * 2
+    values = page.evaluate(
+        "() => ['rooms', 'outdoor'].map(n => document.querySelector(`#item-fields [name=${n}]`).value)"
+    )
+    lines = ["sensor.hall|Hall|Ground floor|15|21", "sensor.bed|Our room|First floor|16|18.5"]
+    assert values == ["\n".join([*lines, "sensor.shed|Shed||5|26"]), ""]
+    # Closing asks first, because there is work of yours in it.
+    page.once("dialog", lambda dialog: dialog.dismiss())
+    page.locator("#close-editor").click()
+    expect(page.locator("#editor")).to_be_visible()
+    # Without any room there is nothing to keep up to date.
+    for _ in range(3):
+        rows.first.locator(".pl-out").click()
+    expect(field.locator("[data-none]")).to_be_visible()
+    expect(page.locator("#live-refresh")).to_be_disabled()
+    expect(field.get_by_role("button", name="Add a room")).to_be_focused()
+    assert not errors, errors
+
+
 def test_rain_without_home_assistant(page, app_url):
     """The location is typed once, without leaving the editor. Buienradar's answers are faked."""
     errors, place, sent = [], {"connected": False}, []

@@ -3,6 +3,7 @@ import { intervalLabel, designById, toast, api, json, playlistById } from "./api
 import { refresh, setView } from "./navigation.js";
 import { DAYS, ALL, WHEN, whenOf, presetOf, dayParts, clock, canBeEmpty, settingsLabel, STARTERS, starter } from "./playlist-times.js";
 import {showMenu} from "./menu.js";
+import { movable } from "./movable.js";
 import { openItemEditor } from "./editor.js";
 import {renderAll, setPage} from "./navigation.js";
 import { undoToast } from "./on-screen.js";
@@ -118,28 +119,7 @@ function itemRow(id) {
   $(".pl-open", row).onclick = () => { draft.open = open ? null : id; renderDraft(`[data-id="${id}"] .pl-open`); };
   $(".pl-edit", row).onclick = () => editItem(id);
   $(".pl-out", row).onclick = () => { draft.ids = draft.ids.filter(x => x !== id); delete draft.own[id]; renderDraft(); $("#playlist-add").focus(); };
-  const grip = $(".pl-grip", row);
-  grip.onkeydown = e => {
-    const by = { ArrowUp: -1, ArrowDown: 1 }[e.key]; if (!by) return;
-    e.preventDefault(); move(id, draft.ids.indexOf(id) + by); renderDraft(`[data-id="${id}"] .pl-grip`);
-  };
-  grip.onpointerdown = e => {
-    if (e.button) return;
-    e.preventDefault(); grip.setPointerCapture(e.pointerId); row.classList.add("dragging");
-    const box = row.parentElement, body = row.closest(".sheet-body");
-    grip.onpointermove = m => {
-      const edge = body.getBoundingClientRect();
-      if (m.clientY < edge.top + 40) body.scrollTop -= 12; else if (m.clientY > edge.bottom - 40) body.scrollTop += 12;
-      const before = [...box.children].find(r => { if (r === row) return false; const b = r.getBoundingClientRect(); return m.clientY < b.top + b.height / 2; });
-      // Moving the row in the page would drop the pointer, so its neighbours move around it.
-      if (before) { while (row.nextElementSibling !== before) { if (row.compareDocumentPosition(before) & Node.DOCUMENT_POSITION_FOLLOWING) row.before(row.nextElementSibling); else row.after(row.previousElementSibling); } }
-      else while (row.nextElementSibling) row.before(row.nextElementSibling);
-    };
-    grip.onpointerup = grip.onpointercancel = () => {
-      grip.onpointermove = grip.onpointerup = grip.onpointercancel = null; row.classList.remove("dragging");
-      move(id, [...box.children].indexOf(row)); renderDraft(`[data-id="${id}"] .pl-grip`);
-    };
-  };
+  movable(row, $(".pl-grip", row), to => { move(id, to); renderDraft(`[data-id="${id}"] .pl-grip`); });
   if (open) row.append(itemOptions(id, item));
   return row;
 }

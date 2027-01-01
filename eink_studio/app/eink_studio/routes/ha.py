@@ -65,6 +65,11 @@ def build_router(settings: Settings):
         """All sensors and binary sensors with display value, unit and area, most useful first."""
         return await ha_client._ranked_sensors(settings)
 
+    @router.get("/api/home-assistant/rooms")
+    async def home_assistant_rooms() -> dict:
+        """What can tell the temperature of a room or outside, the most likely first, with a comfort zone for each."""
+        return await ha_client.room_choices(settings)
+
     @router.post("/api/home-assistant/fill")
     async def home_assistant_fill(payload: dict = Body(...)) -> dict:
         """Fill an item's fields from a chosen Home Assistant source, exactly as live refresh would."""
