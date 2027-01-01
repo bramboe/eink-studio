@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.1.75
+
+### Added
+- *Room temperatures*: how warm it is in every room, on one scale, from Home Assistant. Every room has its own comfort zone in yellow; too warm is red and too cold is black. A new item proposes your rooms, from the top of the house to the bottom, and you can rename, move, add and leave out rooms.
+- *Group screens* for frames that hang side by side. Press the button of each frame from left to right, or put them in order by hand. A photo then runs over the group, and the space between the frames, in millimetres, is left out.
+- A group goes through a playlist together: the same item, one shuffled order and one moment for the next. Pausing, jumping and the button are for the whole group. In *Change content* you can still choose *Each their own way*.
+- AI can make an item with room temperatures. Choosing the sensors needs *Look up your data*.
+
+### Changed
+- Saving a playlist no longer gives a screen a new start when it only shows something else for a while.
+- AI can move the playlist of a group only when it may control every screen of that group.
+
+### Fixed
+- The panel *On this screen* was cut off on the right in a medium window, such as Home Assistant on an ordinary laptop.
+
+### Good to know
+- *Room temperatures* needs Home Assistant, and sensors that have an area there. Without areas you add the rooms yourself. Up to nine rooms are easy to read from across the room; twelve is the most.
+- The screens of a group can change up to about two minutes apart, because every frame goes by its own clock. A photo that was split over screens before stays as it is until you make a group.
+- Room temperatures and groups have not been tried on a real frame yet, nor the rooms with a real Home Assistant.
+- There is no new firmware. The integration only has a new version number: Home Assistant asks for a restart, but everything keeps working until then.
+
 ## 0.1.74
 
 ### Added
