@@ -10,7 +10,7 @@ from pathlib import Path
 
 from fastapi import HTTPException
 
-from . import activity, child_lock, insights, low_battery, photo16, wifi_frames
+from . import activity, child_lock, groups, insights, low_battery, photo16, wifi_frames
 from .config import Settings
 from .storage import _read_json as _read, write_json as _write, transaction
 from .panels import DEFAULT_PANEL, ORIENTATIONS, PANELS, design_render, design_slices, panel_for, screen_photo
@@ -140,6 +140,7 @@ def remove_device(settings: Settings, device_id: str) -> None:
     inventory = _load_inventory(settings)
     _write(_device_file(settings), [item for item in inventory if item["id"] != device_id])
     insights.forget_screen(settings, device_id)
+    groups.leave(settings, device_id)
 
 
 @transaction("devices.json")
@@ -346,7 +347,7 @@ def list_devices(settings: Settings) -> list[dict]:
                 "activity_today": activity.count_since(settings, device["id"], midnight),
             }
         )
-    return result
+    return groups.side_by_side(settings, result)
 
 
 def get_device_state(settings: Settings, device_id: str) -> dict:
@@ -461,11 +462,12 @@ def display_item(
     if slice_info:
         try:
             index, count = int(slice_info["index"]), int(slice_info["count"])
+            gap = float(slice_info.get("gap_mm", 0))
         except (KeyError, TypeError, ValueError) as err:
             raise HTTPException(422, "Invalid split assignment") from err
         if count < 2 or count > 4 or index < 0 or index >= count:
             raise HTTPException(422, "Split count must be 2–4 and the slice index must be valid")
-        part = design_slices(design_root, design, panel, count, orientation, only=index)[0]
+        part = design_slices(design_root, design, panel, count, orientation, only=index, gap_mm=gap)[0]
         frame, preview = part.frame, part.preview
 
     folder = _state_dir(settings, device_id)

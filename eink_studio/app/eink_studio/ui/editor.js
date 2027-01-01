@@ -1,5 +1,5 @@
 import { showItemUse } from "./insights.js";
-import { ago, itemTrouble, state, plural, $, $$, esc, setField, typeInfo, enc, isPhoto, usualShape, panelOf, hasPicPak, hasOtherPanel, itemScreen, shapeOf, splitShape, splitShapes, splitOf } from "./state.js";
+import { ago, itemTrouble, state, plural, $, $$, esc, setField, typeInfo, enc, isPhoto, usualShape, panelOf, hasPicPak, hasOtherPanel, itemScreen, shapeOf, splitShape, splitShapes, splitOf, splitLooks, gapShare } from "./state.js";
 import { api, json, toast, designById, photoFile } from "./api.js";
 import { openMenu, closeMenu, trackMenu } from "./menu.js";
 import { openSources, refresh, renderAll } from "./navigation.js";
@@ -370,8 +370,8 @@ function startCombo() {
   const second = parts.find(d => rank(d) !== rank(first)) || parts[1];
   return { first: first?.id, second: second?.id };
 }
-/* `type` and `note` are for a new item; `shape` is the one to open a saved photo in. */
-async function openItemEditor(item = null, type = "photo", note = "", shape = "") {
+/* `type` and `note` are for a new item; `shape` is the one to open a saved photo in, for screens that hang like `look`. */
+async function openItemEditor(item = null, type = "photo", note = "", shape = "", look = null) {
   state.edit = item; state.editorTemplate = item ? (item.template || (item.type === "photo" ? "photo" : item.type)) : type;
   const spec = state.templates.find(t => t.id === state.editorTemplate) || state.templates.find(t => t.type === state.editorTemplate);
   if (!spec) return toast("This item type is not available.");
@@ -414,6 +414,7 @@ async function openItemEditor(item = null, type = "photo", note = "", shape = ""
   const img = $("#item-preview"); img.style.cssText = ""; img.removeAttribute("src");
   // In the shape it is seen in: the screen it is on (as its library card shows it), else most screens' shape.
   const on = itemScreen(item), split = photo && splitOf(on, item);
+  editor.looks = { ...(item ? splitLooks(item) : {}), ...(look ? { [shape]: look } : {}) };
   offerShapes(photo && item ? [...new Set([...(shape ? [shape] : []), ...splitShapes(item)])] : []);
   if (spec.id !== "drawing") setPreviewShape(shape || (split ? splitShape(on, split.count) : item ? shapeOf(on) : usualShape()));
   if (item && photo) setOriginal(true);
@@ -452,7 +453,10 @@ async function openItemEditor(item = null, type = "photo", note = "", shape = ""
    A photo split over screens also has the shape of those screens together, such as "landscape-2". */
 const oneShape = () => editor.shape.split("-")[0];
 const across = () => Number(editor.shape.split("-")[1] || 1);
-const shapeAspect = () => (oneShape() === "portrait" ? 3 / 4 : 4 / 3) * across();
+/* The space between two of those screens, as a part of the width of one: that much of the photo is not shown. */
+const look = () => editor.looks?.[editor.shape] || { gap: 0, panel: "picpak_42" };
+const space = () => across() > 1 ? gapShare(look(), oneShape() === "portrait") : 0;
+const shapeAspect = () => (oneShape() === "portrait" ? 3 / 4 : 4 / 3) * (across() + space() * (across() - 1));
 function offerShapes(shapes) {
   $$("#preview-shape .wide").forEach(b => b.remove());
   for (const shape of shapes) {
@@ -469,7 +473,9 @@ function setPreviewShape(shape) {
   const panel = $("#item-preview").closest(".panel"), wide = across() > 1;
   panel.classList.toggle("portrait", shape === "portrait"); panel.classList.toggle("wide", wide);
   panel.style.setProperty("--across", across()); panel.style.setProperty("--aspect", shapeAspect());
-  $("#frame-hint").textContent = wide ? `Drag the photo to choose what the ${across()} screens show together, zoom to cut it closer. The lines are where one screen ends and the next begins.` : FRAME_HINT;
+  const share = space(), total = across() + share * (across() - 1); panel.classList.toggle("spaced", share > 0);
+  panel.style.setProperty("--part", 100 / total + "%"); panel.style.setProperty("--step", 100 * (1 + share) / total + "%");
+  $("#frame-hint").textContent = wide ? `Drag the photo to choose what the ${across()} screens show together, zoom to cut it closer. ${share > 0 ? "The dark strips are the space between the frames, which shows nothing." : "The lines are where one screen ends and the next begins."}` : FRAME_HINT;
   setField($("#mat-size"), String(Math.round(matSize() * 100))); setField($("#mat-ratio"), matRatio());
 }
 const framingPhoto = () => !!state.edit && state.editorTemplate === "photo";
@@ -488,7 +494,7 @@ function showSaved() {
     probe.src = src; return;
   }
   img.style.cssText = ""; panel.querySelector(".mat-window")?.setAttribute("hidden", "");
-  img.src = `api/designs/${enc(it.id)}/preview?shape=${editor.shape}&t=${Date.now()}`;
+  img.src = `api/designs/${enc(it.id)}/preview?shape=${editor.shape}${across() > 1 ? `&gap=${look().gap}&panel=${enc(look().panel)}` : ""}&t=${Date.now()}`;
 }
 const framingOf = () => (editor.crop[editor.shape] ||= { cx: 0.5, cy: 0.5, zoom: 1 });
 /* ---------- passe-partout ----------

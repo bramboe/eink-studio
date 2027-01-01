@@ -9,6 +9,7 @@ import "./editor.js";
 import "./drawing.js";
 import "./rules.js";
 import "./screen-settings.js";
+import "./groups.js";
 import "./add-screen.js";
 import "./home.js";
 import "./screen-page.js";

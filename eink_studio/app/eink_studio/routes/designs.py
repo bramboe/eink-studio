@@ -9,13 +9,14 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import Body, File, Form, HTTPException, Request, UploadFile
+from fastapi import Body, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, Response
 from PIL import Image, ImageEnhance
 from starlette.background import BackgroundTask
 
 from eink_studio import insights, item_bin, library_file
 from eink_studio.config import Settings
+from eink_studio.groups import MOST_GAP
 from eink_studio.panels import (
     PANELS,
     SHAPES,
@@ -28,6 +29,7 @@ from eink_studio.panels import (
     design_slices,
     draw_template,
     framed,
+    gap_pixels,
     default_colour_style,
     photo_picture,
     render_for,
@@ -281,9 +283,14 @@ def build_router(settings: Settings):
         )
 
     @router.get("/api/designs/{design_id}/preview")
-    def get_preview(design_id: str, shape: str = "landscape", panel: str = "picpak_42") -> Response:
+    def get_preview(
+        design_id: str,
+        shape: str = "landscape",
+        panel: str = "picpak_42",
+        gap: float = Query(0, ge=0, le=MOST_GAP),
+    ) -> Response:
         """The item as a screen of this kind and shape shows it (by default the library's own picture). A shape
-        such as `landscape-2` is what that many screens show together."""
+        such as `landscape-2` is what that many screens show together, `gap` millimetres apart."""
         path = _design_path(settings, design_id)
         metadata = _read_design(path)
         if shape not in (*SHAPES, *WIDE) or panel not in PANELS:
@@ -292,11 +299,15 @@ def build_router(settings: Settings):
             one, count = WIDE[shape]
             parts = [
                 Image.open(io.BytesIO(part.preview))
-                for part in design_slices(path, metadata, PANELS[panel], count, one)
+                for part in design_slices(path, metadata, PANELS[panel], count, one, gap_mm=gap)
             ]
-            together, buffer = Image.new("RGB", (parts[0].width * count, parts[0].height)), io.BytesIO()
+            step, buffer = parts[0].width + gap_pixels(PANELS[panel], gap), io.BytesIO()
+            # What falls between two screens is left open.
+            together = Image.new(
+                "RGBA" if gap else "RGB", (step * (count - 1) + parts[0].width, parts[0].height)
+            )
             for index, part in enumerate(parts):
-                together.paste(part, (index * part.width, 0))
+                together.paste(part, (index * step, 0))
             together.save(buffer, format="PNG")
             return Response(buffer.getvalue(), media_type="image/png", headers={"Cache-Control": "no-store"})
         if shape == "landscape" and panel == "picpak_42":
@@ -346,7 +357,12 @@ def build_router(settings: Settings):
 
     @router.get("/api/designs/{design_id}/preview-slice")
     def preview_slice(
-        design_id: str, index: int, count: int, shape: str = "landscape", panel: str = "picpak_42"
+        design_id: str,
+        index: int,
+        count: int,
+        shape: str = "landscape",
+        panel: str = "picpak_42",
+        gap: float = Query(0, ge=0, le=MOST_GAP),
     ) -> Response:
         """What one of the screens shows of an item split over them, exactly as it would be sent."""
         path = _design_path(settings, design_id)
@@ -355,7 +371,7 @@ def build_router(settings: Settings):
             raise HTTPException(422, "Choose a valid slice of 2 to 4 screens")
         if shape not in SHAPES or panel not in PANELS:
             raise HTTPException(422, "Choose a kind of screen and landscape or portrait")
-        part = design_slices(path, metadata, PANELS[panel], count, shape, only=index)[0]
+        part = design_slices(path, metadata, PANELS[panel], count, shape, only=index, gap_mm=gap)[0]
         return Response(part.preview, media_type="image/png")
 
     @router.put("/api/designs/{design_id}")

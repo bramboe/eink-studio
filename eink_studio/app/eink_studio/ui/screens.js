@@ -1,10 +1,11 @@
-import { startImage, panelImage, state, enc, icon, esc, $, HOUSINGS, touchFirst, plural, panelOf, isPortrait, shapeOf, itemPreview, itemOriginal, previewV } from "./state.js";
+import { groupOf, sameGroup, startImage, panelImage, state, enc, icon, esc, $, HOUSINGS, touchFirst, plural, panelOf, isPortrait, shapeOf, itemPreview, itemOriginal, previewV } from "./state.js";
 import { playlistById, toast, designById, api, json } from "./api.js";
 import {renderPanel, screenStatus} from "./on-screen.js";
 import { renderAll, refresh } from "./navigation.js";
 import { renderGallery } from "./library.js";
 import { openPlaylist } from "./playlists.js";
-import { moveScreen } from "./screen-settings.js";
+import { blockOf, moveScreen } from "./screen-settings.js";
+import { openGroup } from "./groups.js";
 import { openScreenDialog } from "./add-screen.js";
 import { renderUpdates } from "./updates.js";
 import { clock, later } from "./times.js";
@@ -52,7 +53,7 @@ function screenView(device) {
   if (state.preview && state.sel.has(device.id)) {
     // The latest version: its framing can have changed while the picker is open.
     const item = designById(state.preview.item.id) || state.preview.item, order = selectedOrder(), index = order.indexOf(device.id);
-    if (state.preview.split && order.length >= 2 && order.length <= 4) return { src: `api/designs/${enc(item.id)}/preview-slice?index=${index}&count=${order.length}&shape=${shapeOf(device)}&panel=${enc(device.panel || "picpak_42")}&v=${previewV(item)}`, key: `p${item.id}/${index}/${order.length}`, tags: `<span class="tag prev">Preview</span><span class="tag">${index + 1}/${order.length}</span>` };
+    if (state.preview.split && order.length >= 2 && order.length <= 4) return { src: `api/designs/${enc(item.id)}/preview-slice?index=${index}&count=${order.length}&gap=${groupOf(state.devices.filter(d => state.sel.has(d.id)))?.gap_mm || 0}&shape=${shapeOf(device)}&panel=${enc(device.panel || "picpak_42")}&v=${previewV(item)}`, key: `p${item.id}/${index}/${order.length}`, tags: `<span class="tag prev">Preview</span><span class="tag">${index + 1}/${order.length}</span>` };
     return { src: itemPreview(item, device), key: `p${item.id}`, tags: '<span class="tag prev">Preview</span>' };
   }
   if (!device.current_item && device.start_image) return { src: startImage(device), key: `s${device.start_image}` };
@@ -98,27 +99,42 @@ function renderScreens() {
     wrap.draggable = true; wrap.dataset.screenId = device.id;
     wrap.ondragstart = e => e.dataTransfer.setData("application/x-eink-studio-screen",device.id);
     wrap.ondragover = e => { if(e.dataTransfer.types.includes("application/x-eink-studio-screen")) e.preventDefault(); };
-    wrap.ondrop = e => { const id=e.dataTransfer.getData("application/x-eink-studio-screen"); if(state.devices.some(d=>d.id===id)){ e.preventDefault(); moveScreen(id,state.devices.indexOf(device)).catch(err=>toast(err.message)); } };
+    wrap.ondrop = e => { const id=e.dataTransfer.getData("application/x-eink-studio-screen"); if(state.devices.some(d=>d.id===id)){ e.preventDefault(); moveScreen(id,blockOf(device.id)).catch(err=>toast(err.message)); } };
     el.onkeydown = e => {
       if(e.altKey && ["ArrowUp","ArrowLeft","ArrowRight","ArrowDown"].includes(e.key)) {
         e.preventDefault();
         const step=["ArrowUp","ArrowLeft"].includes(e.key)?-1:1;
-        moveScreen(device.id,Math.max(0,Math.min(state.devices.length-1,state.devices.indexOf(device)+step))).catch(err=>toast(err.message));
+        moveScreen(device.id,Math.max(0,blockOf(device.id)+step)).catch(err=>toast(err.message));
       }
     };
+    if (device.group) wrap.append(groupBar(device));
     wrap.append(el); list.append(wrap);
   });
   const add = document.createElement("button"); add.type = "button"; add.className = "add-screen"; add.innerHTML = icon("plus") + "Add screen"; add.title = "Add a PicPak or a simulated screen"; add.onclick = () => openScreenDialog(); list.append(add);
   $("#dev-count").textContent = String(state.devices.length); syncScreenHint();
   if (isRow()) list.scrollLeft = keep; else list.scrollTop = keep;
 }
+/* Above every screen of a group: its name and the place of this screen in it. It selects them all. */
+function groupBar(device) {
+  const { name, index, count } = device.group, bar = document.createElement("button"); bar.type = "button"; bar.className = "group-bar";
+  const mine = state.devices.filter(d => sameGroup(d, device)), all = state.sel.size === count && mine.every(d => state.sel.has(d.id));
+  bar.setAttribute("aria-pressed", String(all)); bar.setAttribute("aria-label", `Select the group ${name}, this is screen ${index + 1} of ${count}`);
+  bar.innerHTML = `${icon("split")}<span class="nm">${esc(name)}</span><span class="of">${index + 1} of ${count}</span>`;
+  bar.onclick = () => { stopDemo(false); state.sel = new Set(mine.map(d => d.id)); state.preview = null; renderAll(); };
+  return bar;
+}
 /* How to select here: a mouse has the ⌘ and Ctrl keys, a touch screen has a button. */
 function syncScreenHint() {
   const button = $("#several"), touch = touchFirst(), several = touch && state.devices.length > 1;
   if (!several && state.several) state.several = false;
+  $("#group-screens").hidden = state.devices.filter(d => !d.group).length < 2;
   button.hidden = !several; button.setAttribute("aria-pressed", String(!!state.several)); button.textContent = state.several ? "Done" : "Select several";
   $("#screens-lead").textContent = touch ? (state.several ? "Tap screens to add or remove them." : "Tap a screen to select it.") : "Click a screen to select it. Hold ⌘ or Ctrl to select more.";
 }
+$("#group-screens").addEventListener("click", () => {
+  const loose = state.devices.filter(d => state.sel.has(d.id) && !d.group);
+  openGroup(null, loose.length > 1 ? loose : []);
+});
 $("#several").addEventListener("click", () => {
   state.several = !state.several;
   if (!state.several) { state.sel = new Set(selectedOrder().slice(0, 1)); state.preview = null; }

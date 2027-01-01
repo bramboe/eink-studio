@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, frame_network, wifi_frames
+from . import __version__, frame_network, groups, wifi_frames
 from .config import Settings, load_settings
 from .frame_server import create_frame_app
 from .frame_updates import Updates
@@ -25,6 +25,7 @@ from eink_studio.designs_store import UI_DIR
 from eink_studio.scheduler import _run_scheduler
 
 
+from .routes import groups as group_routes
 from .routes import (
     ai,
     albums,
@@ -108,8 +109,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     waiting = wifi_frames.Waiting()
     updates = Updates()
-    screens = devices.build_router(settings, waiting, updates)
+    pairing = groups.Pairing()
+    screens = devices.build_router(settings, waiting, updates, pairing)
     app.include_router(screens)
+    app.include_router(group_routes.build_router(settings, pairing, screens.assign_screens))
     for module in (designs, albums, firmware, playlists_rules, ha, sources, library, insights, ai):
         app.include_router(module.build_router(settings))
     # Served on its own port, see __main__: the app itself must not be open to the network.

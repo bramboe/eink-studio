@@ -25,7 +25,7 @@ from .devices import (
     set_assignment,
 )
 
-from eink_studio import ha_client, insights, item_bin, on_panel, playlist_turns, vault, wifi_frames
+from eink_studio import ha_client, insights, item_bin, on_panel, playlist_turns, together, vault, wifi_frames
 from eink_studio.albums import refresh_albums
 from eink_studio.refresh import DATED, _refresh_dynamic_designs
 from eink_studio.storage import _read_json
@@ -352,6 +352,7 @@ def play(settings: Settings, now: datetime, states: dict | None = None) -> None:
     """Advance each assigned playlist and apply/restore targeted rule overrides, in one event-loop turn.
 
     Without `states` (a frame is waiting for its picture) the rules on Home Assistant stay as they were."""
+    together.settle(settings)
     rules = list_rules(settings)
     playlists = {item.get("id"): item for item in list_playlists(settings)}
     playback_file = settings.data_dir / "playback.json"
