@@ -218,7 +218,7 @@ export function renderPanel() {
     const demo = button(tools, state.demo ? "Stop preview" : "Preview playlist", () => state.demo ? stopDemo() : startDemo(d, devices.map(x => x.id)), "btn text", state.demo ? "pause" : "play");
     demo.title = "Plays the playlist quickly on the card here. Nothing is sent to the screen.";
   }
-  if (single) button(tools, "Details", () => openScreenPage(d), "btn text", "expand");
+  if (single) button(tools, "Details", () => openScreenPage(d), "btn text", "expand").title = "Details";
   if (single) iconButton(tools, "Screen settings", "gear", () => openManage(d));
   if (!(single && state.page === "home")) iconButton(tools, "Close", "x", () => { state.sel.clear(); state.preview = null; stopDemo(false); renderAll(); });
   panel.append(head);

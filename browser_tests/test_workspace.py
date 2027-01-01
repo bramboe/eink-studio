@@ -197,6 +197,57 @@ def test_large_screen(page, app_url):
     assert not errors, errors
 
 
+@pytest.mark.parametrize("scheme", ("light", "dark"))
+def test_the_screen_panel_fits_its_card(page, app_url, scheme):
+    """Nothing in "On this screen" is cut off, also in a window that leaves it little room beside the list."""
+    text = {"template_id": "text", "values": "{}"}
+    items = [
+        page.request.post(f"{app_url}/api/designs/template", form={"name": f"Item {n}", **text}).json()["id"]
+        for n in range(9)
+    ]
+    first = page.request.get(f"{app_url}/api/devices").json()[0]["id"]
+    playlist = {"name": "Morning in the kitchen", "design_ids": items, "target_device_ids": [first]}
+    assert page.request.post(f"{app_url}/api/playlists", data=playlist).ok
+    page.emulate_media(color_scheme=scheme, reduced_motion="reduce")
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.goto(app_url)
+    page.locator("[data-page=home]:visible").click()
+    screens, panel = page.locator("#screen-list .device"), page.locator("#on-screen")
+
+    def check(state):
+        for width in (320, 375, 601, 880, 881, 904, 1024, 1148, 1200, 1240, 1440):
+            page.set_viewport_size({"width": width, "height": 900})
+            # The card hides what does not fit, so ask what sticks out of it and of the parts in it.
+            cut = panel.evaluate(
+                """panel => {
+                  const card = panel.getBoundingClientRect();
+                  return [panel, ...panel.querySelectorAll('*')].filter(part => {
+                    const box = part.getBoundingClientRect(), style = getComputedStyle(part);
+                    if (!box.width || style.position === 'absolute') return false;  // only for a screen reader
+                    return box.left < card.left - 1 || box.right > card.right + 1
+                      || (style.display !== 'inline' && part.scrollWidth > part.clientWidth + 1);
+                  }).map(part => part.getAttribute('class') || part.tagName);
+                }"""
+            )
+            assert not cut, f"{state} at {width} px: {cut}"
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), width
+
+    screens.first.click()
+    expect(panel.locator(".order-dot")).to_have_count(len(items))
+    check("one screen")
+    # Beside the picture where there is room for the facts, below it where there is not.
+    picture, facts = panel.locator(".sp-image"), panel.locator(".sp-facts")
+    for width, beside in ((1240, True), (1024, False)):
+        page.set_viewport_size({"width": width, "height": 900})
+        one, other = picture.bounding_box(), facts.bounding_box()
+        assert (other["x"] >= one["x"] + one["width"]) is beside, width
+        assert (other["y"] >= one["y"] + one["height"]) is not beside, width
+    page.set_viewport_size({"width": 1440, "height": 900})
+    screens.nth(1).click(modifiers=["Shift"])
+    expect(panel).to_contain_text("2 screens")
+    check("two screens")
+
+
 def test_portrait_screen(page, app_url):
     """A screen that hangs in portrait is drawn 3:4, and can be turned back in its Display tab."""
     errors = []
@@ -1509,7 +1560,8 @@ def test_an_open_page_follows_the_frame(page, app_url):
     row["last_seen"] = "2026-12-31T10:15:00+00:00"
     minutes = page.evaluate("new Date('2026-12-31T10:15:00Z').getMinutes()")
     page.clock.run_for(31000)
-    expect(page.locator(".sdp-meta")).to_contain_text(re.compile(rf"checked in at \d\d:{minutes:02d}"))
+    # On a later day than that the page names the day first, as in "checked in at yesterday 11:15".
+    expect(page.locator(".sdp-meta")).to_contain_text(re.compile(rf"checked in at [^·]*\d\d:{minutes:02d}"))
     assert form.evaluate("form => form.mark === true")
 
     # Home follows too.
