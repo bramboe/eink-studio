@@ -524,6 +524,79 @@ def test_a_group_is_made_by_pressing_the_frames_from_left_to_right(page, app_url
 
 
 @pytest.mark.parametrize("width", (1280, 375))
+def test_two_frames_are_tapped_against_each_other(page, app_url, width):
+    """The app proposes them, and you say which one hangs on the left: with its button or here. What the frames tell
+    is imitated; eink_studio/tests/test_groups.py has frames that really tell it."""
+    errors, told = [], []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.set_viewport_size({"width": width, "height": 860})
+
+    def with_frames(route):
+        rows = route.fetch().json()
+        firmware = {"mode": "wifi", "version": "0.1.18"}
+        route.fulfill(json=[{**row, "firmware": firmware, "feels_knocks": True} for row in rows])
+
+    def listen(route):
+        if route.request.method == "DELETE":
+            return route.fulfill(status=204)
+        after = route.request.post_data_json["after"]
+        route.fulfill(json={"number": len(told), "heard": [] if after is None else told[after:]})
+
+    def tell(kind, *ids):
+        told.append({"kind": kind, "device_ids": list(ids)})
+
+    page.route("**/api/devices", with_frames)
+    page.route("**/api/groups/pairing", listen)
+    page.goto(app_url)
+    page.locator("[data-page=home]:visible").click()
+    with page.expect_response("**/api/groups/pairing"):
+        page.get_by_role("button", name="Group screens").click()
+    window = page.locator(".group-dialog")
+    say, row = window.get_by_role("status"), window.locator(".group-row li")
+    which = window.get_by_role("group", name="Which one hangs on the left?")
+    expect(say).to_contain_text("tap them gently against each other, twice")
+    expect(which).to_be_hidden()
+
+    tell("knock", "simulator")
+    expect(say).to_contain_text("Living room felt a tap. Waiting for the other frame")
+    tell("tap", "simulator", "simulator-red")
+    expect(say).to_contain_text("Living room and Office were tapped together. Which one hangs on the left?")
+    expect(which.get_by_role("button")).to_have_count(3)
+    expect(row).to_have_count(0)
+    others = window.get_by_role("group", name="Other screens")
+    expect(others).to_be_hidden()  # one question at a time
+    for button in which.get_by_role("button").all():
+        box = button.bounding_box()
+        assert box["x"] >= 0 and box["x"] + box["width"] <= width
+    tell("press", "simulator-red")  # the button, as without tapping
+    expect(row).to_have_text(["1Office", "2Living room"])
+    expect(which).to_be_hidden()
+
+    # Hanging them up is a knock too. That changes nothing.
+    tell("knock", "simulator")
+    tell("tap", "simulator-red", "simulator")
+    # A third one against the left one of these: it gets its place beside that one.
+    tell("tap", "simulator-white", "simulator-red")
+    expect(say).to_contain_text("Kitchen and Office were tapped together.")
+    which.get_by_role("button", name="Kitchen hangs on the left").click()
+    expect(row).to_have_text(["1Kitchen", "2Office", "3Living room"])
+    window.get_by_role("button", name="Take Kitchen out").click()
+    tell("tap", "simulator-white", "simulator-red")
+    which.get_by_role("button", name="Office hangs on the left").click()
+    expect(row).to_have_text(["1Office", "2Kitchen", "3Living room"])
+    # A slammed door, perhaps.
+    tell("tap", "simulator-blue", "simulator")
+    which.get_by_role("button", name="Not these two").click()
+    expect(others.get_by_role("button", name="Add Bedroom")).to_be_visible()
+    expect(row).to_have_count(3)
+    window.get_by_role("button", name="Save").click()
+    expect(window).to_have_count(0)
+    groups = page.request.get(app_url + "/api/groups").json()
+    assert [g["device_ids"] for g in groups] == [["simulator-red", "simulator-white", "simulator"]]
+    assert not errors
+
+
+@pytest.mark.parametrize("width", (1280, 375))
 def test_a_group_goes_through_a_playlist_together(page, app_url, width):
     """Photos run over the screens, other items are whole, and going on or pausing is for all of them."""
     import io

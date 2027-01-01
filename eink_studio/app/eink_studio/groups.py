@@ -123,35 +123,72 @@ def side_by_side(settings: Settings, screens: list[dict]) -> list[dict]:
 
 
 class Pairing:
-    """While someone makes a group in the app, the button of a frame says "this one is next" and nothing else.
+    """While someone makes a group in the app, the button of a frame says "this one is next" and nothing else, and two
+    frames that are tapped against each other say "we belong together". Which of those two hangs on the left they
+    cannot know, so the person still has to say that.
 
-    The app asks for the presses again and again. When it stops asking, because the page is gone, the buttons do
+    The app asks for what was heard again and again. When it stops asking, because the page is gone, the buttons do
     their own work again after a while. That is not at once: a phone sleeps while you walk to the next frame."""
 
     KEEP = 120
+    # Seconds between two knocks that were one. Both frames feel it at the same moment and tell how long ago it was;
+    # the rest is the time a report is on its way, which over Bluetooth can be more than a second.
+    TOGETHER = 2.0
+    SAME = 1.0  # a frame that told about a knock twice, because it missed the answer
 
     def __init__(self) -> None:
         self._until = 0.0
         self._count = 0
-        self._presses: list[tuple[int, str]] = []
+        self._heard: list[tuple[int, dict]] = []
+        self._knocks: dict[str, dict] = {}  # the last one of every frame
 
     def listen(self, after: int | None = None) -> dict:
-        """The presses that came after this number. Without one: start here."""
+        """What came after this number, in order. Without one: start here. A `press` and a `knock` are of one screen,
+        and a `tap` is of two that felt a knock at the same moment."""
         now = time.monotonic()
         if now > self._until:
-            self._presses = []
+            self._heard, self._knocks = [], {}
         self._until = now + self.KEEP
         # A higher number than ours is from before the app started again.
         start = self._count if after is None else 0 if after > self._count else after
-        return {"number": self._count, "device_ids": [id_ for number, id_ in self._presses if number > start]}
+        return {"number": self._count, "heard": [what for number, what in self._heard if number > start]}
 
     def stop(self) -> None:
         self._until = 0.0
 
+    @property
+    def open(self) -> bool:
+        return time.monotonic() <= self._until
+
+    def _note(self, kind: str, *device_ids: str) -> None:
+        self._count += 1
+        self._heard = [*self._heard[-50:], (self._count, {"kind": kind, "device_ids": list(device_ids)})]
+
     def takes(self, device_id: str) -> bool:
         """This press is for the group that is being made, so the button does nothing else."""
-        if time.monotonic() > self._until:
+        if not self.open:
             return False
-        self._count += 1
-        self._presses = [*self._presses[-50:], (self._count, device_id)]
+        self._note("press", device_id)
+        return True
+
+    def knocked(self, device_id: str, ago: float) -> bool:
+        """A frame felt a knock, so many seconds ago. False: nobody is making a group."""
+        if not self.open:
+            return False
+        at = time.monotonic() - ago
+        mine = self._knocks.get(device_id)
+        if mine and abs(mine["at"] - at) < self.SAME:
+            return True
+        near = [
+            (abs(knock["at"] - at), other)
+            for other, knock in self._knocks.items()
+            if other != device_id and not knock["matched"] and abs(knock["at"] - at) <= self.TOGETHER
+        ]
+        self._knocks[device_id] = {"at": at, "matched": bool(near)}
+        if near:
+            other = min(near)[1]
+            self._knocks[other]["matched"] = True
+            self._note("tap", other, device_id)
+        else:
+            self._note("knock", device_id)
         return True

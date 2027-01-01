@@ -16,11 +16,15 @@
 static const char *TAG = "motion";
 
 // LSM6DS3TR-C registers.
+#define FIFO_CTRL3  0x08
+#define FIFO_CTRL5  0x0A
 #define WHO_AM_I    0x0F
 #define CTRL1_XL    0x10
 #define CTRL2_G     0x11
 #define CTRL6_C     0x15
 #define WAKE_UP_SRC 0x1B
+#define FIFO_STATUS 0x3A   // four registers: how much there is, and where in x, y, z it begins
+#define FIFO_DATA   0x3E   // reading on keeps giving the next measurement
 #define TAP_CFG     0x58
 #define WAKE_UP_THS 0x5B
 #define WAKE_UP_DUR 0x5C
@@ -28,8 +32,10 @@ static const char *TAG = "motion";
 #define IT_IS       0x6A
 #define MOVED       0x08
 
-// 26 measurements a second in the low-power mode, so it can watch all the time. The interrupt stays until it is read.
+// 26 measurements a second in the low-power mode, 14 uA, so it can watch all the time. The interrupt stays until it is
+// read.
 static const uint8_t WATCH[][2] = {
+    {FIFO_CTRL5, 0x00},    // keep no measurements
     {CTRL6_C, 0x10},       // low power
     {CTRL2_G, 0x00},       // no gyroscope
     {CTRL1_XL, 0x20},      // 26 Hz, 2 g
@@ -37,6 +43,15 @@ static const uint8_t WATCH[][2] = {
     {WAKE_UP_DUR, 0x00},
     {TAP_CFG, 0x81},       // interrupts on, kept until read
     {MD1_CFG, 0x20},       // movement goes to the pin
+};
+
+// 833 a second, which are kept until they are read: enough to see a knock. That takes 150 uA, more than ten times as
+// much, so only while the frame is awake. The data sheet wants them in this order.
+static const uint8_t LISTEN[][2] = {
+    {FIFO_CTRL5, 0x00},
+    {CTRL1_XL, 0x7C},      // 833 Hz, 8 g
+    {FIFO_CTRL3, 0x01},    // keep the acceleration, every measurement
+    {FIFO_CTRL5, 0x3E},    // at 833 Hz; when there is no room the oldest goes
 };
 
 static spi_device_handle_t s_sensor;
@@ -47,15 +62,19 @@ static void unselect(gpio_num_t pin) {
     gpio_set_direction(pin, GPIO_MODE_OUTPUT);
 }
 
-static bool transfer(uint8_t first, uint8_t *second) {
-    uint8_t out[2] = {first, *second}, in[2] = {0};
-    spi_transaction_t t = {.length = 16, .tx_buffer = out, .rx_buffer = in};
+#define MOST_BYTES 60   // without DMA the chip moves 64 at a time; this is ten measurements
+
+static bool transfer(uint8_t first, uint8_t *rest, size_t n) {
+    uint8_t out[1 + MOST_BYTES] = {first}, in[1 + MOST_BYTES] = {0};
+    memcpy(out + 1, rest, n);
+    spi_transaction_t t = {.length = 8 * (1 + n), .tx_buffer = out, .rx_buffer = in};
     if (spi_device_polling_transmit(s_sensor, &t) != ESP_OK) return false;
-    *second = in[1];
+    memcpy(rest, in + 1, n);
     return true;
 }
-static bool get(uint8_t reg, uint8_t *value) { *value = 0; return transfer(0x80 | reg, value); }
-static bool put(uint8_t reg, uint8_t value) { return transfer(reg, &value); }
+static bool get_all(uint8_t reg, uint8_t *values, size_t n) { memset(values, 0, n); return transfer(0x80 | reg, values, n); }
+static bool get(uint8_t reg, uint8_t *value) { return get_all(reg, value, 1); }
+static bool put(uint8_t reg, uint8_t value) { return transfer(reg, &value, 1); }
 
 static void leave(void) {
     if (s_sensor) spi_bus_remove_device(s_sensor);
@@ -126,4 +145,34 @@ bool motion_felt(void) {
     bool ok = get(WAKE_UP_SRC, &value);
     leave();
     return ok && (value & MOVED);
+}
+
+bool motion_listen(void) {
+    if (!reach()) return false;
+    bool ok = true;
+    for (size_t i = 0; i < sizeof LISTEN / sizeof LISTEN[0]; i++) ok = put(LISTEN[i][0], LISTEN[i][1]) && ok;
+    leave();
+    return ok;
+}
+
+int motion_read(int16_t (*to)[3], int most) {
+    uint8_t has[4], data[MOST_BYTES];
+    if (!reach()) return -1;
+    bool ok = get_all(FIFO_STATUS, has, sizeof has);
+    int numbers = (has[1] & 7) << 8 | has[0], next = ((has[3] & 3) << 8 | has[2]) % 3, got = 0;
+    bool lost = has[1] & 0x40;
+    if (ok && next && numbers >= 3 - next) {   // in the middle of a measurement: skip the rest of it
+        ok = get_all(FIFO_DATA, data, 2 * (size_t)(3 - next));
+        numbers -= 3 - next;
+        lost = true;
+    }
+    int there = numbers / 3 < most ? numbers / 3 : most;
+    while (ok && got < there) {
+        int now = there - got < MOST_BYTES / 6 ? there - got : MOST_BYTES / 6;
+        ok = get_all(FIFO_DATA, data, 6 * (size_t)now);
+        for (int i = 0; ok && i < 3 * now; i++) to[got + i / 3][i % 3] = (int16_t)(data[2 * i + 1] << 8 | data[2 * i]);
+        got += now;
+    }
+    leave();
+    return ok && !lost ? got : -1;
 }

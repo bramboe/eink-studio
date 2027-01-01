@@ -36,7 +36,9 @@ static struct {
     volatile stage_t stage;
     volatile bool connected, was_connected, told;
     bool stopping;
-    const char *token, *report;
+    const char *token;
+    char report[BLE_REPORT_MAX + 1];
+    knocked_t knock;
     uint8_t mac[6], nonce[SEAL_NONCE], out[BLE_REPORT_MAX + SEAL_TAG], part[PART_MAX];
     size_t out_len, got, size;
     seal_keys_t keys;
@@ -56,8 +58,9 @@ static void greet(void) {
 }
 
 static bool take_nonce(size_t len) {
+    if (len != SEAL_NONCE) return false;
+    if (knock_add(s.report, sizeof s.report, s.knock, esp_timer_get_time())) s.knock.at_us = 0;
     size_t report = strlen(s.report);
-    if (len != SEAL_NONCE || report > BLE_REPORT_MAX) return false;
     if (!seal_derive(s.token, s.mac, s.nonce, s.part, &s.keys) ||
         !seal_close(s.keys.ours, (const uint8_t *)s.report, report, s.out)) return false;
     s.out_len = report + SEAL_TAG;
@@ -160,11 +163,11 @@ static void wait_for_visit(void) {
     }
 }
 
-bool ble_link_visit(const char *token, const char *report, uint8_t **answer, size_t *len) {
+bool ble_link_visit(const char *token, const char *report, knocked_t knock, uint8_t **answer, size_t *len) {
     memset(&s, 0, sizeof s);
     s.token = token;
-    s.report = report;
-    if (strlen(report) > BLE_REPORT_MAX || esp_read_mac(s.mac, ESP_MAC_BT) != ESP_OK) return false;
+    s.knock = knock;
+    if (strlcpy(s.report, report, sizeof s.report) >= sizeof s.report || esp_read_mac(s.mac, ESP_MAC_BT) != ESP_OK) return false;
     s.answer = malloc(4 + ANSWER_MAX);
     if (!s.answer) return false;
     if (nimble_port_init() != ESP_OK) {

@@ -1,4 +1,4 @@
-"""Groups of screens: make one in the app or with the buttons of the frames, change it, end it."""
+"""Groups of screens: make one in the app or with the frames themselves, change it, end it."""
 
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ def build_router(settings: Settings, pairing: groups.Pairing, assign) -> APIRout
 
     @router.post("/api/groups/pairing")
     def listen(payload: dict = Body(...)) -> dict:
-        """The buttons pressed since number `after`. While the app keeps asking, a press does nothing else."""
+        """What the frames told since number `after`. While the app keeps asking, a press does nothing else."""
         after = payload.get("after")
         if after is not None and type(after) is not int:
             raise HTTPException(422, "Give the number of the last answer")
