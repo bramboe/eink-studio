@@ -1,4 +1,4 @@
-import { gapShare, groupOf, sameGroup, splitLook, touchFirst, $, state, enc, esc, icon, isPhoto, panelOf, isPortrait, itemPreview, isFrame, isWifi, splitShape, splitOf, base } from "./state.js";
+import { gapShare, groupOf, overGroup, sameGroup, splitLook, touchFirst, $, state, enc, esc, icon, isPhoto, panelOf, isPortrait, itemPreview, isFrame, isWifi, splitShape, splitOf, base } from "./state.js";
 import { clock as time, dayTime } from "./times.js";
 import { api, json, toast, designById, playlistById, intervalLabel } from "./api.js";
 import { renderAll, refresh, setPage } from "./navigation.js";
@@ -114,7 +114,7 @@ export function picker(devices, mode = "content") {
   adjust.onclick = () => adjustSplit(selected, devices[0], devices.length, group?.gap_mm);
   if (mode === "split" || group) foot.append(adjust);
   // The screens of a group show a photo together, unless you want the same one on each.
-  const across = () => mode === "split" || !!group && kind === "item" && $(".duration select", dlg).value === "across";
+  const across = () => mode === "split" || !!group && $(".duration select", dlg).value === "across";
   foot.append(use);
 
   function preview(row) {
@@ -127,6 +127,7 @@ export function picker(devices, mode = "content") {
     const rows = type === "playlist" ? state.playlists.filter(r => r.design_ids.length)
       : state.designs.filter(r => mode !== "split" || isPhoto(r));
     search.value = ""; find.hidden = rows.length <= 8;
+    if (group) offerWays(type);
     // Something new instead: make it, upload it, or start a playlist; afterwards you are back on Screens.
     const create = (iconId, label, sub, run) => {
       const card = el("button", "choice-card choice-new"); card.type = "button";
@@ -134,7 +135,7 @@ export function picker(devices, mode = "content") {
       card.onclick = () => { dlg.close(); run(); };
       grid.append(card);
     };
-    if (type === "playlist") create("plus", "New playlist", "Pick items, then it plays here", () => openPlaylist(null, { onSaved: pl => assign({ type: "playlist", playlist_id: pl.id }, devices).catch(e => toast(e.message)) }));
+    if (type === "playlist") create("plus", "New playlist", "Pick items, then it plays here", () => { const a = { type: "playlist" }, way = across() ? overGroup(devices, a) : a; openPlaylist(null, { onSaved: pl => assign({ ...way, playlist_id: pl.id }, devices).catch(e => toast(e.message)) }); });
     else {
       if (mode !== "split") create("plus", "New item", "Text, drawing, agenda…", () => { state.returnTo = "home"; setPage("add"); });
       create("upload", "Upload photo", "From this device", () => { state.returnTo = "home"; $("#quick-upload").click(); });
@@ -160,10 +161,14 @@ export function picker(devices, mode = "content") {
       const b = el("button", "", label); b.type = "button"; b.dataset.kind = type; b.setAttribute("role", "tab"); b.onclick = () => fill(type); tabs.append(b);
     }
   } else tabs.remove();
-  if (group) {
-    const box = $(".duration", dlg);
-    box.innerHTML = '<label class="fld"><span class="lbl">A photo goes</span><select class="in"><option value="across">Over the screens together</option><option value="each">On every screen, whole</option></select></label>';
-    $("select", box).onchange = () => { if (selected) { preview(selected); adjust.disabled = !across() || !canAdjust(selected); } };
+  // What a group does with a photo, and with a playlist.
+  function offerWays(type) {
+    const list = type === "playlist", box = $(".duration", dlg); adjust.hidden = list;
+    const before = $("select", box)?.value || "across";
+    box.innerHTML = `<label class="fld"><span class="lbl">${list ? "The screens go" : "A photo goes"}</span><select class="in"><option value="across">${list ? "Through it together" : "Over the screens together"}</option><option value="each">${list ? "Each their own way" : "On every screen, whole"}</option></select></label>${list ? '<p class="hint"></p>' : ""}`;
+    const select = $("select", box), say = () => { if (list) $(".hint", box).textContent = across() ? "Photos run over the screens, other items are whole on each. All change together." : "Every screen has its own place and shows every item whole."; };
+    select.value = before; say();
+    select.onchange = () => { say(); if (selected) { preview(selected); adjust.disabled = kind === "playlist" || !across() || !canAdjust(selected); } };
   }
   if (mode === "temporary") {
     const box = $(".duration", dlg);
@@ -179,8 +184,7 @@ export function picker(devices, mode = "content") {
         undoToast("Showing " + selected.name + " for now.", () => command(devices[0], { action: "return" }));
       } else {
         const a = kind === "playlist" ? { type: kind, playlist_id: selected.id } : { type: kind, item_id: selected.id };
-        if (across() && isPhoto(selected)) a.slice = { count: devices.length };
-        await assign(a, devices);
+        await assign(mode === "split" ? { ...a, slice: { count: devices.length } } : across() ? overGroup(devices, a, selected) : a, devices);
       }
       dlg.close();
     } catch (e) { toast(e.message); use.disabled = false; }
@@ -192,13 +196,35 @@ export function picker(devices, mode = "content") {
 /* A split photo is cut to the shape of the screens together; its editor shows where one screen ends and the next begins. */
 const canAdjust = item => (item?.template || "photo") === "photo" && !!item?.has_original;
 const adjustSplit = (item, d, count, gap) => openItemEditor(designById(item.id) || item, undefined, undefined, splitShape(d, count), splitLook(d, gap)).catch(e => toast(e.message));
-function splitFact(dl, d, item) {
+function splitFact(dl, d, item, label = "Source") {
   const part = splitOf(d, item);
   if (!part) return false;
-  const dd = fact(dl, "Source", `Part ${part.index + 1} of ${part.count} of one photo`);
+  const dd = fact(dl, label, `Part ${part.index + 1} of ${part.count} of one photo`);
   if (canAdjust(item)) inlineLink(dd, "Adjust crop", () => adjustSplit(item, d, part.count, part.gap_mm));
   return true;
 }
+/* The playlist of a screen, or of a group that goes through it together: how fast, what is next, every item to jump to. */
+function playlistFacts(dl, d, pl) {
+  const items = pl.design_ids, idx = d.playback?.index ?? 0, least = d.playback?.at_least_s;
+  const dd = fact(dl, "Playlist", ""); dd.append(el("strong", "", pl.name), " · changes " + intervalLabel(Math.max(least || 0, pl.interval_seconds)));
+  if (least > pl.interval_seconds) dd.append(el("span", "hint", ", as often as all these frames check in"));
+  if (!items.length) return;
+  fact(dl, "Next", d.paused || !pl.enabled ? "Paused" : d.playback?.next_id ? (designById(d.playback.next_id)?.name || "Item") + (d.playback.next_at ? " at " + dayTime(d.playback.next_at) : "") : "This item stays");
+  const strip = el("div", "order-strip");
+  items.forEach((id, i) => {
+    const b = el("button", "order-dot", String(i + 1)); b.type = "button";
+    b.title = (i === idx ? "Now: " : "Jump to ") + (designById(id)?.name || "Item");
+    b.setAttribute("aria-label", b.title); b.setAttribute("aria-current", String(i === idx)); b.disabled = !!d.override;
+    b.onclick = async () => { try { await command(d, { action: "jump", index: i }); undoToast("Jumped to " + (designById(id)?.name || "item") + ".", () => command(d, { action: "jump", index: idx })); } catch (e) { toast(e.message); } };
+    strip.append(b);
+  });
+  fact(dl, "Order", strip);
+}
+const pauseButton = (parent, d) => button(parent, d.paused ? "Resume" : "Pause", async () => {
+  await command(d, { action: d.paused ? "resume" : "pause" });
+  undoToast(d.paused ? "Playlist resumed." : "Playlist paused.", () => command(d, { action: d.paused ? "pause" : "resume" }));
+}, "btn outline", d.paused ? "play" : "pause");
+
 export async function command(d, data) { await post("devices/" + enc(d.id) + "/playback", data); await refresh("devices"); }
 
 function fact(dl, label, value) {
@@ -216,6 +242,8 @@ export function renderPanel() {
     return;
   }
   const d = devices[0], single = devices.length === 1, pl = playlistById(base(d)?.playlist_id), group = groupOf(devices);
+  // A group that goes through a playlist together is steered as one, by way of a screen that has nothing else on it now.
+  const plays = !!(group && pl && devices.every(x => base(x)?.playlist_id === pl.id && base(x).slice)), lead = devices.find(x => !x.override) || d;
 
   // Header: the screen(s) and actions about the screen itself.
   const head = el("header", "sp-head"), title = el("div", "sp-title grow");
@@ -236,7 +264,7 @@ export function renderPanel() {
   // Facts: what is on it.
   const body = el("div", "sp-body"); panel.append(body);
   if (single) {
-    const view = screenView(d), idx = d.playback?.index ?? 0, items = pl?.design_ids || [];
+    const view = screenView(d);
     const frame = el("div", "sp-image" + (isPortrait(d) ? " portrait" : ""));
     if (view.src) { const img = el("img"); img.alt = "What " + d.name + " shows now"; img.src = view.src; frame.append(img); }
     else frame.append(el("span", "hint", "Nothing yet"));
@@ -245,21 +273,10 @@ export function renderPanel() {
     if (d.override) fact(dl, "Right now", (d.assignment?.rule_id === "manual" ? "Temporary item" : "Rule") + (d.override.waits_until ? ", as soon as the frame checks in" : d.override.expires_at ? " until " + dayTime(d.override.expires_at) : ""));
     fact(dl, "Showing", d.current_item?.name || "Nothing");
     if (pl) {
-      const dd = fact(dl, "Playlist", ""); dd.append(el("strong", "", pl.name), " · changes " + intervalLabel(pl.interval_seconds));
-      if (items.length) {
-        fact(dl, "Next", d.paused || !pl.enabled ? "Paused" : d.playback?.next_id ? (designById(d.playback.next_id)?.name || "Item") + (d.playback.next_at ? " at " + dayTime(d.playback.next_at) : "") : "This item stays");
-        const strip = el("div", "order-strip");
-        items.forEach((id, i) => {
-          const b = el("button", "order-dot", String(i + 1)); b.type = "button";
-          b.title = (i === idx ? "Now: " : "Jump to ") + (designById(id)?.name || "Item");
-          b.setAttribute("aria-label", b.title); b.setAttribute("aria-current", String(i === idx)); b.disabled = !!d.override;
-          b.onclick = async () => { try { await command(d, { action: "jump", index: i }); undoToast("Jumped to " + (designById(id)?.name || "item") + ".", () => command(d, { action: "jump", index: idx })); } catch (e) { toast(e.message); } };
-          strip.append(b);
-        });
-        fact(dl, "Order", strip);
-      }
+      splitFact(dl, d, designById(d.current_item?.id), "Photo");
+      playlistFacts(dl, d, pl);
     } else if (base(d)?.type === "item" && !splitFact(dl, d, designById(d.current_item?.id))) fact(dl, "Source", "A single item");
-    if (d.group) { const g = fact(dl, "Group", `${d.group.name}, ${d.group.index + 1} of ${d.group.count}`); inlineLink(g, "Select all", () => { state.sel = new Set(state.devices.filter(x => sameGroup(x, d)).map(x => x.id)); renderAll(); }); }
+    if (d.group) { const g = fact(dl, "Group", `${d.group.name}, ${d.group.index + 1} of ${d.group.count}${d.playback?.screens?.length > 1 ? ", in one playlist together" : ""}`); inlineLink(g, "Select all", () => { state.sel = new Set(state.devices.filter(x => sameGroup(x, d)).map(x => x.id)); renderAll(); }); }
     const quiet = d.settings.quiet || {}, start = quiet.from || pl?.quiet_start, end = quiet.to || pl?.quiet_end;
     const q = fact(dl, "Quiet hours", start && end ? start + "–" + end : "Off"); inlineLink(q, "Edit", () => editQuiet(d));
     const n = state.rules.filter(r => r.enabled && r.target_device_ids?.includes(d.id)).length;
@@ -269,12 +286,17 @@ export function renderPanel() {
   } else {
     if (group) body.append(wall(devices, group));
     else { const names = el("div", "sp-names"); devices.forEach(x => names.append(el("span", "chip", x.name))); body.append(names); }
-    const same = devices.every(x => JSON.stringify(base(x)) === JSON.stringify(base(d)));
-    const item = designById(d.current_item?.id), part = splitOf(d, item);
+    const what = x => { const { slice, ...rest } = base(x) || {}; return JSON.stringify(rest); }, same = devices.every(x => what(x) === what(d));
+    const item = designById(lead.current_item?.id), part = splitOf(lead, item);
     const together = part && devices.every(x => x.current_item?.id === item.id && splitOf(x, item)?.count === part.count);
     const dl = el("dl", "sp-facts"); body.append(dl);
-    const dd = fact(dl, "Showing", together ? `${item.name}, split over ${part.count} screens` : same ? (pl ? "All play " + pl.name : "All show " + (d.current_item?.name || "nothing")) : "Different content");
-    if (together && canAdjust(item)) inlineLink(dd, "Adjust crop", () => adjustSplit(item, d, part.count, part.gap_mm));
+    const dd = fact(dl, "Showing", together ? `${item.name}, split over ${part.count} screens` : plays && devices.every(x => x.current_item?.id === item?.id) ? `${item.name}, whole on every screen`
+      : plays ? "Something else on one of them for now" : same ? (pl ? `All play ${pl.name}${group ? ", each their own way" : ""}` : "All show " + (d.current_item?.name || "nothing")) : "Different content");
+    if (together && canAdjust(item)) inlineLink(dd, "Adjust crop", () => adjustSplit(item, lead, part.count, part.gap_mm));
+    if (plays) {
+      playlistFacts(dl, lead, pl);
+      if (panelOf(d).button) fact(dl, "Button", "A press on one moves all of them on." + (devices.some(isWifi) ? " The others follow at their next check-in, or when you press theirs." : ""));
+    }
     if (group) { const g = fact(dl, "Space between", group.gap_mm ? group.gap_mm + " mm" : "None"); inlineLink(g, "Edit", () => openGroup(group, devices)); }
   }
 
@@ -297,11 +319,8 @@ export function renderPanel() {
   if (single) {
     if (d.override) button(actions, backLabel(d), () => command(d, { action: "return" }), "btn tint", "refresh");
     else button(actions, "Show something now", () => picker(devices, "temporary"), "btn tint", "show");
-    if (pl) button(actions, d.paused ? "Resume" : "Pause", async () => {
-      await command(d, { action: d.paused ? "resume" : "pause" });
-      undoToast(d.paused ? "Playlist resumed." : "Playlist paused.", () => command(d, { action: d.paused ? "pause" : "resume" }));
-    }, "btn outline", d.paused ? "play" : "pause");
-  }
+    if (pl) pauseButton(actions, d);
+  } else if (plays) pauseButton(actions, lead);
 
   // Simulator: the round button, for screens without hardware.
   if (single && !isFrame(d) && panelOf(d).button) {

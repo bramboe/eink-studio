@@ -1,4 +1,4 @@
-import { groupOf, sameGroup, startImage, panelImage, state, enc, icon, esc, $, HOUSINGS, touchFirst, plural, panelOf, isPortrait, shapeOf, itemPreview, itemOriginal, previewV } from "./state.js";
+import { base, groupOf, isPhoto, slicePreview, sameGroup, startImage, panelImage, state, enc, icon, esc, $, HOUSINGS, touchFirst, plural, panelOf, isPortrait, itemPreview, itemOriginal } from "./state.js";
 import { playlistById, toast, designById, api, json } from "./api.js";
 import {renderPanel, screenStatus} from "./on-screen.js";
 import { renderAll, refresh } from "./navigation.js";
@@ -47,13 +47,15 @@ function screenView(device) {
     return { src: `api/identify-image?number=${ident.number}&colour=${enc(ident.colour || "")}`, key: `id${ident.number}`, tags: `<span class="tag prev">Identify ${ident.number}</span>` };
   if (state.demo && state.demo.deviceIds.includes(device.id)) {
     const { playlist, index } = state.demo, id = playlist.design_ids[index], item = designById(id);
-    return { src: itemPreview(item || id, device), key: `demo${id}`,
+    // A group that does not play it one by one shows its photos together, here too.
+    const mine = groupOf(state.devices.filter(d => state.demo.deviceIds.includes(d.id))) && !(base(device)?.playlist_id === playlist.id && !base(device).slice) ? device.group : null;
+    return { src: mine && item && isPhoto(item) ? slicePreview(item, device, mine.index, mine.count, mine.gap_mm) : itemPreview(item || id, device), key: `demo${id}`,
       tags: `<span class="tag prev">${icon("play")}Demo ${index + 1}/${playlist.design_ids.length}</span>` };
   }
   if (state.preview && state.sel.has(device.id)) {
     // The latest version: its framing can have changed while the picker is open.
     const item = designById(state.preview.item.id) || state.preview.item, order = selectedOrder(), index = order.indexOf(device.id);
-    if (state.preview.split && order.length >= 2 && order.length <= 4) return { src: `api/designs/${enc(item.id)}/preview-slice?index=${index}&count=${order.length}&gap=${groupOf(state.devices.filter(d => state.sel.has(d.id)))?.gap_mm || 0}&shape=${shapeOf(device)}&panel=${enc(device.panel || "picpak_42")}&v=${previewV(item)}`, key: `p${item.id}/${index}/${order.length}`, tags: `<span class="tag prev">Preview</span><span class="tag">${index + 1}/${order.length}</span>` };
+    if (state.preview.split && order.length >= 2 && order.length <= 4) return { src: slicePreview(item, device, index, order.length, groupOf(state.devices.filter(d => state.sel.has(d.id)))?.gap_mm), key: `p${item.id}/${index}/${order.length}`, tags: `<span class="tag prev">Preview</span><span class="tag">${index + 1}/${order.length}</span>` };
     return { src: itemPreview(item, device), key: `p${item.id}`, tags: '<span class="tag prev">Preview</span>' };
   }
   if (!device.current_item && device.start_image) return { src: startImage(device), key: `s${device.start_image}` };

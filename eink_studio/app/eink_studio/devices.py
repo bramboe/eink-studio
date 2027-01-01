@@ -453,6 +453,9 @@ def display_item(
     if not (design_root / "frame.bin").is_file() or not (design_root / "preview.png").is_file():
         raise HTTPException(404, "Rendered item files are missing")
 
+    belongs = assignment or device.get("assignment") or {}
+    if slice_info is None and belongs.get("type") == "playlist":
+        slice_info = groups.share(belongs, design)
     own = None if slice_info else screen_photo(design_root, design, device_id)
     # The framing in the editor belongs to the item's shared photo.
     rendered = design_render(

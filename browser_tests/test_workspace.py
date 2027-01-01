@@ -523,6 +523,82 @@ def test_a_group_is_made_by_pressing_the_frames_from_left_to_right(page, app_url
     assert not errors
 
 
+@pytest.mark.parametrize("width", (1280, 375))
+def test_a_group_goes_through_a_playlist_together(page, app_url, width):
+    """Photos run over the screens, other items are whole, and going on or pausing is for all of them."""
+    import io
+
+    from PIL import Image
+
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.set_viewport_size({"width": width, "height": 860})
+    ids = []
+    for name in ("First", "Second"):
+        buffer = io.BytesIO()
+        Image.linear_gradient("L").rotate(90 if ids else 270).resize((800, 300)).save(buffer, format="PNG")
+        photo = {"name": "p.png", "mimeType": "image/png", "buffer": buffer.getvalue()}
+        r = page.request.post(app_url + "/api/designs", multipart={"name": name, "file": photo})
+        assert r.status == 201, r.text()
+        ids.append(r.json()["id"])
+    words = {"name": "Words", "template_id": "text", "values": '{"text": "Hello"}'}
+    ids.append(page.request.post(app_url + "/api/designs/template", multipart=words).json()["id"])
+    playlist = {"name": "Mixed", "design_ids": ids, "interval_seconds": 3600, "target_device_ids": []}
+    assert page.request.post(app_url + "/api/playlists", data=playlist).status == 201
+    wall = {"name": "Above the sofa", "device_ids": ["simulator", "simulator-white"], "gap_mm": 20}
+    assert page.request.post(app_url + "/api/groups", data=wall).status == 201
+
+    page.goto(app_url)
+    page.locator("[data-page=home]:visible").click()
+    page.locator("#screen-list .group-bar").first.click()
+    panel, picker = page.locator("#on-screen"), page.locator(".picker-dialog")
+    panel.get_by_role("button", name="Change content").click()
+    ways = picker.locator(".duration select")
+    expect(picker).to_contain_text("A photo goes")
+    expect(ways).to_have_value("across")
+    picker.get_by_role("tab", name="Playlists").click()
+    expect(picker.get_by_role("button", name="Adjust crop")).to_be_hidden()
+    ways.select_option("each")
+    expect(picker).to_contain_text("Every screen has its own place")
+    ways.select_option("across")
+    expect(picker).to_contain_text("All change together")
+    picker.get_by_role("option", name="Mixed").click()
+    use = picker.get_by_role("button", name="Use", exact=True)
+    box = use.bounding_box()
+    assert box["x"] >= 0 and box["x"] + box["width"] <= width
+    assert box["y"] + box["height"] <= 860
+    use.click()
+    expect(panel).to_contain_text("First, split over 2 screens")
+    expect(panel).to_contain_text("A press on one moves all of them on.")
+
+    def now():
+        rows = page.request.get(app_url + "/api/devices").json()[:2]
+        return [(d["current_item"]["name"], d["paused"]) for d in rows]
+
+    # From the app, and with the button of one of them.
+    panel.get_by_role("button", name="Jump to Words").click()
+    expect(panel).to_contain_text("Words, whole on every screen")
+    assert now() == [("Words", False)] * 2
+    page.request.post(f"{app_url}/api/devices/simulator-white/press", data={"press": "single"})
+    assert now() == [("First", False)] * 2
+    page.reload()
+    page.locator("[data-page=home]:visible").click()
+    page.locator("#screen-list .group-bar").first.click()
+    panel.get_by_role("button", name="Pause").click()
+    expect(panel.get_by_role("button", name="Resume")).to_be_visible()
+    assert now() == [("First", True)] * 2
+    page.locator("#toast").get_by_role("button", name="Undo").click()
+    expect(panel.get_by_role("button", name="Pause")).to_be_visible()
+    assert now() == [("First", False)] * 2
+
+    # One of them alone says which part it has, and that it goes along.
+    page.locator("#screen-list .device").nth(1).click()
+    expect(panel).to_contain_text("Part 2 of 2 of one photo")
+    expect(panel).to_contain_text("in one playlist together")
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    assert not errors
+
+
 def test_a_group_is_put_in_order_by_hand_and_ended(page, app_url):
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))

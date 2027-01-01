@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import itertools
 import struct
 import sys
 import unittest
@@ -24,6 +25,8 @@ from eink_studio.devices import get_device  # noqa: E402
 from eink_studio.on_panel import etag_of  # noqa: E402
 from eink_studio.render import shades  # noqa: E402
 
+PRESSES = itertools.count(1)  # a frame gives every press a number of its own
+
 
 class Ahead:
     """What firmware 0.1.15 does with a list, in short (plan_core.h, ahead.c)."""
@@ -40,7 +43,7 @@ class Ahead:
         """Returns the seconds until the next one."""
         home, etag = f"/api/v1/device/{self.frame.id}", {"If-None-Match": self.panel} if self.panel else {}
         photos = "&photo16=1" if photos else ""
-        button = f"&button={press}&button_event_id={id(object()) % 2**31}" if press else ""
+        button = f"&button={press}&button_event_id={next(PRESSES)}" if press else ""
         reply = self.get(f"{home}/frame?ahead=1{photos}{button}", **etag)
         self.test.assertIn(reply.status_code, (200, 304), reply.text)
         self.repainted = reply.status_code == 200

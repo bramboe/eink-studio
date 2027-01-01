@@ -247,6 +247,22 @@ class ScreenTests(AiCase):
         self.assertIsNone(self.screen(self.mine)["current_item"])
         self.assertIsNone(self.screen(self.other)["current_item"])
 
+    def test_a_playlist_of_a_group_is_moved_only_with_every_screen_of_it(self):
+        self.text_item("A")
+        self.text_item("B")
+        playlist = self.call("save_playlist", name="Day", items=["A", "B"])["id"]
+        ids = [self.mine, self.other]
+        group = self.client.post("/api/groups", json={"name": "Wall", "device_ids": ids, "gap_mm": 0})
+        self.assertEqual(group.status_code, 201, group.text)
+        together = {"type": "playlist", "playlist_id": playlist, "slice": {"count": 2}}
+        reply = self.client.post("/api/devices/assign", json={"device_ids": ids, "assignment": together})
+        self.assertEqual(reply.status_code, 200, reply.text)
+        for action in ("next", "pause"):
+            said = self.call("control_screen", screen="Kitchen", action=action)
+            self.assertIn("a screen that AI may not control", said)
+        self.assertEqual(self.screen(self.other)["current_item"]["name"], "A")
+        self.assertFalse(self.screen(self.other)["paused"])
+
     def test_an_item_of_another_screen_is_left_alone(self):
         item = self.text_item()
         combo = self.call("save_item", type="combo", name="Two", values={"first": item, "second": item})["id"]

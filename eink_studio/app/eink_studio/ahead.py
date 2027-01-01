@@ -21,10 +21,10 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import panel_marks, photo16, scheduler
+from . import groups, panel_marks, photo16, scheduler
 from .config import Settings
 from .devices import get_device
-from .panels import design_render, design_shades, panel_for, screen_photo
+from .panels import design_render, design_shades, design_slices, panel_for, screen_photo
 from .render import FRAME_BYTES, shades
 from .storage import _atomic_bytes, _read_json, file_lock, write_json
 from .wifi_frames import later
@@ -52,7 +52,7 @@ def _source(settings: Settings, device: dict, design: dict, in_shades: bool) -> 
             rows.append(None)
     wanted = device["settings"]
     look = [wanted.get("orientation", "landscape"), wanted["rotate_180"], shades.VERSION if in_shades else 0]
-    look += panel_marks.marks(device)
+    look += [*panel_marks.marks(device), groups.share(device.get("assignment"), design)]
     return hashlib.sha256(json.dumps([design["id"], rows, look]).encode()).hexdigest()[:32]
 
 
@@ -65,6 +65,11 @@ def _draw(settings: Settings, device: dict, design: dict, in_shades: bool) -> by
 def _plain(settings: Settings, device: dict, design: dict, in_shades: bool) -> bytes | None:
     root = settings.data_dir / "designs" / design["id"]
     orientation = device["settings"].get("orientation", "landscape")
+    part = groups.share(device.get("assignment"), design)
+    if part:  # never in 16 shades, as on the screen itself
+        index, count, gap = part["index"], part["count"], part.get("gap_mm", 0)
+        drawn = design_slices(root, design, panel_for(device), count, orientation, only=index, gap_mm=gap)
+        return drawn[0].frame if len(drawn[0].frame) == FRAME_BYTES else None
     if screen_photo(root, design, device["id"]) or not (root / "frame.bin").is_file():
         return None
     made = design_shades(root, design, orientation) if in_shades else None
