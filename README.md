@@ -73,6 +73,8 @@ Content is made from items. Every item is rendered into the panel's four colours
 - **When → Show → Then.** When something happens (a time on the days you choose, a Home Assistant entity changing state, or a number going above or below a limit), show an item on chosen screens for a while or until it changes back, then return to the playlist.
 - Each rule reads as a sentence, for example "Front door opens · shows *Front door open* until it closes · on Hallway".
 - A rule can watch several lights or sensors: one of them turns on, or all of them are off.
+- **Messages of your own.** Write what the screen should say, such as "The laundry is done". A rule can wait until something has been so for a while, and its message can stay until someone presses the button; then it leaves every screen. `{name}` and `{value}` fill in what it is about: "Still open: Kitchen window".
+- New rules can start from an appliance that is done, something left open too long, a value that is too high, or a chore at a fixed time.
 - Rules start with an example rule: in Home Assistant it uses your front door, otherwise a morning agenda. It stays off until you switch it on. *Test now* shows a rule right away.
 
 ### Home Assistant

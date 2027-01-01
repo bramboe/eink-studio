@@ -901,7 +901,8 @@ _WAITS_FOR = ("to_state", "above", "below")
     "save_rule",
     "Prepare a rule",
     "Makes a rule, or changes one: at a time of day, or when something in Home Assistant gets a state, show an "
-    "item on some screens. A rule you save is always off. Tell the user to check it and switch it on under Rules.",
+    "item on some screens. In the title and subtitle of a notification, {name} and {value} become the name and the "
+    "value of the entity it is about. A rule you save is always off. Tell the user to check it and switch it on under Rules.",
     {
         "rule": {"type": "string", "description": "Name or ID of the one to change; leave out for a new one"},
         "name": {"type": "string"},
@@ -927,11 +928,17 @@ _WAITS_FOR = ("to_state", "above", "below")
             "type": "number",
             "description": "Instead of to_state: starts when a sensor goes below this",
         },
+        "for_minutes": {
+            "type": "integer",
+            "description": "For entities: only once it has been so for this many minutes. A washing machine is "
+            "done when its power is below 5 W for 3 minutes. 0 is right away",
+        },
         "match": {"type": "string", "enum": ["any", "all"]},
         "duration": {
             "type": "string",
-            "enum": [*map(str, DURATIONS), "until_change"],
-            "description": "Seconds, or until_change for a rule with entities",
+            "enum": [*map(str, DURATIONS), "until_change", "until_press"],
+            "description": "Seconds, or until_change for a rule with entities. until_press: until someone presses "
+            "the button of a screen that shows it, and then it leaves all of them",
         },
     },
     needs="rules",
@@ -949,13 +956,13 @@ async def save_rule(call: Call, args: dict) -> Answer:
         trigger = {"type": "time", "at": args["at"], "days": args.get("days")}
     elif args.get("entities"):
         trigger = {"type": "state", "entity_ids": args["entities"], "match": args.get("match", "any")}
-        trigger.update({key: args[key] for key in _WAITS_FOR if key in args})
+        trigger.update({key: args[key] for key in (*_WAITS_FOR, "for_minutes") if key in args})
     elif old:
         trigger = dict(old["trigger"])
         if trigger["type"] == "state":
             if any(key in args for key in _WAITS_FOR):  # one of them, in place of what it was
                 trigger = {key: value for key, value in trigger.items() if key not in _WAITS_FOR}
-            trigger.update({key: args[key] for key in (*_WAITS_FOR, "match") if key in args})
+            trigger.update({key: args[key] for key in (*_WAITS_FOR, "match", "for_minutes") if key in args})
         elif "days" in args:
             trigger["days"] = args["days"]
     else:
@@ -968,7 +975,7 @@ async def save_rule(call: Call, args: dict) -> Answer:
         payload["target_device_ids"] = [s["id"] for s in await call.pick_screens(args["screens"])]
     if "duration" in args:
         wanted = args["duration"]
-        payload["duration"] = wanted if wanted == "until_change" else int(wanted)
+        payload["duration"] = int(wanted) if wanted.isdigit() else wanted
     if old:
         saved = await call.api("PUT", f"rules/{old['id']}", payload)
     else:

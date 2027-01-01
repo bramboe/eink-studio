@@ -466,6 +466,12 @@ class ToolTests(AiCase):
         week = self.call("save_rule", rule="Morning", at="07:30", days=[0, 1])
         self.assertEqual(week["trigger"], {"type": "time", "at": "07:30", "days": [0, 1]})
         self.assertIn("must be of type number", self.call("save_rule", rule="Morning", above=True))
+        done = self.call(
+            "save_rule", rule="Morning", entities=["sensor.w"], below=5, for_minutes=3, duration="until_press"
+        )
+        self.assertEqual((done["trigger"]["for_minutes"], done["duration"]), (3, "until_press"))
+        at_once = self.call("save_rule", rule="Morning", for_minutes=0)
+        self.assertEqual(at_once["trigger"], {"type": "state", "entity_id": "sensor.w", "below": 5})
 
     def test_screen_settings_leave_the_rest(self):
         before = self.screen(self.mine)["settings"]

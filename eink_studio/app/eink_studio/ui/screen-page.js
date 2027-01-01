@@ -9,7 +9,7 @@ import { writeRoute } from "./routes.js";
 import { screenView, showIdentify } from "./screens.js";
 import { showMenu } from "./menu.js";
 import { screenStatus, picker, command, goneText, backLabel } from "./on-screen.js";
-import { openManage, pressScreen, checkinLine, impactOf, connectionChoices, actionPairs, actionLabels, gestureLabels, options } from "./screen-settings.js";
+import { openManage, pressScreen, checkinLine, impactOf, connectionChoices, actionPairs, actionLabels, pressLabels, gestureLabels, options } from "./screen-settings.js";
 import { haMode } from "./library.js";
 import { loadEntities } from "./editor.js";
 import { openRestore } from "./add-screen.js";
@@ -201,7 +201,7 @@ function overview(d, body) {
   const facts = $(".sdp-facts3", show);
   const quiet = d.settings.quiet || {}, qs = quiet.from || pl?.quiet_start, qe = quiet.to || pl?.quiet_end;
   const fact = (label, value, sub) => { const f = el("div", "f3"); f.append(el("span", "l", label), el("strong", "", value), el("span", "s", sub || "")); facts.append(f); };
-  fact("Showing", d.current_item?.name || "Nothing", d.override ? (d.assignment?.rule_id === "manual" ? "for now" : "by a rule") + (d.override.waits_until ? ", at the next check-in" : d.override.expires_at ? " until " + dayTime(d.override.expires_at) : "") : d.updated_at ? "since " + dayTime(d.updated_at) : "");
+  fact("Showing", d.current_item?.name || "Nothing", d.override ? (d.assignment?.rule_id === "manual" ? "for now" : "by a rule") + (d.override.waits_until ? ", at the next check-in" : d.override.expires_at ? " until " + dayTime(d.override.expires_at) : d.override.until_press ? ", until someone presses the button" : "") : d.updated_at ? "since " + dayTime(d.updated_at) : "");
   const nextAt = pl && !d.paused && pl.enabled ? d.playback?.next_at : null;
   fact("Next change", nextAt ? dayTime(nextAt) : pl ? (d.paused || !pl.enabled ? "Paused" : "—") : "None", qs && qe ? `quiet ${qs}–${qe}` : "");
   if (pl) fact("Playlist", pl.name, `${items.length} ${items.length === 1 ? "item" : "items"} · ${intervalLabel(pl.interval_seconds)}`);
@@ -450,7 +450,7 @@ function describe(entry) {
     case "checkin": return entry.count > 1
       ? { ic: "refresh", title: `Checked in ${entry.count} times`, sub: `${time(entry.first_at)}–${time(entry.at)}` }
       : { ic: "refresh", title: "Checked in" };
-    case "press": return { ic: "bolt", title: gestureLabels[entry.press] || "Button press", sub: actionLabels[entry.action] || entry.action };
+    case "press": return { ic: "bolt", title: gestureLabels[entry.press] || "Button press", sub: pressLabels[entry.action] || entry.action };
     case "settings": {
       const lines = Object.entries(entry.changes || {}).map(([k, v]) => SETTING_LABELS[k] ? SETTING_LABELS[k](v) : null).filter(Boolean);
       return { ic: "gear", title: lines.length === 1 ? lines[0] : "Settings changed", sub: lines.length > 1 ? lines.join(" · ") : "" };

@@ -18,12 +18,12 @@ from .render.weather import worst
 from .ics import IcsError, fetch as fetch_ics, load_url as load_ics_url, parse_events as parse_ics_events
 
 
-async def _ha_entity_state(settings: Settings, entity_id: str) -> str | None:
-    """Read a Home Assistant state through the Supervisor proxy if configured."""
+async def _ha_entity(settings: Settings, entity_id: str) -> dict | None:
+    """Read a Home Assistant entity, its state and attributes, through the Supervisor proxy if configured."""
     if not settings.supervisor_token:
         return None
 
-    def fetch() -> str | None:
+    def fetch() -> dict | None:
         request = urllib.request.Request(
             f"http://supervisor/core/api/states/{entity_id}",
             headers={"Authorization": f"Bearer {settings.supervisor_token}"},
@@ -31,7 +31,7 @@ async def _ha_entity_state(settings: Settings, entity_id: str) -> str | None:
         try:
             with urllib.request.urlopen(request, timeout=5) as response:
                 result = json.loads(response.read())
-                return result.get("state")
+                return result if isinstance(result, dict) else None
         except (urllib.error.URLError, TimeoutError, ValueError):
             return None
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import logging
 import math
 from collections.abc import Callable
@@ -10,6 +11,7 @@ from fastapi import HTTPException
 
 from .config import Settings
 from .schedule import (
+    DURATIONS,
     _write as _write_schedule,
     in_hours as _in_quiet_window,
     list_playlists,
@@ -33,6 +35,7 @@ from eink_studio import (
     item_bin,
     on_panel,
     playlist_turns,
+    rule_messages,
     together,
     vault,
     wifi_frames,
@@ -65,16 +68,16 @@ def _meets(trigger: dict, observed: str | None) -> bool | None:
     return value > trigger["above"] if "above" in trigger else value < trigger["below"]
 
 
-def _holds(trigger: dict, states: dict, missing: dict, now: datetime) -> bool | None:
-    """Is what a rule waits for so now? None: that cannot be told, so it stays as it was."""
-    unsure, known = False, []
-    for entity in trigger_entities(trigger):
-        met = _meets(trigger, states.get(entity))
-        if met is None:
-            since = missing.get(entity)
-            unsure = unsure or not since or now - datetime.fromisoformat(since) < _GONE_AFTER
-        else:
-            known.append(met)
+def _gone(entity: str, missing: dict, now: datetime) -> bool:
+    """Home Assistant cannot reach this entity for so long that it no longer counts."""
+    since = missing.get(entity)
+    return bool(since) and now - datetime.fromisoformat(since) >= _GONE_AFTER
+
+
+def _holds(trigger: dict, met: dict, missing: dict, now: datetime) -> bool | None:
+    """Is what a rule waits for so now? `met` says it per entity. None: that cannot be told, so it stays as it was."""
+    known = [so for so in met.values() if so is not None]
+    unsure = any(so is None and not _gone(entity, missing, now) for entity, so in met.items())
     if trigger.get("match") == "all":
         if False in known:
             return False
@@ -84,10 +87,62 @@ def _holds(trigger: dict, states: dict, missing: dict, now: datetime) -> bool | 
     return False if known and not unsure else None
 
 
+def _lasting(trigger: dict, met: dict, kept: dict, missing: dict, now: datetime) -> dict:
+    """The same as `met`, but an entity only counts once it was so for as long as the rule asks. One that cannot be
+    reached for a moment keeps its time."""
+    wait = timedelta(minutes=trigger.get("for_minutes", 0))
+    if not wait:
+        return met
+    was = kept.get("since", {})
+    kept["since"] = since = {
+        entity: was.get(entity) or now.isoformat()
+        for entity, so in met.items()
+        if so or (so is None and entity in was and not _gone(entity, missing, now))
+    }
+    return {entity: so and now - datetime.fromisoformat(since[entity]) >= wait for entity, so in met.items()}
+
+
+def _starts_with_news(rule: dict) -> bool:
+    """This rule goes off when something happens, and not because it was so already when you saved it: a message that
+    waits for someone, or one about something that took a while. A washing machine that stands still is no news."""
+    duration = rule.get("duration", 600)
+    lasting = rule["trigger"].get("for_minutes")
+    return duration == "until_press" or (duration != "until_change" and bool(lasting))
+
+
+def _news(trigger: dict, met: dict, lasting: dict, kept: dict, missing: dict, now: datetime) -> list[str]:
+    """The entities that became what the rule waits for, since it saw them otherwise. Each counts by itself, so one
+    rule can tell about the washing machine and the dryer; with "all" they count together."""
+    if trigger.get("match") == "all":
+        otherwise = met if _holds(trigger, met, missing, now) is False else {}
+        there = lasting if _holds(trigger, lasting, missing, now) else {}
+    else:
+        otherwise = [entity for entity, so in met.items() if so is False]
+        there = [entity for entity, so in lasting.items() if so]
+    armed = kept.get("armed", [])
+    kept["armed"] = armed = [entity for entity in met if entity in armed or entity in otherwise]
+    return [entity for entity in there if entity in armed]
+
+
+def _record(runtime: dict, rule: dict) -> dict:
+    """What the app remembers of this rule. What it was waiting for ends when you change that, or switch it off."""
+    kept = runtime.setdefault("rules", {}).setdefault(rule["id"], {})
+    plan = [rule["trigger"], rule.get("duration", 600), bool(rule.get("enabled"))]
+    if kept.get("plan") != plan:
+        for key in ("since", "armed", "about", "waiting"):
+            kept.pop(key, None)
+        kept["plan"] = plan
+    return kept
+
+
 # How long after its time a rule still runs, at least: the app was just updating, or a source answered slowly.
 _LATE = timedelta(minutes=10)
 # A frame may come a little later than it was told to.
 _GRACE = timedelta(minutes=10)
+
+
+# How long a test shows something that stays until it changes back, when it is not so now.
+_TEST_FOR = 120
 
 
 def _days_of(rule: dict) -> list[int]:
@@ -105,7 +160,9 @@ def _due_since(rule: dict, now: datetime) -> datetime | None:
     late = now - due
     if late < timedelta(minutes=1):
         return due
-    if late >= max(_LATE, timedelta(seconds=int(rule.get("duration", 600)))):
+    duration = rule.get("duration", 600)
+    lasts = max(DURATIONS) if duration == "until_press" else int(duration)
+    if late >= max(_LATE, timedelta(seconds=lasts)):
         return None
     try:  # saved after its time: it begins tomorrow
         return due if datetime.fromisoformat(rule["updated_at"]) <= due else None
@@ -119,14 +176,23 @@ def _put_on_for_a_while(settings: Settings, runtime: dict, rule: dict, targets: 
     if not design:
         return False
     duration = rule.get("duration", 600)
-    seconds = None if duration == "until_change" else int(duration)
+    seconds = None if duration in ("until_change", "until_press") else int(duration)
+    waits = duration == "until_press"
     overrides = runtime.setdefault("overrides", {})
     for device_id in targets:
         try:
             device = get_device(settings, device_id)
         except HTTPException:
             continue
-        previous = overrides.get(device_id, {}).get("assignment", device.get("assignment"))
+        there = overrides.get(device_id, {})
+        previous = there.get("assignment", device.get("assignment"))
+        if waits:
+            waiting = _record(runtime, rule).setdefault("waiting", [])
+            if device_id not in waiting:
+                waiting.append(device_id)
+            shown = get_device_state(settings, device_id).get("current_item") or {}
+            if there.get("rule_id") == rule["id"] and shown.get("id") == design["id"]:
+                continue  # nobody took the last one away yet
         display_item(
             settings,
             device_id,
@@ -137,13 +203,46 @@ def _put_on_for_a_while(settings: Settings, runtime: dict, rule: dict, targets: 
             "assignment": previous,
             "expires_at": (now + timedelta(seconds=seconds)).isoformat() if seconds else None,
             "rule_id": rule["id"],
-            "until_change": seconds is None,
+            "until_change": duration == "until_change",
+            **({"until_press": True} if waits else {}),
         }
         if seconds and wifi_frames.is_wifi_frame(device):
             # The frame is asleep. Its time starts when the frame shows it, if that is at its next visit.
             visit = timedelta(minutes=device["settings"]["checkin_minutes"]) * wifi_frames.STRETCH
             overrides[device_id].update(seconds=seconds, waits_until=(now + visit + _GRACE).isoformat())
     return True
+
+
+def message_on(settings: Settings, device: dict) -> str | None:
+    """The rule whose message is on this panel now, until someone presses the button. Not when the frame still has to
+    fetch it: then nobody has seen it, and a press is for what is on the panel."""
+    there = _override(settings, device["id"]) or {}
+    if not there.get("until_press"):
+        return None
+    sleeps = wifi_frames.is_wifi_frame(device) or device.get("ble_address")
+    if sleeps and device.get("sent_state") != get_device_state(settings, device["id"]).get("updated_at"):
+        return None
+    return there["rule_id"]
+
+
+def dismiss(settings: Settings, rule_id: str) -> None:
+    """Someone has seen this message, so it leaves every screen it waits on."""
+    path = settings.data_dir / "rule-runtime.json"
+    runtime = _read_json(path, {})
+    runtime.get("rules", {}).get(rule_id, {})["waiting"] = []
+    _write_schedule(path, runtime)
+    play(settings, datetime.now().astimezone())
+
+
+def no_longer_waiting(runtime: dict, device_ids: list[str]) -> bool:
+    """You chose something else for these screens, so no message comes back on them. Did one wait there?"""
+    found = False
+    for kept in runtime.get("rules", {}).values():
+        waiting = kept.get("waiting") or []
+        if any(id_ in device_ids for id_ in waiting):
+            kept["waiting"] = [id_ for id_ in waiting if id_ not in device_ids]
+            found = True
+    return found
 
 
 def frame_has(settings: Settings, device_id: str, shown: str | None) -> None:
@@ -384,18 +483,22 @@ async def _schedule_tick(settings: Settings) -> None:
     vault.sync_in_background(settings.data_dir, now)
     await _refresh_dynamic_designs(settings, now)
     await refresh_albums(settings, now)
-    states = {}
+    entities = {}
     for rule in list_rules(settings):
         for entity in trigger_entities(rule["trigger"]):
-            if entity not in states:
-                states[entity] = await ha_client._ha_entity_state(settings, entity)
-    play(settings, datetime.now().astimezone(), states)
+            if entity not in entities:
+                entities[entity] = await ha_client._ha_entity(settings, entity)
+    play(settings, datetime.now().astimezone(), entities)
 
 
-def play(settings: Settings, now: datetime, states: dict | None = None) -> None:
+def play(settings: Settings, now: datetime, entities: dict | None = None) -> None:
     """Advance each assigned playlist and apply/restore targeted rule overrides, in one event-loop turn.
 
-    Without `states` (a frame is waiting for its picture) the rules on Home Assistant stay as they were."""
+    Without `entities`, as Home Assistant has them, the rules on those stay as they were: a frame is waiting for its
+    picture."""
+    states = (
+        None if entities is None else {id_: (found or {}).get("state") for id_, found in entities.items()}
+    )
     together.settle(settings)
     rules = list_rules(settings)
     playlists = {item.get("id"): item for item in list_playlists(settings)}
@@ -407,7 +510,7 @@ def play(settings: Settings, now: datetime, states: dict | None = None) -> None:
     runtime = _read_json(runtime_path, {})
     if not isinstance(runtime, dict):
         runtime = {}
-    changed = False
+    changed, before = False, copy.deepcopy(runtime)
 
     missing = runtime.get("missing", {})
     if states is not None:
@@ -420,27 +523,45 @@ def play(settings: Settings, now: datetime, states: dict | None = None) -> None:
             runtime["missing"] = missing
             changed = True
 
-    # Which rules on a Home Assistant state apply now: switched on, within their hours and with that state.
-    begun, applies = set(), {}
+    # Which rules on a Home Assistant state apply now: switched on, within their hours and with that state. Others
+    # go off when something happens. `about`: the entities for which that is so.
+    begun, applies, about = set(), {}, {}
     for rule in rules:
-        if rule["trigger"]["type"] != "state":
+        kept, trigger = _record(runtime, rule), rule["trigger"]
+        if trigger["type"] != "state":
             continue
-        kept = runtime.setdefault("rules", {}).setdefault(rule["id"], {})
-        holds = None if states is None else _holds(rule["trigger"], states, missing, now)
+        may = bool(rule.get("enabled")) and not _in_quiet_window(
+            now, rule.get("quiet_start"), rule.get("quiet_end")
+        )
+        met, lasting, holds = {}, {}, None
+        if states is not None:
+            met = {entity: _meets(trigger, states.get(entity)) for entity in trigger_entities(trigger)}
+            lasting = _lasting(trigger, met, kept, missing, now)
+        if _starts_with_news(rule):
+            if states is None or not rule.get("enabled"):
+                continue
+            news = _news(trigger, met, lasting, kept, missing, now)
+            if news and may:
+                kept["armed"] = [entity for entity in kept["armed"] if entity not in news]
+                begun.add(rule["id"])
+                about[rule["id"]] = news
+            continue
+        if states is not None:
+            holds = _holds(trigger, lasting, missing, now)
+            about[rule["id"]] = [entity for entity, so in lasting.items() if so]
         if holds is None:
             holds = bool(kept.get("held"))
-        active = (
-            holds
-            and rule.get("enabled")
-            and not _in_quiet_window(now, rule.get("quiet_start"), rule.get("quiet_end"))
-        )
-        applies[rule["id"]] = active = bool(active)
+        applies[rule["id"]] = active = bool(holds) and may
         if active and not kept.get("active"):
             begun.add(rule["id"])
         if (kept.get("held"), kept.get("active")) != (holds, active):
             kept.update(held=holds, active=active)
             changed = True
     freed = set()
+    waiting_on = {rule["id"]: runtime["rules"][rule["id"]].get("waiting") or [] for rule in rules}
+    for rule_id, kept in runtime.get("rules", {}).items():
+        if rule_id not in waiting_on:
+            kept.pop("waiting", None)  # deleted, and it does not wait again when you undo that
 
     # Expire temporary overrides and restore each screen's previous assignment.
     for device in get_devices(settings):
@@ -457,6 +578,8 @@ def play(settings: Settings, now: datetime, states: dict | None = None) -> None:
         if expires is None and state.get("until_change"):
             # An item put on by hand stays until someone takes it off.
             expired = state.get("rule_id") != "manual" and not applies.get(state.get("rule_id"))
+        elif state.get("until_press"):
+            expired = device["id"] not in waiting_on.get(state.get("rule_id"), [])
         if expired:
             freed.add(device["id"])
             prior = state.get("assignment")
@@ -553,48 +676,84 @@ def play(settings: Settings, now: datetime, states: dict | None = None) -> None:
         if not rule.get("enabled"):
             continue
         trigger = rule["trigger"]
-        fire_key = None
+        fire_key, kept = None, runtime["rules"][rule["id"]]
         targets = rule.get("target_device_ids", ["simulator"])
         if trigger["type"] == "time":
             due = _due_since(rule, now)
             fire_key = due and f"{due.date().isoformat()} {trigger['at']}"
-            previous = runtime.get("rules", {}).get(rule["id"], {}).get("fired")
+            previous = kept.get("fired")
             should_fire = (
                 due is not None
                 and previous != fire_key
                 and not _in_quiet_window(now, rule.get("quiet_start"), rule.get("quiet_end"))
             )
-        elif rule["id"] in begun:
-            should_fire = True
+        else:
+            should_fire = rule["id"] in begun
+        overrides = runtime.get("overrides", {}).values()
+        showing = bool(waiting_on[rule["id"]]) or any(o.get("rule_id") == rule["id"] for o in overrides)
+        if should_fire:
+            subjects = about.get(rule["id"], [])
+            if _starts_with_news(rule) and showing:
+                # The last one is still there, and this comes on top of it.
+                subjects = [*(s for s in kept.get("about", []) if s not in subjects), *subjects]
+            _say(settings, rule, kept, subjects, entities, now)
         else:
             # Another rule was on this screen for a while; this one still applies, so it comes back.
-            targets = [device_id for device_id in targets if device_id in freed]
-            should_fire = rule.get("duration") == "until_change" and applies[rule["id"]]
-        if should_fire and targets:
-            if _put_on_for_a_while(settings, runtime, rule, targets, now):
-                runtime.setdefault("rules", {}).setdefault(rule["id"], {})["fired"] = now.isoformat()
-            if fire_key or rule["id"] in begun:  # not when it comes back after another rule
+            lasts = rule.get("duration") == "until_change" and applies[rule["id"]]
+            targets = [id_ for id_ in targets if id_ in freed and (lasts or id_ in waiting_on[rule["id"]])]
+            subjects = about.get(rule["id"])
+            if showing and subjects and subjects != kept.get("about", subjects):
+                if rule_messages.has_places(settings, rule["design_id"]):  # another window is open now
+                    _say(settings, rule, kept, subjects, entities, now)
+        if targets:
+            _put_on_for_a_while(settings, runtime, rule, targets, now)
+            if should_fire:  # not when it comes back after another rule
                 insights.rule_ran(settings, rule["id"])
-            if fire_key:
-                runtime.setdefault("rules", {}).setdefault(rule["id"], {})["fired"] = fire_key
+                kept["fired"] = fire_key or now.isoformat()
             changed = True
-    if changed:
+    if changed or runtime != before:
         _write_schedule(playback_file, playback)
         _write_schedule(runtime_path, runtime)
+
+
+def _say(settings: Settings, rule: dict, kept: dict, subjects: list[str], entities: dict | None, now) -> None:
+    """Write in the message of a rule what it is about now, and when that was."""
+    kept["about"] = subjects
+    if rule_messages.is_message(settings, rule["design_id"]):
+        seen = {id_: (entities or {}).get(id_) for id_ in subjects}
+        rule_messages.write(settings, rule["design_id"], rule_messages.about(seen, now), now)
+
+
+async def subjects_now(settings: Settings, rule: dict) -> tuple[list[str], dict]:
+    """What a message of this rule would be about if it went off now: what is so already, else the first one."""
+    trigger = rule["trigger"]
+    ids = trigger_entities(trigger)
+    found = await asyncio.gather(*(ha_client._ha_entity(settings, id_) for id_ in ids))
+    entities = dict(zip(ids, found))
+    so = [id_ for id_ in ids if _meets(trigger, (entities[id_] or {}).get("state"))]
+    return ids if trigger.get("match") == "all" else so or ids[:1], entities
 
 
 async def _test_rule(settings: Settings, rule: dict) -> None:
     """Run a saved rule immediately using the same temporary override path."""
     if not rule.get("target_device_ids", ["simulator"]):
         raise HTTPException(422, "Choose a screen for this rule first")
+    targets = rule.get("target_device_ids", ["simulator"])
+    for device_id in targets:
+        get_device(settings, device_id)
+    saved = rule.get("trigger") is not None  # not a message or an item for now
+    subjects, entities = await subjects_now(settings, rule) if saved else ([], {})
+    now = datetime.now().astimezone()
     runtime_path = settings.data_dir / "rule-runtime.json"
     runtime = _read_json(runtime_path, {})
     if not isinstance(runtime, dict):
         runtime = {}
-    targets = rule.get("target_device_ids", ["simulator"])
-    for device_id in targets:
-        get_device(settings, device_id)
-    if not _put_on_for_a_while(settings, runtime, rule, targets, datetime.now().astimezone()):
+    if saved:
+        kept = _record(runtime, rule)
+        _say(settings, rule, kept, subjects, entities, now)
+        if rule.get("duration") == "until_change" and not kept.get("active"):
+            rule = {**rule, "duration": _TEST_FOR}  # it would be gone before a frame could show it
+    if not _put_on_for_a_while(settings, runtime, rule, targets, now):
         raise HTTPException(404, "Rule item not found")
     _write_schedule(runtime_path, runtime)
 

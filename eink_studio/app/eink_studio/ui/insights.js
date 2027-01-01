@@ -5,7 +5,7 @@ import { openPlaylist } from "./playlists.js";
 import { openItemEditor } from "./editor.js";
 import { openScreenPage } from "./screen-page.js";
 import { later, isLater } from "./home.js";
-import { actionLabels, gestureLabels } from "./screen-settings.js";
+import { pressLabels, gestureLabels } from "./screen-settings.js";
 
 /* ---------- Insights: how much everything is used ----------
    The numbers come added up from the server (insights_report.py). A refresh counts when a frame took the picture. */
@@ -193,7 +193,7 @@ function buttonCard(data) {
       const did = Object.entries(s.buttons[press] || {}).sort((a, b) => b[1] - a[1]), count = did.reduce((n, [, one]) => n + one, 0);
       if (!count) return;
       known += count;
-      const what = ([action, n]) => `${action === "none" ? "Does nothing" : actionLabels[action] || action}${did.length > 1 ? ` (${num(n)})` : ""}`;
+      const what = ([action, n]) => `${action === "none" ? "Does nothing" : pressLabels[action] || action}${did.length > 1 ? ` (${num(n)})` : ""}`;
       rows.push([`${s.name}: ${label.toLowerCase()}`, did.map(what).join(", "), count, run]);
     });
     if (s.presses > known) rows.push([`${s.name}: other presses`, "From before the kind of press was counted", s.presses - known, run]);

@@ -204,6 +204,8 @@ def delete_playlist(settings: Settings, playlist_id: str) -> None:
 
 # How long a rule shows its item, in seconds.
 DURATIONS = (60, 120, 600, 1800, 3600, 7200, 14400)
+# How long something can have to be so before a rule goes off: at most a day.
+LONGEST_WAIT = 24 * 60
 
 
 def _level(value: Any) -> float | int:
@@ -238,6 +240,11 @@ def _trigger(raw: Any) -> dict:
     match = raw.get("match", "any")
     if match not in ("any", "all"):
         raise HTTPException(422, "Choose any or all of the entities")
+    minutes = raw.get("for_minutes") or 0
+    if type(minutes) is not int or not 0 <= minutes <= LONGEST_WAIT:
+        raise HTTPException(422, "Choose how long it has to be so, in minutes: at most a day")
+    if minutes:
+        wanted["for_minutes"] = minutes
     entities = list(dict.fromkeys(entities))
     if len(entities) == 1:
         return {"type": "state", "entity_id": entities[0], **wanted}
@@ -269,15 +276,16 @@ def save_rule(settings: Settings, payload: dict, rule_id: str | None = None) -> 
     if rule_id and existing is None:
         raise HTTPException(404, "Rule not found")
     duration = payload.get("duration", existing.get("duration", 600) if existing else 600)
-    if duration != "until_change":
-        if type(duration) is not int or duration not in DURATIONS:
+    if duration == "until_change":
+        if trigger["type"] != "state":
             raise HTTPException(
-                422,
-                "Choose a duration of 1, 2, 10 or 30 minutes, 1, 2 or 4 hours, or until the state changes",
+                422, "Until the state changes is only available for a Home Assistant state trigger"
             )
-    elif trigger["type"] != "state":
+    elif duration != "until_press" and (type(duration) is not int or duration not in DURATIONS):
         raise HTTPException(
-            422, "Until the state changes is only available for a Home Assistant state trigger"
+            422,
+            "Choose a duration of 1, 2, 10 or 30 minutes, 1, 2 or 4 hours, until the state changes, or until "
+            "someone presses the button",
         )
     targets = _known_devices(
         settings,
