@@ -1560,7 +1560,8 @@ def test_an_open_page_follows_the_frame(page, app_url):
     row["last_seen"] = "2026-12-31T10:15:00+00:00"
     minutes = page.evaluate("new Date('2026-12-31T10:15:00Z').getMinutes()")
     page.clock.run_for(31000)
-    expect(page.locator(".sdp-meta")).to_contain_text(re.compile(rf"checked in at \d\d:{minutes:02d}"))
+    # On a later day than that the page names the day first, as in "checked in at yesterday 11:15".
+    expect(page.locator(".sdp-meta")).to_contain_text(re.compile(rf"checked in at [^·]*\d\d:{minutes:02d}"))
     assert form.evaluate("form => form.mark === true")
 
     # Home follows too.
