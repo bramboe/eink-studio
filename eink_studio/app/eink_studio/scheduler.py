@@ -23,9 +23,20 @@ from .devices import (
     get_device_state,
     list_devices as get_devices,
     set_assignment,
+    update_device,
 )
 
-from eink_studio import ha_client, insights, item_bin, on_panel, playlist_turns, together, vault, wifi_frames
+from eink_studio import (
+    groups,
+    ha_client,
+    insights,
+    item_bin,
+    on_panel,
+    playlist_turns,
+    together,
+    vault,
+    wifi_frames,
+)
 from eink_studio.albums import refresh_albums
 from eink_studio.refresh import DATED, _refresh_dynamic_designs
 from eink_studio.storage import _read_json
@@ -136,7 +147,11 @@ def _put_on_for_a_while(settings: Settings, runtime: dict, rule: dict, targets: 
 
 
 def frame_has(settings: Settings, device_id: str, shown: str | None) -> None:
-    """A frame fetched this state of its screen: something temporary on it starts to count now."""
+    """A frame fetched this state of its screen: something temporary on it starts to count now, and its button goes
+    on from here."""
+    device = get_device(settings, device_id)
+    if device.get("follows") and shown == get_device_state(settings, device_id).get("updated_at"):
+        update_device(settings, device_id, {"follows": None})
     path = settings.data_dir / "rule-runtime.json"
     runtime = _read_json(path, {})
     state = (runtime.get("overrides") or {}).get(device_id) if isinstance(runtime, dict) else None
@@ -184,20 +199,22 @@ def _from_rules(settings: Settings, device_id: str, now: datetime) -> tuple[list
 
 def _override(settings: Settings, device_id: str) -> dict | None:
     """Something that is on this screen for a while, in place of what belongs there."""
-    runtime = _read_json(settings.data_dir / "rule-runtime.json", {})
-    return (runtime.get("overrides") or {}).get(device_id)
+    return together.overrides(settings).get(device_id)
 
 
-def _playlist_on(settings: Settings, device: dict) -> tuple[dict, dict] | None:
-    """The playlist that moves this screen on now, and its place in it: empty when it did not begin yet."""
+def _playlist_on(settings: Settings, device: dict) -> tuple[dict, dict, list[dict]] | None:
+    """The playlist that moves this screen on now, its place in it (empty when it did not begin yet), and the
+    screens that go through it together."""
     assignment = device.get("assignment") or {}
     playlist = next((p for p in list_playlists(settings) if p["id"] == assignment.get("playlist_id")), None)
     if not playlist or not playlist["enabled"] or not playlist["design_ids"]:
         return None
-    if device.get("paused") or _override(settings, device["id"]):
+    company = together.company(settings, device["id"])
+    if any(screen.get("paused") for screen in company) or _override(settings, device["id"]):
         return None
     record = _read_json(settings.data_dir / "playback.json", {}).get("screens", {}).get(device["id"], {})
-    return playlist, record if record.get("playlist_id") == playlist["id"] else {}
+    record = record if record.get("playlist_id") == playlist["id"] else {}
+    return together.paced(playlist, company), record, company
 
 
 def _end_of(moment: datetime, start: str | None, end: str | None) -> datetime | None:
@@ -209,9 +226,30 @@ def _end_of(moment: datetime, start: str | None, end: str | None) -> datetime | 
     return after + timedelta(days=after <= moment)
 
 
-def _quiet_hours(device: dict, playlist: dict) -> tuple[str | None, str | None]:
-    quiet = device["settings"]["quiet"]
-    return quiet["from"] or playlist.get("quiet_start"), quiet["to"] or playlist.get("quiet_end")
+def _quiet_hours(screens: list[dict], playlist: dict, applied: bool = False) -> list[tuple[str, str]]:
+    """The hours, from and to, in which the playlist stands still. With `applied`: as the screens have them now.
+
+    Screens that go through it together rest together, or their pictures would no longer belong to each other. That
+    also goes for the night of a frame, in which it does not check in."""
+    hours = []
+    for screen in screens:
+        wanted = (applied and screen.get("applied_settings")) or screen["settings"]
+        quiet, night = wanted["quiet"], wanted.get("night")
+        hours.append((quiet["from"] or playlist.get("quiet_start"), quiet["to"] or playlist.get("quiet_end")))
+        if len(screens) > 1 and night:
+            hours.append((night["from"], night["to"]))
+    return [(start, end) for start, end in dict.fromkeys(hours) if start and end]
+
+
+def _after(moment: datetime, hours: list[tuple[str, str]]) -> datetime | None:
+    """When this moment is no longer in any of these hours; None when it is not in them."""
+    end = None
+    for _ in range(2 * len(hours)):  # one can begin where another ends
+        later = next((at for pair in hours if (at := _end_of(end or moment, *pair))), None)
+        if later is None:
+            return end
+        end = later
+    return end
 
 
 # Looking ahead stops after this many turns, for a playlist that goes on every minute.
@@ -241,10 +279,10 @@ def coming_turns(
     playing = _playlist_on(settings, device)
     if playing is None or not playing[1]:
         return [], None, 0
-    playlist, record = playing
+    playlist, record, company = playing
     shown = (get_device_state(settings, device_id).get("current_item") or {}).get("id")
     read = _remembering(settings)
-    quiet, night = _quiet_hours(device, playlist), device["settings"].get("night")
+    quiet, night = _quiet_hours(company, playlist), device["settings"].get("night")
     interval = timedelta(minutes=device["settings"]["checkin_minutes"])
 
     def rest(moment: datetime, item_id: str) -> datetime:
@@ -255,7 +293,7 @@ def coming_turns(
 
     rules, _ = _from_rules(settings, device_id, now)
     ends = min(rules, default=None)
-    line = playlist_turns.future(playlist, read, record, shown, now, lambda at: _end_of(at, *quiet))
+    line = playlist_turns.future(playlist, read, record, shown, now, lambda at: _after(at, quiet))
     rows: list[tuple[datetime, dict]] = []
     last, ready, steps = shown, rest(now, shown) if shown in playlist["design_ids"] else now, 0
     coming = next(line, None)
@@ -273,7 +311,7 @@ def coming_turns(
         if design is None or changes_by_itself(design) or steps > _LOOK_AHEAD:
             return rows, moment, 0
         if len(rows) == limit:
-            plain = not (night or rules or all(quiet))
+            plain = not (night or rules or quiet)
             plain = plain and not any(o.get("when") for o in (playlist.get("item_settings") or {}).values())
             return rows, moment, int((moment - rows[0][0]).total_seconds()) if plain else 0
         rows.append((moment, design))
@@ -282,7 +320,13 @@ def coming_turns(
 
 
 def _reached_by_itself(
-    settings: Settings, device: dict, playlist: dict, record: dict, shown: str | None, now: datetime
+    settings: Settings,
+    device: dict,
+    playlist: dict,
+    quiet: list[tuple[str, str]],
+    record: dict,
+    shown: str | None,
+    now: datetime,
 ) -> dict | None:
     """Where this screen is in its playlist when its frame went on by itself while the app was away, see ahead.py."""
     # The list of screens has only a summary.
@@ -291,9 +335,9 @@ def _reached_by_itself(
         return None
     turns = [datetime.fromisoformat(turn["at"]) for turn in mine["turns"]]
     until = datetime.fromisoformat(mine["until"]) if mine["until"] else None
-    quiet, read = _quiet_hours(device, playlist), _remembering(settings)
+    read = _remembering(settings)
     return playlist_turns.meanwhile(
-        playlist, read, record, shown, now, lambda at: _end_of(at, *quiet), turns, until
+        playlist, read, record, shown, now, lambda at: _after(at, quiet), turns, until
     )
 
 
@@ -316,14 +360,14 @@ def next_change(
     if by_itself is not None:
         moments.extend(moment for moment in by_itself if moment)
     elif playing and playing[1]:
-        playlist, record = playing
+        playlist, record, company = playing
 
         def read(design_id: str) -> dict | None:
             return _read_json(settings.data_dir / "designs" / design_id / "design.json", None)
 
         coming = playlist_turns.coming_up(playlist, read, record, shown, now)
         if coming:
-            moment = _end_of(coming[0], *_quiet_hours(device, playlist)) or coming[0]
+            moment = _after(coming[0], _quiet_hours(company, playlist)) or coming[0]
             if playlist_turns.item_seconds(playlist, shown) >= 60 * device["settings"]["checkin_minutes"]:
                 moments.append(moment)
             else:
@@ -450,8 +494,10 @@ def play(settings: Settings, now: datetime, states: dict | None = None) -> None:
     def read_design(design_id: str) -> dict | None:
         return _read_json(settings.data_dir / "designs" / design_id / "design.json", None)
 
-    # Each screen has its own place in its playlist.
+    # Each screen has its own place in its playlist. Those of a group that play it together have the same one.
     inventory = get_devices(settings)
+    companies = together.companies(inventory, runtime.get("overrides", {}))
+    screens = playback.setdefault("screens", {})
     for playlist in playlists.values():
         if not playlist.get("enabled") or not playlist.get("design_ids"):
             continue
@@ -464,39 +510,44 @@ def play(settings: Settings, now: datetime, states: dict | None = None) -> None:
             and device["id"] not in runtime.get("overrides", {})
         ]
         targets = set(playlist.get("target_device_ids") or [device["id"] for device in assigned])
-
-        def screen_is_quiet(device: dict) -> bool:
-            quiet = (device.get("applied_settings") or device["settings"])["quiet"]
-            return _in_quiet_window(
-                now, quiet["from"] or playlist.get("quiet_start"), quiet["to"] or playlist.get("quiet_end")
-            )
-
-        assigned = [device for device in assigned if device["id"] in targets and not screen_is_quiet(device)]
-        if not assigned:
-            continue
-        for device in assigned:
-            key = device["id"]
-            record = playback.get("screens", {}).get(key, {})
+        waiting = {device["id"]: device for device in assigned if device["id"] in targets}
+        while waiting:
+            first = next(iter(waiting))
+            company = companies.get(first) or [waiting[first]]
+            here = [waiting.pop(device["id"]) for device in company if device["id"] in waiting]
+            quiet = _quiet_hours(company, playlist, applied=True)
+            if any(device.get("paused") for device in company) or _after(now, quiet):
+                continue
+            # One that just joined the others takes their place in the playlist.
+            here.sort(key=lambda d: screens.get(d["id"], {}).get("playlist_id") != playlist["id"])
+            lead, pace = here[0], together.paced(playlist, company)
+            record = screens.get(lead["id"], {})
             if record.get("playlist_id") != playlist["id"]:
                 record = playback.get(playlist["id"], {})
-            shown = (get_device_state(settings, key).get("current_item") or {}).get("id")
-            reached = _reached_by_itself(settings, device, playlist, record, shown, now)
-            following = playlist_turns.turn(
-                playlist, read_design, reached or record, reached["item"] if reached else shown, now
+            shown = (get_device_state(settings, lead["id"]).get("current_item") or {}).get("id")
+            went = [_reached_by_itself(settings, d, pace, quiet, record, shown, now) for d in here]
+            # One frame can have had more images than another; the others get the rest at their next check-in.
+            reached = max(
+                filter(None, went), key=lambda r: datetime.fromisoformat(r["last_at"]), default=None
             )
-            following = following or reached
-            if following is None:
-                continue
-            if following["item"] != shown or not record.get("last_at"):
-                display_item(
-                    settings,
-                    key,
-                    read_design(following["item"]),
-                    assignment={"type": "playlist", "playlist_id": playlist["id"]},
-                )
-                on_panel.by_itself(settings, key, following)
-            playback.setdefault("screens", {})[key] = following
-            changed = True
+            following = playlist_turns.turn(
+                pace, read_design, reached or record, reached["item"] if reached else shown, now
+            )
+            place = following or reached
+            if place is None and len(company) > 1 and record.get("item"):
+                place = record  # nothing moves; only who joined just now still has to get there
+            for device in company if place else []:
+                key = device["id"]
+                if screens.get(key) == place:
+                    continue
+                on = (get_device_state(settings, key).get("current_item") or {}).get("id")
+                if device in here and (place["item"] != on or not record.get("last_at")):
+                    display_item(
+                        settings, key, read_design(place["item"]), assignment=device.get("assignment")
+                    )
+                    on_panel.by_itself(settings, key, place)
+                screens[key] = place
+                changed = True
 
     for rule in rules:
         if not rule.get("enabled"):
@@ -549,18 +600,25 @@ async def _test_rule(settings: Settings, rule: dict) -> None:
 
 
 def _sync_playlist_devices(settings: Settings, playlist: dict) -> None:
-    """Keep screen assignments and the playlist target list in sync."""
+    """Keep screen assignments and the playlist target list in sync. A group that gets it as a whole plays it
+    together."""
     targets = set(playlist.get("target_device_ids", []))
+    has_it, new, active = set(), [], together.overrides(settings)
     for device in get_devices(settings):
         assignment = device.get("assignment") or {}
-        if (
-            assignment.get("type") == "playlist"
-            and assignment.get("playlist_id") == playlist["id"]
-            and device["id"] not in targets
+        if assignment.get("type") == "playlist" and assignment.get("playlist_id") == playlist["id"]:
+            has_it.add(device["id"])
+        elif (
+            device["id"] in targets and together.belongs(device, active).get("playlist_id") != playlist["id"]
         ):
-            set_assignment(settings, device["id"], None)
-        elif device["id"] in targets:
-            set_assignment(settings, device["id"], {"type": "playlist", "playlist_id": playlist["id"]})
+            new.append(device["id"])
+    for id_ in has_it - targets:
+        set_assignment(settings, id_, None)
+    for id_ in new:
+        group = groups.group_of(settings, id_)
+        whole = group and set(group["device_ids"]) <= set(new)
+        mine = {"slice": groups.part(group, id_)} if whole else {}
+        set_assignment(settings, id_, {"type": "playlist", "playlist_id": playlist["id"], **mine})
 
 
 def _detach_devices_from_playlists(

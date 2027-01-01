@@ -104,6 +104,13 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
             _LOGGER.warning("Button action on %s failed: %s", device["name"], err.detail)
         return get_device(settings, device["id"])
 
+    def caught_up(device: dict, held) -> dict:
+        """Its group went on, and this frame shows that already, by itself: so a press on it is for the next one."""
+        now = current_frame(device) if device.get("follows") else None
+        if now is None or held != etag_of(now[0]):
+            return device
+        return update_device(settings, device["id"], {"follows": None})
+
     def up_to_date(device: dict) -> dict:
         """The frame sleeps after this, so what is due now should not wait for the next round of the app."""
         if device.get("removing"):
@@ -200,6 +207,7 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
         device = screen_for(request, frame_id)
         query = request.query_params
         event = query.get("button_event_id", "")
+        device = caught_up(device, request.headers.get("if-none-match"))
         device = await handle_press(
             device, query.get("button"), int(event) if event.isascii() and event.isdigit() else None
         )
@@ -392,7 +400,7 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
 
     async def bluetooth_visit(device_id: str, report: dict) -> tuple[dict, bytes, dict]:
         """Everything a visit over Wi-Fi does in several requests, at once."""
-        device = get_device(settings, device_id)
+        device = caught_up(get_device(settings, device_id), report.get("etag"))
         device = await handle_press(device, report.get("button"), report.get("button_event_id"))
         device = up_to_date(device)
         now, image, remember = current_frame(device), b"", {}

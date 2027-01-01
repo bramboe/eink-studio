@@ -54,6 +54,7 @@ from eink_studio.devices import (
     checkin,
     colour_from_serial,
     frame_slot,
+    set_assignment,
     set_assignments,
 )
 from eink_studio.frame_updates import Updates
@@ -95,7 +96,8 @@ def build_router(
         """Return the ordered screen inventory and last known display state."""
         screens = get_devices(settings)
         positions = _read_json(settings.data_dir / "playback.json", {})
-        overrides = _read_json(settings.data_dir / "rule-runtime.json", {}).get("overrides", {})
+        overrides = together.overrides(settings)
+        companies = together.companies(screens, overrides)
         playlists = {p["id"]: p for p in list_playlists(settings)}
         address = app_address(settings)
         read_once = functools.cache(read_item)
@@ -107,7 +109,10 @@ def build_router(
             screen["on_panel"] = on_panel.now(screen)
             assignment = (active or {}).get("assignment") or screen.get("assignment") or {}
             playlist = playlists.get(assignment.get("playlist_id"))
+            company = companies.get(screen["id"]) or [screen]
             if playlist:
+                screen["paused"] = any(other.get("paused") for other in company)
+                pace = together.paced(playlist, company)
                 record = positions.get("screens", {}).get(screen["id"], {})
                 if record.get("playlist_id") != playlist["id"]:
                     record = positions.get(playlist["id"], {})
@@ -118,7 +123,7 @@ def build_router(
                 following = None
                 if playlist["enabled"] and playlist["design_ids"] and not screen.get("paused"):
                     following = playlist_turns.coming_up(
-                        playlist, read_once, record, shown, datetime.now().astimezone()
+                        pace, read_once, record, shown, datetime.now().astimezone()
                     )
                 screen["playback"] = {
                     "index": playlist_turns.current_index(playlist, record, shown) or 0
@@ -126,6 +131,9 @@ def build_router(
                     else 0,
                     "next_at": following[0].isoformat() if following else None,
                     "next_id": following[1] if following else None,
+                    # Who goes along, and the least time an item gets when a frame checks in too rarely for less.
+                    "screens": [other["id"] for other in company],
+                    "at_least_s": None if pace is playlist else pace["interval_seconds"],
                 }
         return screens
 
@@ -160,34 +168,51 @@ def build_router(
         update_device(settings, device_id, {"firmware_update": None})
         return {"ok": True}
 
-    def keep_place(device_id, record):
-        path = settings.data_dir / "playback.json"
-        positions = _read_json(path, {})
-        positions.setdefault("screens", {})[device_id] = record
-        _write_schedule(path, positions)
-
     def place_of(device_id, playlist):
         record = _read_json(settings.data_dir / "playback.json", {}).get("screens", {}).get(device_id, {})
         return record if record.get("playlist_id") == playlist["id"] else {}
 
-    def start(device_id, playlist):
-        """Show the first item that may show now; the first of all when none may."""
-        now = datetime.now().astimezone()
-        first = playlist_turns.turn(playlist, read_item, {}, None, now)
-        first = first or playlist_turns.place_record(playlist, 0, now)
-        display_item(settings, device_id, _read_design(_design_path(settings, first["item"])))
-        keep_place(device_id, first)
+    def go_along(device_id) -> list[str]:
+        """This screen and the others of its group that go through the playlist with it."""
+        return [screen["id"] for screen in together.company(settings, device_id)]
 
-    def jump(device_id, playlist, index, by_hand=False):
-        ids = playlist["design_ids"]
+    def go_to(device_ids, place, pressed=None, press=None):
+        """Put these screens at this place in their playlist. `pressed`: the one whose button asked for it."""
+        design, away = _read_design(_design_path(settings, place["item"])), together.overrides(settings)
+        in_group = len(go_along(device_ids[0])) > 1
+        for id_ in device_ids:
+            via = None
+            if pressed:  # the others go along, as the playlist itself would take them
+                via = {"press": press} if id_ == pressed else {"playlist_id": place["playlist_id"]}
+            if id_ not in away:
+                display_item(settings, id_, design, via=via)
+            if in_group and wifi_frames.is_wifi_frame(get_device(settings, id_)):
+                # It shows this at its next visit. When that is a press, the button does not go on once more.
+                update_device(settings, id_, {"follows": None if id_ == pressed else place["last_at"]})
+        path = settings.data_dir / "playback.json"
+        positions = _read_json(path, {})
+        positions.setdefault("screens", {}).update(dict.fromkeys(device_ids, place))
+        _write_schedule(path, positions)
+
+    def start(device_ids, playlist):
+        """Show the first item that may show now; the first of all when none may. Screens that join others in
+        the playlist go on where those are."""
+        there = [id_ for id_ in go_along(device_ids[0]) if id_ not in device_ids]
+        place = next((place for id_ in there if (place := place_of(id_, playlist)).get("item")), None)
+        if place is None:
+            now = datetime.now().astimezone()
+            place = playlist_turns.turn(playlist, read_item, {}, None, now)
+            place = place or playlist_turns.place_record(playlist, 0, now)
+        go_to(device_ids, place)
+
+    def jump(device_id, playlist, index, by_hand=False) -> list[str]:
+        """Go on from this item. Returns the screens that did."""
+        ids, screens = playlist["design_ids"], go_along(device_id)
         if type(index) is not int or not 0 <= index < len(ids):
             raise HTTPException(422, "Choose an item in this playlist")
-        display_item(settings, device_id, _read_design(_design_path(settings, ids[index])))
-        now = datetime.now().astimezone()
-        keep_place(
-            device_id,
-            playlist_turns.place_record(playlist, index, now, place_of(device_id, playlist), by_hand),
-        )
+        now, before = datetime.now().astimezone(), place_of(device_id, playlist)
+        go_to(screens, playlist_turns.place_record(playlist, index, now, before, by_hand))
+        return screens
 
     @router.post("/api/devices/{device_id}/playback")
     async def control_playback(device_id: str, payload: dict = Body(...)):
@@ -228,10 +253,12 @@ def build_router(
             await assign_screens({"device_ids": [device_id], "assignment": prior or None}, restore=True)
             if not prior:
                 clear_display(settings, device_id)
-            if pl and pl["design_ids"]:
+            # The others of its group went on meanwhile, and it went along.
+            if pl and pl["design_ids"] and len(screen["playback"]["screens"]) == 1:
                 jump(device_id, pl, min(screen["playback"]["index"], len(pl["design_ids"]) - 1))
         elif action in ("pause", "resume") and pl:
-            update_device(settings, device_id, {"paused": action == "pause"})
+            for id_ in go_along(device_id):
+                update_device(settings, id_, {"paused": action == "pause"})
         elif action == "jump" and pl and not screen.get("override"):
             jump(device_id, pl, payload.get("index"), by_hand=True)
         else:
@@ -566,15 +593,18 @@ def build_router(
             await assign_screens({"device_ids": [id_], "assignment": assignment}, restore=True)
             if device.get("playback") and assignment and assignment.get("playlist_id"):
                 playlist = next(p for p in list_playlists(settings) if p["id"] == assignment["playlist_id"])
-                jump(id_, playlist, min(device["playback"]["index"], len(playlist["design_ids"]) - 1))
+                if len(go_along(id_)) == 1:  # or it is where the others of its group are by now
+                    jump(id_, playlist, min(device["playback"]["index"], len(playlist["design_ids"]) - 1))
+                update_device(settings, id_, {"paused": bool(device.get("paused"))})
             shown = device["current_item"]
             if shown:
+                design = _read_design(_design_path(settings, shown["id"]))
                 display_item(
                     settings,
                     id_,
-                    _read_design(_design_path(settings, shown["id"])),
+                    design,
                     assignment=device["assignment"],
-                    slice_info=(device["assignment"] or {}).get("slice"),
+                    slice_info=groups.share(device["assignment"], design),
                 )
             else:
                 clear_display(settings, id_)
@@ -660,15 +690,30 @@ def build_router(
                 raise HTTPException(404, "Playlist not found")
             if not playlist["design_ids"]:
                 raise HTTPException(422, "Choose a playlist with content")
+            split, parts = assignment.get("slice"), {}
+            if split is not None:
+                group = groups.group_of(settings, device_ids[0])
+                if restore and len(device_ids) == 1:
+                    parts = {device_ids[0]: split}
+                elif group and set(device_ids) <= set(group["device_ids"]):
+                    parts = {id_: groups.part(group, id_) for id_ in device_ids}
+                else:
+                    raise HTTPException(422, "Make a group of these screens to play it on them together")
             playlists = _detach_devices_from_playlists(settings, device_ids, keep_playlist=playlist_id)
             playlist = next(item for item in playlists if item.get("id") == playlist_id)
             set_assignments(settings, device_ids, assignment)
+            for id_, mine in parts.items():
+                set_assignment(settings, id_, {**assignment, "slice": mine})
             playlist["target_device_ids"] = sorted(
                 set(playlist.get("target_device_ids", [])) | set(device_ids)
             )
             _write_schedule(settings.data_dir / "playlists.json", playlists)
-            for id_ in device_ids:
-                start(id_, playlist)
+            forget_overrides(device_ids)
+            if parts and not restore:
+                for id_ in device_ids:  # one that was paused before would hold up the others
+                    update_device(settings, id_, {"paused": False})
+            for ids in [device_ids] if parts else [[id_] for id_ in device_ids]:
+                start(ids, playlist)
         else:
             _detach_devices_from_playlists(settings, device_ids)
             set_assignments(settings, device_ids, None)
@@ -913,40 +958,42 @@ def build_router(
         now = datetime.now(timezone.utc)
         event = {"screen_id": device_id, "press": press, "action": action, "pressed_at": now.isoformat()}
         playlist_id = (device.get("assignment") or {}).get("playlist_id")
+        along = go_along(device_id)
         if action == "switch_playlist":
             playlist_id = choice["playlist_id"]
-            await assign_screens(
-                {"device_ids": [device_id], "assignment": {"type": "playlist", "playlist_id": playlist_id}}
-            )
+            assignment = {"type": "playlist", "playlist_id": playlist_id}
+            if len(along) > 1:
+                assignment["slice"] = {"count": len(along)}
+            await assign_screens({"device_ids": along, "assignment": assignment})
         if action in ("next_item", "previous_item", "switch_playlist"):
             playlist = next((p for p in list_playlists(settings) if p["id"] == playlist_id), {})
             items = playlist.get("design_ids", [])
             if items:
+                place = place_of(device_id, playlist)
                 if action == "switch_playlist":  # already started by assigning it
-                    following = place_of(device_id, playlist)
+                    go_to([device_id], place, pressed=device_id, press=press)
+                elif place and device.get("follows") == place["last_at"]:
+                    # The others of its group are there already, and so is this one after this visit.
+                    update_device(settings, device_id, {"follows": None})
                 else:
                     shown = (get_device_state(settings, device_id).get("current_item") or {}).get("id")
                     following = playlist_turns.step(
                         playlist,
                         read_item,
-                        place_of(device_id, playlist),
+                        place,
                         shown,
                         now.astimezone(),
                         back=action == "previous_item",
                     )
-                display_item(
-                    settings,
-                    device_id,
-                    _read_design(_design_path(settings, following["item"])),
-                    via={"press": press},
-                )
-                keep_place(device_id, following)
+                    go_to(along, following, pressed=device_id, press=press)
         elif action == "show_item":
             await assign_screens(
                 {"device_ids": [device_id], "assignment": {"type": "item", "item_id": choice["item_id"]}}
             )
         elif action == "toggle_pause":
-            update_device(settings, device_id, {"paused": not device.get("paused", False)})
+            paused = any(get_device(settings, id_).get("paused") for id_ in along)
+            for id_ in along:
+                update_device(settings, id_, {"paused": not paused})
         elif action == "show_status":
             if wifi_frames.is_wifi_frame(device):  # on the panel itself, at this check-in or the next
                 update_device(settings, device_id, {"status_asked": now.isoformat()})

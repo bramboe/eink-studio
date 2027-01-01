@@ -17,7 +17,7 @@ from .devices import (
     list_devices as get_devices,
 )
 
-from eink_studio import ha_client, insights
+from eink_studio import groups, ha_client, insights
 from eink_studio.storage import _atomic_bytes, _read_json, file_lock
 
 _LOGGER = logging.getLogger(__name__)
@@ -119,7 +119,7 @@ def show_again(settings: Settings, metadata: dict, only: set[str] | None = None)
                 device["id"],
                 metadata,
                 assignment=assignment,
-                slice_info=assignment.get("slice"),
+                slice_info=groups.share(assignment, metadata),
                 redraw=True,
             )
     if metadata["template"] != "combo" and only is None:

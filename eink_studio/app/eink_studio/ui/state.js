@@ -62,12 +62,17 @@ const shapeOf = d => isPortrait(d) ? "portrait" : "landscape";
 /* A photo split over screens is one wide picture with a framing of its own: "landscape-2" is what two landscape
    screens show together. The server knows the same names (panels.WIDE). */
 const splitShape = (d, count) => `${shapeOf(d)}-${count}`;
-const splitOf = (d, item) => [d.assignment, d.override?.assignment].find(a => a?.slice && a.item_id === item?.id)?.slice;
+const splitOf = (d, item) => [d.assignment, d.override?.assignment].find(a => a?.slice && item && (a.type === "playlist"
+  ? isPhoto(item) && state.playlists.some(pl => pl.id === a.playlist_id && pl.design_ids.includes(item.id)) : a.item_id === item.id))?.slice;
 const splitShapes = item => [...new Set(state.devices.filter(d => splitOf(d, item)).map(d => splitShape(d, splitOf(d, item).count)))];
 /* Screens that hang side by side as one: each knows its group, and the list has them together, left to right. */
 const sameGroup = (a, b) => !!a?.group && a.group.group === b?.group?.group;
 /* The group that exactly these screens make up, or null. */
 const groupOf = devices => devices.length > 1 && devices[0].group?.count === devices.length && devices.every(d => sameGroup(d, devices[0])) ? devices[0].group : null;
+/* On all screens of a group a photo, or the photos of a playlist, go over them together; elsewhere each shows them whole. */
+const overGroup = (devices, assignment, item) => groupOf(devices) && (assignment.type === "playlist" || isPhoto(item)) ? { ...assignment, slice: { count: devices.length } } : assignment;
+/* What one screen shows of a photo that goes over `count` of them. */
+const slicePreview = (item, d, index, count, gap) => `api/designs/${enc(item.id)}/preview-slice?index=${index}&count=${count}&gap=${gap || 0}&shape=${shapeOf(d)}&panel=${enc(d.panel || "picpak_42")}&v=${previewV(item)}`;
 /* How the screens of a split photo hang: the space between two pictures, and the kind of panel it is measured on. */
 const splitLook = (d, gap) => ({ gap: gap || 0, panel: d.panel || "picpak_42" });
 const splitLooks = item => Object.fromEntries(state.devices.filter(d => splitOf(d, item)).map(d => [splitShape(d, splitOf(d, item).count), splitLook(d, splitOf(d, item).gap_mm)]));
@@ -124,7 +129,7 @@ const isFrame = d => !!d.ble_address || isWifi(d);
 const connectionOf = d => d.ble_address ? "Bluetooth" : isWifi(d) && !d.bluetooth ? "Wi-Fi" : CONNECTIONS[d.settings.connection] || "Bluetooth";
 const INK_HEX = { black: "#17171a", white: "#f4f3ee", red: "#d8342a", yellow: "#f2c230", blue: "#2f5fb3", green: "#2f8a4c" };
 
-export { sameGroup, groupOf, splitLook, splitLooks, gapShare, base, isWifi, isFrame, connectionOf, startImage, panelImage, ago, itemTrouble, upToDate, $, state, plural, icon, esc, $$, setField, enc, HOUSINGS, touchFirst, TILE_TYPES, typeInfo, typeOf, TYPES, isPhoto, pointer, panelOf, panelById, hasPicPak, hasOtherPanel, isPortrait, ORIENTATIONS, shapeOf, splitShape, splitOf, splitShapes, itemPreview, previewV, itemOriginal, usualShape, itemScreen, CONNECTIONS, INK_HEX };
+export { overGroup, slicePreview, sameGroup, groupOf, splitLook, splitLooks, gapShare, base, isWifi, isFrame, connectionOf, startImage, panelImage, ago, itemTrouble, upToDate, $, state, plural, icon, esc, $$, setField, enc, HOUSINGS, touchFirst, TILE_TYPES, typeInfo, typeOf, TYPES, isPhoto, pointer, panelOf, panelById, hasPicPak, hasOtherPanel, isPortrait, ORIENTATIONS, shapeOf, splitShape, splitOf, splitShapes, itemPreview, previewV, itemOriginal, usualShape, itemScreen, CONNECTIONS, INK_HEX };
 
 /* The version in an item's preview address: it changes when the item changes or is rendered again. */
 const previewV = item => encodeURIComponent((item?.updated_at || "") + (item?.rendered_at ? "~" + item.rendered_at : ""));
