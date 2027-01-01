@@ -1223,7 +1223,9 @@ def test_the_temperature_of_every_room(page, app_url):
     rows.nth(1).locator(".pl-grip").press("ArrowUp")
     expect(rows.locator("b")).to_have_text(["Our room", "Attic", "Hall"])
     expect(rows.first.locator(".pl-grip")).to_be_focused()
-    grip, top = rows.nth(2).locator(".pl-grip").bounding_box(), rows.first.bounding_box()
+    last = rows.nth(2).locator(".pl-grip")
+    last.scroll_into_view_if_needed()  # the mouse does not scroll by itself
+    grip, top = last.bounding_box(), rows.first.bounding_box()
     page.mouse.move(grip["x"] + 10, grip["y"] + 20)
     page.mouse.down()
     page.mouse.move(grip["x"] + 10, top["y"] + 4, steps=8)
