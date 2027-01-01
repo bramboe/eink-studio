@@ -733,6 +733,8 @@ async def show_on_screen(call: Call, args: dict) -> Answer:
 )
 async def control_screen(call: Call, args: dict) -> Answer:
     screen, action = (await call.pick_screens([args["screen"]]))[0], args["action"]
+    if action != "return":  # a group goes through a playlist together
+        call.stay_within(set((screen.get("playback") or {}).get("screens", [])), "This playlist")
     body = {"action": action}
     if action == "next":
         playlist_id = (screen.get("assignment") or {}).get("playlist_id")

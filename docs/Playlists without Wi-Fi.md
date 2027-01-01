@@ -28,6 +28,15 @@ When nothing else can change the screen, the frame leaves out every other visit.
 
 A playlist that goes faster than the check-in interval does not refresh the panel more often than that, with or without this.
 
+## Frames in a group
+
+Frames that hang side by side and play a playlist together get the same turns, at the same times, each with its own part of the photo. Nothing goes from frame to frame: the app keeps one place in the playlist for all of them, and each frame goes on by its own clock. So the list is the same whenever a frame visits.
+
+- The frames can differ by up to about two minutes, because of the margin above. It is a few seconds when they visited shortly before the change.
+- All of them rest in the quiet hours and the night of each. The playlist goes no faster than the frame that checks in least often.
+- After a press on one frame, the others still have their old list. They show the next photo at their own time, at their next visit, or when you press their button. From that visit on they have the same times again.
+- When the app was away, it goes on from the frame that got farthest.
+
 ## Over Bluetooth
 
 A visit over Bluetooth is too slow for a list. The frame says which one it has; if something else comes next by now, the app says so and the frame forgets it.
@@ -40,4 +49,4 @@ The list is lost when the battery is empty or taken out; the next visit brings i
 
 ## Tried on a real frame
 
-On 31 December 2026, firmware 0.1.15, four numbered images, one every five minutes, followed over USB. In three quarters of an hour every image came in the right order, none twice and none left out, also while the app was off for a quarter of an hour. The clock of the frame was 0 to 3 seconds off per sleep of 1 to 5 minutes. Two things were wrong, and are repaired in version 0.1.74 with firmware 0.1.17: five turns came half a minute late, because the frame woke just before them and went to sleep again, and after its quarter of an hour the app took the frame two images back. The repair itself has only been tried on a computer.
+A group of frames has only been tried on a computer, with two imitated frames. One frame was tried for real on 31 December 2026: firmware 0.1.15, four numbered images, one every five minutes, followed over USB. In three quarters of an hour every image came in the right order, none twice and none left out, also while the app was off for a quarter of an hour. The clock of the frame was 0 to 3 seconds off per sleep of 1 to 5 minutes. Two things were wrong, and are repaired in version 0.1.74 with firmware 0.1.17: five turns came half a minute late, because the frame woke just before them and went to sleep again, and after its quarter of an hour the app took the frame two images back. The repair itself has only been tried on a computer.

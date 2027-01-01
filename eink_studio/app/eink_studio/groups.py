@@ -48,6 +48,15 @@ def part(group: dict, device_id: str) -> dict:
     }
 
 
+def share(assignment: dict | None, design: dict) -> dict | None:
+    """Which part of this item a screen with this assignment shows; None: all of it. In a playlist only the photos
+    run over the screens of a group. An agenda in strips cannot be read, so the rest is whole on each of them."""
+    mine = (assignment or {}).get("slice")
+    if not mine or ((assignment or {}).get("type") == "playlist" and design.get("type", "photo") != "photo"):
+        return None
+    return mine
+
+
 def _checked(groups: list[dict], group: dict, known: dict[str, str]) -> dict:
     """`known`: the name of every screen there is."""
     name, ids, gap = group["name"], group["device_ids"], group["gap_mm"]

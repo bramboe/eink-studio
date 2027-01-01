@@ -50,13 +50,10 @@ def build_router(settings: Settings, pairing: groups.Pairing, assign) -> APIRout
         before = next((group for group in groups.list_groups(settings) if group["id"] == group_id), None)
         group = save(payload, group_id)
         shown = together.shown_together(settings, before)
-        if shown and set(group["device_ids"]) - set(before["device_ids"]):  # the new one joins in
-            await assign(
-                {
-                    "device_ids": group["device_ids"],
-                    "assignment": {**shown, "slice": {"count": len(group["device_ids"])}},
-                }
-            )
+        new = [id_ for id_ in group["device_ids"] if id_ not in before["device_ids"]]
+        if shown and new:  # they join in: in one picture, or where the others are in their playlist
+            ids = new if shown["type"] == "playlist" else group["device_ids"]
+            await assign({"device_ids": ids, "assignment": {**shown, "slice": {"count": len(ids)}}})
         together.settle(settings)
         return group
 

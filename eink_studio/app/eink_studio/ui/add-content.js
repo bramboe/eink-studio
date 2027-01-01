@@ -1,4 +1,4 @@
-import { $, $$, state, esc, enc, plural, icon, typeInfo, HOUSINGS, previewV, isFrame } from "./state.js";
+import { $, $$, state, esc, enc, plural, icon, typeInfo, HOUSINGS, previewV, isFrame, overGroup } from "./state.js";
 import { api, toast, json, playlistById } from "./api.js";
 import { clock } from "./times.js";
 import { refresh, setPage } from "./navigation.js";
@@ -96,7 +96,7 @@ $("#place-form").addEventListener("submit", async e => {
   try {
     let done;
     if (place.mode === "now") {
-      const r = await post("devices/assign", { device_ids: ids, assignment: { type: "item", item_id: item.id }, offer_undo: true });
+      const r = await post("devices/assign", { device_ids: ids, assignment: overGroup(list, { type: "item", item_id: item.id }, item), offer_undo: true });
       done = { lead: `“${item.name}” is on its way.`, undo: () => post("devices/assign/undo/" + enc(r.undo), {}) };
     } else if (place.mode === "temp") {
       const duration = $("#place-duration").value;
@@ -108,7 +108,7 @@ $("#place-form").addEventListener("submit", async e => {
       if (pl) await api(`playlists/${enc(pl.id)}`, json("PUT", { ...pl, design_ids: [...new Set([...pl.design_ids, item.id])] }));
       else { pl = await post("playlists", { name: `${item.name} and more`, interval_seconds: 3600, design_ids: [item.id], target_device_ids: [], quiet_start: null, quiet_end: null, enabled: true }); created = true; }
       let undoAssign = null;
-      if (ids.length) { const r = await post("devices/assign", { device_ids: ids, assignment: { type: "playlist", playlist_id: pl.id }, offer_undo: true }); undoAssign = r.undo; }
+      if (ids.length) { const r = await post("devices/assign", { device_ids: ids, assignment: overGroup(list, { type: "playlist", playlist_id: pl.id }), offer_undo: true }); undoAssign = r.undo; }
       done = { lead: `“${item.name}” is in ${pl.name}.`, undo: async () => {
         if (undoAssign) await post("devices/assign/undo/" + enc(undoAssign), {});
         if (created) await api(`playlists/${enc(pl.id)}`, { method: "DELETE" });
