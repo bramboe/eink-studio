@@ -11,7 +11,8 @@ import { openScreenPage } from "./screen-page.js";
 const gestureLabels = {single: "Single press", double: "Double press", long: "Long press"};
 const actionLabels = {next_item: "Next item", previous_item: "Previous item", show_item: "Show a specific item",
   switch_playlist: "Switch to playlist", toggle_pause: "Pause or resume playlist", show_status: "Show status",
-  refresh_now: "Refresh the content now", send_to_ha: "Send to Home Assistant", run_script: "Run a script", none: "Do nothing", pair: "Chose this frame for a group"};
+  refresh_now: "Refresh the content now", send_to_ha: "Send to Home Assistant", run_script: "Run a script", none: "Do nothing", pair: "Chose this frame for a group",
+  ask_to_add: "Asked whether to add a new frame", add_frame: "Added the new frame", not_added: "Did not add the new frame"};
 /* What "Connect over" offers for this screen, and what to know about it. */
 function connectionChoices(d) {
   const now = d.settings.connection, both = ["ble_wifi", "ble"].map(c => [c, CONNECTIONS[c]]);

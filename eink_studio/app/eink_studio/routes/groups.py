@@ -6,7 +6,7 @@ from fastapi import APIRouter, Body, HTTPException, Response
 
 from eink_studio import groups, together
 from eink_studio.config import Settings
-from eink_studio.devices import list_devices
+from eink_studio.devices import get_device, list_devices, update_device
 
 
 def build_router(settings: Settings, pairing: groups.Pairing, assign) -> APIRouter:
@@ -18,11 +18,15 @@ def build_router(settings: Settings, pairing: groups.Pairing, assign) -> APIRout
             raise HTTPException(422, "A group has a name, screens and the space between them")
         known = {device["id"]: device["name"] for device in list_devices(settings)}
         try:
-            return groups.save_group(settings, payload, known, group_id)
+            group = groups.save_group(settings, payload, known, group_id)
         except groups.GroupError as err:
             raise HTTPException(422, str(err)) from err
         except KeyError as err:
             raise HTTPException(404, "This group is no longer here") from err
+        for id_ in group["device_ids"]:
+            if get_device(settings, id_).get("added_with"):  # the offer to group it is answered
+                update_device(settings, id_, {"added_with": None})
+        return group
 
     @router.get("/api/groups")
     def list_groups() -> list[dict]:

@@ -156,8 +156,7 @@ class Pairing:
     def stop(self) -> None:
         self._until = 0.0
 
-    @property
-    def open(self) -> bool:
+    def listening(self) -> bool:
         return time.monotonic() <= self._until
 
     def _note(self, kind: str, *device_ids: str) -> None:
@@ -166,14 +165,14 @@ class Pairing:
 
     def takes(self, device_id: str) -> bool:
         """This press is for the group that is being made, so the button does nothing else."""
-        if not self.open:
+        if not self.listening():
             return False
         self._note("press", device_id)
         return True
 
     def knocked(self, device_id: str, ago: float) -> bool:
         """A frame felt a knock, so many seconds ago. False: nobody is making a group."""
-        if not self.open:
+        if not self.listening():
             return False
         at = time.monotonic() - ago
         mine = self._knocks.get(device_id)

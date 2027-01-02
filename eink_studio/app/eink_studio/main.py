@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, frame_network, groups, wifi_frames
+from . import __version__, add_by_button, frame_network, groups, wifi_frames
 from .config import Settings, load_settings
 from .frame_server import create_frame_app
 from .frame_updates import Updates
@@ -110,13 +110,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     waiting = wifi_frames.Waiting()
     updates = Updates()
     pairing = groups.Pairing()
-    screens = devices.build_router(settings, waiting, updates, pairing)
+    questions = add_by_button.Questions(settings, waiting)
+    screens = devices.build_router(settings, waiting, updates, pairing, questions)
     app.include_router(screens)
     app.include_router(group_routes.build_router(settings, pairing, screens.assign_screens))
     for module in (designs, albums, firmware, playlists_rules, ha, sources, library, insights, ai):
         app.include_router(module.build_router(settings))
     # Served on its own port, see __main__: the app itself must not be open to the network.
-    app.state.frame_app = create_frame_app(settings, waiting, screens.press_button, updates, pairing)
+    app.state.frame_app = create_frame_app(
+        settings, waiting, screens.press_on_frame, updates, pairing, questions
+    )
     app.include_router(bluetooth_visits.build_router(app.state.frame_app.state.visits))
 
     @app.get("/")

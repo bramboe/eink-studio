@@ -12,10 +12,13 @@ import { askToClose, closeBeside, mayDrop } from "./unsaved.js";
    in the server). */
 const MOST = 4, MOST_GAP = 200;
 
-/* `group`: the one to change, or null for a new one. `start`: the screens to begin with, from left to right. */
-export function openGroup(group, start = []) {
+/* `group`: the one to change, or null for a new one. `start`: the screens to begin with, from left to right.
+   `pair`: two screens that hang side by side, of which you only still say which one is on the left.
+   `joins`: a screen that comes into this group, at a place you choose. */
+export function openGroup(group, start = [], { pair = null, joins = null } = {}) {
   const byId = id => state.devices.find(d => d.id === id);
   const before = start.map(d => d.id); let ids = [...before], note = "", named = !!group, tapped = null; // tapped: two frames of which you still have to say which hangs on the left
+  const [one, other] = pair || [], open = () => pair && !ids.length; // the pair is asked about as long as nobody is chosen
   const dlg = document.createElement("dialog"); dlg.className = "picker-dialog group-dialog";
   dlg.innerHTML = `<form method="dialog" class="picker-sheet">
     <header class="picker-head"><div class="grow"><h2>${group ? "Group settings" : "Group screens"}</h2><p class="hint">Screens that hang side by side, from left to right. They can show one photo together.</p></div><button type="button" class="hbtn shut" aria-label="Close">${icon("x")}</button></header>
@@ -35,12 +38,14 @@ export function openGroup(group, start = []) {
   name.value = group?.name || ""; gap.value = group?.gap_mm || 0;
   const buttons = state.devices.some(isWifi); // frames that tell the app when their button is pressed
   const knocks = state.devices.filter(d => d.feels_knocks && !d.removing).length > 1; // and that feel a tap against each other
-  const free = () => state.devices.filter(d => !ids.includes(d.id) && !d.removing && (!d.group || d.group.group === group?.group));
+  const free = () => state.devices.filter(d => !ids.includes(d.id) && !d.removing && (!d.group || d.group.group === group?.group) && (!open() || d.id === one.id || d.id === other.id));
   const dirty = () => ids.join() !== before.join() || Number(gap.value) !== (group?.gap_mm || 0) || named && name.value.trim() !== (group?.name || "");
 
   function say() {
     if (tapped) { const [a, b] = tapped.map(id => byId(id).name); return `${a} and ${b} were tapped together. Which one hangs on the left? Press its button, or choose it here.`; }
     if (note) return note;
+    if (open()) return `Which one hangs on the left, ${one.name} or ${other.name}? ${buttons ? "Press its button, or choose it below." : "Choose it below."}`;
+    if (joins && !ids.includes(joins.id)) return `${buttons ? `Press the button on ${joins.name}, or choose it below.` : `Choose ${joins.name} below.`} Then move it to where it hangs.`;
     const last = byId(ids.at(-1))?.name, press = buttons ? "press the button on" : "choose";
     if (!ids.length && knocks) return "Take two frames in your hands and tap them gently against each other, twice. Or press the button on the frame on the far left, or choose it below. It takes a few seconds to show up here; wait for that before you go on.";
     if (!ids.length) return buttons ? "Press the button on the frame on the far left, or choose it below. It takes a few seconds to show up here; wait for that before you press the next one." : "Choose the screen on the far left.";
@@ -54,6 +59,11 @@ export function openGroup(group, start = []) {
     if (ids.includes(id)) note = `${d.name} is number ${ids.indexOf(id) + 1} already.`;
     else if (!refused(d, 1)) ids.splice(at, 0, id);
   }
+  function choose(id) { // a press, or a choice here. Of a pair this is the left one, so the other comes to its right
+    const right = open() && pair.some(d => d.id === id) ? (id === one.id ? other.id : one.id) : null;
+    add(id);
+    if (right && ids.includes(id)) add(right);
+  }
   function refused(d, more) { // why this screen cannot be in the group with so many more, in `note`
     if (d.group && d.group.group !== group?.group) note = `${d.name} is in the group ${d.group.name}. Take it out there first.`;
     else if (ids.length + more > MOST) note = `A group has ${MOST} screens at most, so ${d.name} does not fit.`;
@@ -61,11 +71,11 @@ export function openGroup(group, start = []) {
     return true;
   }
   /* Two frames felt a knock at the same moment. Hanging them up is a knock too, so frames that are in already say nothing. */
-  function together(pair) {
-    const fresh = pair.map(byId).filter(d => d && !ids.includes(d.id));
-    if (!pair.every(byId) || !fresh.length) return;
+  function together(two) {
+    const fresh = two.map(byId).filter(d => d && !ids.includes(d.id));
+    if (!two.every(byId) || !fresh.length) return;
     note = ""; tapped = null;
-    if (!fresh.some(d => refused(d, fresh.length))) tapped = pair;
+    if (!fresh.some(d => refused(d, fresh.length))) tapped = two;
   }
   function hangsLeft(left) {
     const right = tapped.find(id => id !== left); tapped = null; note = "";
@@ -75,8 +85,8 @@ export function openGroup(group, start = []) {
   function hear({ kind, device_ids: [id, other] }) {
     if (kind === "tap") return together([id, other]);
     if (kind === "press" && tapped?.includes(id)) return hangsLeft(id);
-    if (kind === "press") { tapped = null; return add(id); }
-    if (byId(id) && !tapped && !ids.includes(id)) note = `${byId(id).name} felt a tap. Waiting for the other frame, which can take half a minute. Nothing? Tap them again, or press their buttons.`;
+    if (kind === "press") { tapped = null; return choose(id); }
+    if (byId(id) && !tapped && !open() && !ids.includes(id)) note = `${byId(id).name} felt a tap. Waiting for the other frame, which can take half a minute. Nothing? Tap them again, or press their buttons.`;
   }
   function small(label, iconId, run, off) {
     const b = document.createElement("button"); b.type = "button"; b.className = "hbtn"; b.innerHTML = icon(iconId); b.title = label; b.setAttribute("aria-label", label); b.disabled = off;
@@ -105,7 +115,7 @@ export function openGroup(group, start = []) {
       li.append(tools); row.append(li);
     });
     const more = $(".group-others", dlg), left = free(); more.replaceChildren(); more.hidden = !!tapped || !left.length || ids.length >= MOST; // one question at a time
-    for (const d of left) more.append(chip(d.name, "Add " + d.name, "plus", () => add(d.id)));
+    for (const d of left) more.append(chip(d.name, "Add " + d.name, "plus", () => choose(d.id)));
     if (!named) name.value = ids.map(id => byId(id).name).join(" + ").slice(0, 60);
     save.disabled = ids.length < 2;
   }
@@ -145,4 +155,5 @@ export function openGroup(group, start = []) {
   for (const b of dlg.querySelectorAll(".shut")) b.onclick = () => askToClose(dlg);
   dlg.onclose = () => { hurry?.(); dlg.remove(); };
   closeBeside(dlg); draw(); dlg.showModal(); listen();
+  return dlg;
 }
