@@ -19,6 +19,7 @@ from fastapi.responses import JSONResponse, Response
 
 from . import (
     __version__,
+    add_by_button,
     ahead,
     battery_log,
     child_lock,
@@ -47,7 +48,8 @@ _LOGGER = logging.getLogger(__name__)
 MAX_BODY = 4096
 DOWNLOAD_FOR = 120
 PHOTO16_WAIT = 6  # seconds; the frame gives up after 10
-ONCE = {"identify", "status"}  # shown when asked for, and gone at the next check-in
+# Shown when asked for, and gone at the next check-in. What asks for it is in the screen, or in add_by_button.py.
+ONCE = {"identify": "identify", "status": "status_asked", "question": None}
 # The presses this firmware reports, and the button setting each one follows. "double" is new in 0.1.7.
 PRESSES = {"right": "single", "double": "double", "refresh": "long"}
 
@@ -71,13 +73,17 @@ def _number(value, low: int, high: int) -> int | None:
     return value if type(value) is int and low <= value <= high else None
 
 
-def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, updates=None) -> FastAPI:
-    """`press(device_id, {"press": …})` does what the button is set to, as in the app."""
+def create_frame_app(
+    settings: Settings, waiting: wifi_frames.Waiting, press, updates=None, questions=None
+) -> FastAPI:
+    """`press(device_id, press, panel, ask)` does what a press on a frame is for. `panel` names the image that is on
+    it, and `ask` says whether this visit can bring a question to it (see add_by_button.py)."""
     app = FastAPI(
         title="E-Ink Studio frames", version=__version__, docs_url=None, redoc_url=None, openapi_url=None
     )
     downloads: dict[str, dict] = {}
     updates = updates or Updates()
+    questions = questions or add_by_button.Questions(settings, waiting)
 
     def screen_for(request: Request, frame_id: str) -> dict:
         scheme, _, key = request.headers.get("authorization", "").partition(" ")
@@ -89,7 +95,7 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
                 wifi_frames.unlink(settings, device_id)
         raise HTTPException(401, "Unknown frame")
 
-    async def handle_press(device: dict, name, event_id) -> dict:
+    async def handle_press(device: dict, name, event_id, panel, ask: bool = True) -> dict:
         """Do a press once, also when the frame reports it twice."""
         gesture = PRESSES.get(name)
         event_id = _number(event_id, 0, 2**32 - 1)
@@ -99,7 +105,7 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
             return device
         update_device(settings, device["id"], {"last_button_event": event_id})
         try:
-            await press(device["id"], {"press": gesture})
+            await press(device["id"], gesture, panel, ask)
         except HTTPException as err:  # the frame still gets its image when the action fails
             _LOGGER.warning("Button action on %s failed: %s", device["name"], err.detail)
         return get_device(settings, device["id"])
@@ -107,7 +113,7 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
     def caught_up(device: dict, held) -> dict:
         """Its group went on, and this frame shows that already, by itself: so a press on it is for the next one."""
         now = current_frame(device) if device.get("follows") else None
-        if now is None or held != etag_of(now[0]):
+        if now is None or now[1] in ONCE or held != etag_of(now[0]):
             return device
         return update_device(settings, device["id"], {"follows": None})
 
@@ -122,6 +128,9 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
         """What the frame should show, and which state of the screen that is."""
         if device.get("removing"):
             return render_flat(bytes([255]) * (400 * 300 * 3)).frame, "removing"
+        question = questions.shown(device["id"])
+        if question:
+            return question, "question"
         path = image_path(settings, device["id"], "frame.bin")
         if device.get("identify"):
             data, shown = render_flat(identify_image(*device["identify"]).tobytes()).frame, "identify"
@@ -152,7 +161,7 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
         """What comes next on this screen, for a frame that shows it by itself. See ahead.py."""
         if device.get("removing") or device.get("identify") or device.get("status_asked"):
             return None
-        if updates.starts_now(device):
+        if updates.starts_now(device) or questions.shown(device["id"]):
             return None
         try:
             now = datetime.now().astimezone()
@@ -166,8 +175,8 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
     ) -> None:
         """`image`: what the frame draws now; None when it had it already."""
         got = {"sent_state": shown, "sent_photo16": in_16}
-        if shown in ONCE:  # the next check-in brings its content back
-            got["identify" if shown == "identify" else "status_asked"] = None
+        if ONCE.get(shown):  # the next check-in brings its content back
+            got[ONCE[shown]] = None
         device = update_device(settings, device_id, got)
         scheduler.frame_has(settings, device_id, shown)
         if image:
@@ -206,11 +215,13 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
     async def frame(request: Request, frame_id: str) -> Response:
         device = screen_for(request, frame_id)
         query = request.query_params
-        event = query.get("button_event_id", "")
-        device = caught_up(device, request.headers.get("if-none-match"))
+        event, held = query.get("button_event_id", ""), request.headers.get("if-none-match")
+        device = caught_up(device, held)
         device = await handle_press(
-            device, query.get("button"), int(event) if event.isascii() and event.isdigit() else None
+            device, query.get("button"), int(event) if event.isascii() and event.isdigit() else None, held
         )
+        if not query.get("button"):
+            questions.over(device["id"], held)
         device = up_to_date(device)
         now = current_frame(device)
         if now is None:
@@ -227,7 +238,6 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
         # The frame asks for 16 shades only when it can draw them right now. What it already has stays good.
         photo = await photo16.wait_for(settings, device, PHOTO16_WAIT if able else 0)
         photo = in_shades(device, shown, photo)
-        held = request.headers.get("if-none-match")
         in_16 = photo is not None and (able or held == etag_of(photo))
         if in_16:
             data = photo
@@ -296,7 +306,10 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
     async def status(request: Request, frame_id: str) -> dict:
         device = screen_for(request, frame_id)
         payload = await _body(request)
-        device = await handle_press(device, payload.get("button"), payload.get("button_event_id"))
+        # This visit asked for its image before, so a question would come too late for it.
+        device = await handle_press(
+            device, payload.get("button"), payload.get("button_event_id"), payload.get("etag"), ask=False
+        )
         return take_report(device, payload, "wifi")
 
     def take_report(device: dict, payload: dict, over: str, coming: dict | None = None) -> dict:
@@ -304,6 +317,7 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
         labelled, marks = updates.starts_now(device), panel_marks.marks(device)
         # On the panel now, or in this visit: the frame should not sleep on its status for hours.
         on_status = device.get("sent_state") == "status" or bool(device.get("status_asked"))
+        on_question = device.get("sent_state") == "question" or questions.shown(device["id"]) is not None
         seen = {"rssi": _number(payload.get("rssi"), -127, 0), "last_link": over}
         seen["bluetooth"] = payload.get("bluetooth") is True or over == "bluetooth"
         seen["double_press"] = payload.get("double_press") is True
@@ -368,6 +382,8 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
             seconds = min(seconds, 60)
         if on_status:
             seconds = min(seconds, status_screen.STAYS_FOR)
+        if on_question:
+            seconds = min(seconds, add_by_button.STAYS_FOR)
         wishes = frame_network.wishes(settings, device, payload)
         network = wishes.get("network")
         if network and "box" not in network and device.get("network_asked") != network["id"]:
@@ -400,8 +416,11 @@ def create_frame_app(settings: Settings, waiting: wifi_frames.Waiting, press, up
 
     async def bluetooth_visit(device_id: str, report: dict) -> tuple[dict, bytes, dict]:
         """Everything a visit over Wi-Fi does in several requests, at once."""
-        device = caught_up(get_device(settings, device_id), report.get("etag"))
-        device = await handle_press(device, report.get("button"), report.get("button_event_id"))
+        panel = report.get("etag")
+        device = caught_up(get_device(settings, device_id), panel)
+        device = await handle_press(device, report.get("button"), report.get("button_event_id"), panel)
+        if not report.get("button"):
+            questions.over(device_id, panel)
         device = up_to_date(device)
         now, image, remember = current_frame(device), b"", {}
         etag = None

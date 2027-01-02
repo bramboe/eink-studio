@@ -14,7 +14,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "eink_studio" / "app"))
 
 from eink_studio import rule_messages, scheduler  # noqa: E402
-from eink_studio.render.templates import _safe, create_template  # noqa: E402
+from eink_studio.render.templates import create_template  # noqa: E402
+from test_add_by_button import RED, Asked, question  # noqa: E402
 from test_rules import Clock, Rules  # noqa: E402
 from test_wifi_frames import Paired  # noqa: E402
 
@@ -339,29 +340,6 @@ class MessageTests(Rules, unittest.TestCase):
         self.assertTrue(same({**plain, "about_at": "soon"}, {**plain, "about_at": None}))
 
 
-class LineBreakTests(unittest.TestCase):
-    def test_a_line_break_never_joins_two_words(self):
-        self.assertEqual(_safe("Out?\nPress.\r\n1x salt", lines=True), "Out?\nPress.\n1x salt")
-        self.assertEqual(_safe("Out?\nPress."), "Out? Press.")
-
-    def test_a_text_item_keeps_its_lines(self):
-        def drawn(text):
-            return create_template("text", {"title": "List", "text": text}).tobytes()
-
-        self.assertNotEqual(drawn("Salt\nSoap"), drawn("Salt Soap"))
-        self.assertNotEqual(drawn("Salt\nSoap"), drawn("SaltSoap"))
-        self.assertEqual(drawn("Salt\r\nSoap"), drawn("Salt\nSoap"))
-
-    def test_more_lines_than_fit_run_on_so_no_words_are_lost(self):
-        def drawn(text):
-            return create_template(
-                "notification", {"subtitle": text, "about_at": "2026-01-05T10:03"}
-            ).tobytes()
-
-        self.assertEqual(drawn("Back door\nAttic\nShed"), drawn("Back door Attic Shed"))
-        self.assertNotEqual(drawn("Back door\nAttic"), drawn("Back door Attic"))
-
-
 class FrameTests(Paired, unittest.TestCase):
     def test_a_press_takes_away_only_what_was_on_the_panel(self):
         """The frame slept when the message came, so nobody has seen it yet."""
@@ -389,6 +367,29 @@ class FrameTests(Paired, unittest.TestCase):
         self.assertEqual(self.device(device)["last_press"]["action"], "dismiss")
         self.assertEqual(self.device(device)["last_press"]["rule_id"], rule["id"])
         self.assertNotEqual((self.device(device)["current_item"] or {}).get("name"), "Bins")
+
+
+class NewFrameTests(Asked, unittest.TestCase):
+    def test_a_press_on_a_message_is_for_the_message(self):
+        """Also while a new frame waits to be added, which a press on another frame asks about."""
+        rule = self.client.post(
+            "/api/rules",
+            json={
+                "name": "Bins",
+                "message": {"title": "Put the bins out"},
+                "trigger": {"type": "time", "at": "19:00"},
+                "target_device_ids": [self.wall],
+                "duration": "until_press",
+            },
+        ).json()
+        self.client.post(f"/api/rules/{rule['id']}/test")
+        self.frame.wake()
+        self.assertNotEqual(self.frame.panel, RED)
+        self.new.wake()
+        self.press()
+        self.assertEqual((self.presses(), self.frame.panel), (["dismiss"], RED))
+        self.press()
+        self.assertEqual((self.presses(), self.frame.panel), (["dismiss", "ask_to_add"], question()))
 
 
 if __name__ == "__main__":

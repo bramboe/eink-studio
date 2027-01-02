@@ -8,6 +8,7 @@ import subprocess
 import sys
 import threading
 import time
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -20,11 +21,16 @@ import pytest
 from playwright.sync_api import expect
 
 
-@pytest.fixture
-def app_url(tmp_path):
+def free_port():
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
+        return sock.getsockname()[1]
+
+
+@contextmanager
+def running(tmp_path, *options):
+    """The app as its own process, until the test is done. Gives its address."""
+    port = free_port()
     url = f"http://127.0.0.1:{port}"
     notes = tmp_path / "share" / "notes"
     notes.mkdir(parents=True)
@@ -32,7 +38,8 @@ def app_url(tmp_path):
     (notes / "House.md").write_text("---\neink: note\ntitle: House rules\n---\nBe kind.\n")
     env = dict(os.environ, EINK_STUDIO_DATA_DIR=str(tmp_path), EINK_STUDIO_VAULTS=str(tmp_path / "share"))
     env["PYTHONPATH"] = os.pathsep.join([str(Path("eink_studio/app").resolve()), env.get("PYTHONPATH", "")])
-    process = subprocess.Popen([sys.executable, "-m", "eink_studio", "--port", str(port)], env=env)
+    command = [sys.executable, "-m", "eink_studio", "--port", str(port), *options]
+    process = subprocess.Popen(command, env=env)
     try:
         for _ in range(100):
             try:
@@ -46,6 +53,12 @@ def app_url(tmp_path):
     finally:
         process.terminate()
         process.wait(timeout=10)
+
+
+@pytest.fixture
+def app_url(tmp_path):
+    with running(tmp_path) as url:
+        yield url
 
 
 def wait_saved(page, app_url, item_id, check):

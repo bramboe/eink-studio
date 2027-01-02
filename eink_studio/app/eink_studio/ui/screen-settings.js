@@ -12,8 +12,9 @@ const gestureLabels = {single: "Single press", double: "Double press", long: "Lo
 const actionLabels = {next_item: "Next item", previous_item: "Previous item", show_item: "Show a specific item",
   switch_playlist: "Switch to playlist", toggle_pause: "Pause or resume playlist", show_status: "Show status",
   refresh_now: "Refresh the content now", send_to_ha: "Send to Home Assistant", run_script: "Run a script", none: "Do nothing"};
-/* What a press did. The last two you do not choose: the app gives that press another meaning. */
-const pressLabels = {...actionLabels, pair: "Chose this frame for a group", dismiss: "Took a message away"};
+/* What a press did. You do not choose these: the app gives that press another meaning. */
+const pressLabels = {...actionLabels, pair: "Chose this frame for a group", dismiss: "Took a message away",
+  ask_to_add: "Asked whether to add a new frame", add_frame: "Added the new frame", not_added: "Did not add the new frame"};
 /* What "Connect over" offers for this screen, and what to know about it. */
 function connectionChoices(d) {
   const now = d.settings.connection, both = ["ble_wifi", "ble"].map(c => [c, CONNECTIONS[c]]);
