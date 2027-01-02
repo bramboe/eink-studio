@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.1.76
+
+### Added
+- Two frames that hang side by side can be made a group by tapping them against each other. Open *Group screens*, take both in your hands and tap them gently, twice. The app proposes the two, and you say which one hangs on the left. Both frames need firmware 0.1.18; older frames still join with their button.
+- A new frame on your Wi-Fi can be added with the button of a frame you already have. Press it once and that frame asks, press again and the new one is added. Home and Screens then offer to group the two.
+- Firmware 0.1.18 for the frames. A frame that is picked up listens for a tap, when there is another frame in the app, and its light flashes when it felt one.
+
+### Fixed
+- Line breaks in a *Text* item and in a notification disappeared, and the words around them stuck together.
+
+### Good to know
+- Nothing in this version has been on a real frame yet, also not firmware 0.1.18. Update one frame first. What counts as a tap comes from arithmetic and the sensor's data sheet, and may need to change. There is a [short test for two frames](https://github.com/bramboe/eink-studio/blob/main/docs/Tapping%20frames%20together.md#try-it-with-two-real-frames).
+- Frames with 0.1.13 or newer can get the firmware over Wi-Fi: use *Update firmware* on the page of the screen. Older frames need one installation by hand first.
+- Putting a frame down can look like a tap to it. By itself that changes nothing, but it can cost a visit to the app, three times at most before it stops for a while.
+- For 15 minutes after a new frame was set up, or after its button was pressed, each of your other frames asks once at its next press. Frames with a child lock never ask, nor do frames whose button does something in your home.
+- Text items that are there already get their line breaks back when you save them again.
+- The integration only has a new version number. Home Assistant asks for a restart, but everything keeps working until then.
+
 ## 0.1.75
 
 ### Added
