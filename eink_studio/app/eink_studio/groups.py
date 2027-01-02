@@ -148,9 +148,12 @@ class Pairing:
     def stop(self) -> None:
         self._until = 0.0
 
+    def listening(self) -> bool:
+        return time.monotonic() <= self._until
+
     def takes(self, device_id: str) -> bool:
         """This press is for the group that is being made, so the button does nothing else."""
-        if time.monotonic() > self._until:
+        if not self.listening():
             return False
         self._count += 1
         self._presses = [*self._presses[-50:], (self._count, device_id)]

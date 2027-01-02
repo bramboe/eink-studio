@@ -15,6 +15,7 @@ from fastapi.responses import FileResponse, Response
 
 from eink_studio import (
     activity,
+    add_by_button,
     battery_log,
     frame_network,
     groups,
@@ -82,10 +83,12 @@ def build_router(
     waiting: wifi_frames.Waiting | None = None,
     updates: Updates | None = None,
     pairing: groups.Pairing | None = None,
+    questions: add_by_button.Questions | None = None,
 ):
     waiting = waiting or wifi_frames.Waiting()
     updates = updates or Updates()
     pairing = pairing or groups.Pairing()
+    questions = questions or add_by_button.Questions(settings, waiting)
     router = APIRouter()
 
     def read_item(design_id: str) -> dict | None:
@@ -310,6 +313,9 @@ def build_router(
         by_mac = {(d.get("wifi") or {}).get("mac"): d["id"] for d in devices}
         for row in waiting.rows():
             remember_colour(settings, row["mac"], colour_from_serial(row["serial"]))
+        # Whether the button of a frame that is here can add it now.
+        asks = any(add_by_button.may_ask(settings, device) for device in devices)
+        by_button = {mac for mac, _ in waiting.new()} if asks else set()
         wifi = [
             {
                 "address": "wifi:" + row["mac"],
@@ -324,6 +330,7 @@ def build_router(
                 },
                 "already_added": row["mac"] in by_mac,
                 "device_id": by_mac.get(row["mac"]),
+                "by_button": row["mac"] in by_button and row["mac"] not in by_mac,
             }
             for row in waiting.rows()
         ]
@@ -560,6 +567,21 @@ def build_router(
         if seen:
             waiting.drop(mac)  # listed again only when it asks for a key it can no longer get
         return get_device(settings, screen["id"])
+
+    async def add_next_to(device: dict, mac: str) -> None:
+        """Add this waiting frame as Add screen does, with what the app knows about it. What it shows is chosen
+        later, so it starts with the code that leads there."""
+        remember_colour(settings, mac, colour_from_serial((waiting.get(mac) or {}).get("serial")))
+        colour = frame_colour(settings, mac)
+        wanted = {"kind": "wifi", "discovery_token": "wifi:" + mac, "name": frame_name(settings, mac)}
+        screen = await add_device({**wanted, **({"case_color": colour} if colour else {})})
+        update_device(settings, screen["id"], {"added_with": device["id"]})
+
+    @router.delete("/api/devices/{device_id}/group-offer", status_code=204)
+    async def decline_group(device_id: str) -> Response:
+        """The app offers to group a frame with the one whose button added it. Not wanted: do not ask again."""
+        update_device(settings, device_id, {"added_with": None})
+        return Response(status_code=204)
 
     undo_entries = {}
 
@@ -1012,6 +1034,23 @@ def build_router(
                 )
         return event
 
+    async def press_on_frame(device_id: str, press: str, panel: str | None, ask: bool) -> None:
+        """A press that a frame tells of itself: for a group that is being made, for a question on its panel, or else
+        for what its button is set to."""
+        if pairing.listening():
+            questions.over(device_id, panel)
+        else:
+            device = get_device(settings, device_id)
+            ask = ask and not updates.starts_now(device)
+            about = questions.pressed(device, press, panel, ask)
+            if about:
+                action, mac = about
+                if action == "add_frame":
+                    await add_next_to(device, mac)
+                activity.record(settings, device_id, "press", press=press, action=action)
+                return
+        await press_button(device_id, {"press": press})
+
     @router.delete("/api/devices/{device_id}", status_code=204)
     async def remove_screen(device_id: str, clear: bool = False) -> Response:
         """Remove a screen. Keep the last image: gone at once. Clear the screen: the frame gets a blank
@@ -1156,6 +1195,6 @@ def build_router(
             raise HTTPException(404, "The simulator is not displaying a design yet")
         return FileResponse(path, media_type="application/octet-stream", filename="picpak-frame.bin")
 
-    router.press_button = press_button  # what a press does, also for the server the frames talk to
+    router.press_on_frame = press_on_frame  # for the server the frames talk to
     router.assign_screens = assign_screens
     return router
