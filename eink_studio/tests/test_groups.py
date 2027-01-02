@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
 
 from eink_studio import groups  # noqa: E402
 from eink_studio.panels import PANELS, gap_pixels  # noqa: E402
-from test_wifi_frames import Paired  # noqa: E402
+from test_wifi_frames import Frame, Paired  # noqa: E402
 
 LIVING, KITCHEN, BEDROOM, OFFICE = "simulator", "simulator-white", "simulator-blue", "simulator-red"
 
@@ -223,17 +223,21 @@ class PairingTests(Grouped, unittest.TestCase):
         self.assertEqual(reply.status_code, 200, reply.text)
         return reply.json()
 
+    def pressed(self, after):
+        heard = self.listen(after)["heard"]
+        self.assertEqual({event["kind"] for event in heard} - {"press"}, set())
+        return [event["device_ids"][0] for event in heard]
+
     def test_the_order_of_the_presses(self):
         item = self.photo()
         self.assign([KITCHEN, LIVING], type="item", item_id=item)
         start = self.listen()
-        self.assertEqual(start["device_ids"], [])
+        self.assertEqual(start["heard"], [])
         for id_ in (KITCHEN, LIVING):
             event = self.client.post(f"/api/devices/{id_}/press", json={"press": "double"}).json()
             self.assertEqual(event["action"], "pair")
-        heard = self.listen(start["number"])
-        self.assertEqual(heard["device_ids"], [KITCHEN, LIVING])
-        self.assertEqual(self.listen(heard["number"])["device_ids"], [])
+        self.assertEqual(self.pressed(start["number"]), [KITCHEN, LIVING])
+        self.assertEqual(self.pressed(self.listen(start["number"])["number"]), [])
 
     def test_a_real_frame_presses_and_shows_what_it_showed(self):
         wall, one, two = self.add(), self.item("red"), self.item("yellow")
@@ -245,7 +249,7 @@ class PairingTests(Grouped, unittest.TestCase):
         start, shown = self.listen(), self.frame.panel
         self.frame.tap("right")
         self.frame.wake(lost_answer=True)  # it tells of the same press twice
-        self.assertEqual(self.listen(start["number"])["device_ids"], [wall])
+        self.assertEqual(self.pressed(start["number"]), [wall])
         self.assertEqual((self.device(wall)["current_item"]["id"], self.frame.panel), (one, shown))
         # Done: the button goes on with the playlist again.
         self.assertEqual(self.client.delete("/api/groups/pairing").status_code, 204)
@@ -262,15 +266,157 @@ class PairingTests(Grouped, unittest.TestCase):
             self.assertTrue(pairing.takes(LIVING))
             clock.return_value += 2
             self.assertFalse(pairing.takes(KITCHEN))
-            self.assertEqual(pairing.listen()["device_ids"], [])
+            self.assertEqual(pairing.listen()["heard"], [])
 
     def test_trying_an_action_in_the_app_is_not_a_press(self):
         start = self.listen()
         body = {"press": "single", "try_action": {"action": "none"}}
         event = self.client.post(f"/api/devices/{LIVING}/press", json=body).json()
         self.assertEqual(event["action"], "none")
-        self.assertEqual(self.listen(start["number"])["device_ids"], [])
+        self.assertEqual(self.pressed(start["number"]), [])
         self.assertEqual(self.client.post("/api/groups/pairing", json={"after": "x"}).status_code, 422)
+
+
+class TapTests(Grouped, unittest.TestCase):
+    """Two frames that are tapped against each other feel it at the same moment, and tell that later."""
+
+    OTHER = "02:00:00:00:44:AF"
+
+    def setUp(self):
+        super().setUp()
+        clock = patch.object(groups.time, "monotonic", side_effect=lambda: self.now)
+        self.now = 1000.0
+        clock.start()
+        self.addCleanup(clock.stop)
+        self.wall = self.add()
+        self.frame.wake()
+        self.second = Frame(self.lan, self.OTHER)
+        self.hall = self.add_frame(self.second, "Hall")
+        for frame in (self.frame, self.second):
+            frame.more = {"knock": True}
+            frame.wake()
+
+    def add_frame(self, frame, name):
+        frame.wake()
+        body = {"kind": "wifi", "discovery_token": "wifi:" + frame.mac, "name": name}
+        reply = self.client.post("/api/devices", json=body)
+        self.assertEqual(reply.status_code, 201, reply.text)
+        frame.wake()
+        return reply.json()["id"]
+
+    def open(self):
+        self.number = self.client.post("/api/groups/pairing", json={"after": None}).json()["number"]
+
+    def heard(self):
+        reply = self.client.post("/api/groups/pairing", json={"after": self.number}).json()
+        self.number = reply["number"]
+        return [(event["kind"], *event["device_ids"]) for event in reply["heard"]]
+
+    def tell(self, frame, at, mg=2400, **how):
+        """This frame tells now that it felt a knock at that moment."""
+        frame.knock = (round((self.now - at) * 1000), mg)
+        frame.wake(**how)
+
+    def test_two_that_felt_the_same_knock_belong_together(self):
+        self.open()
+        self.now = 1012.0
+        with self.assertLogs("eink_studio.frame_server", "INFO") as log:
+            self.tell(self.frame, 1008.3)
+        self.assertIn("Wall felt a knock 3700 ms ago, of 2400 mg", log.output[0])
+        self.assertIs(self.frame.answer["grouping"], True)  # so it may do so again
+        self.assertEqual(self.heard(), [("knock", self.wall)])
+        # The other had to look for its network first. What counts is when it was, not when it is told.
+        self.now = 1031.0
+        self.tell(self.second, 1008.9)
+        self.assertEqual(self.heard(), [("tap", self.wall, self.hall)])
+        self.assertEqual(self.heard(), [])
+        # Which one hangs on the left is said with the button, as before.
+        self.second.tap("right")
+        self.second.wake()
+        self.assertEqual(self.heard(), [("press", self.hall)])
+        self.make(self.hall, self.wall)
+
+    def test_at_another_moment_it_is_something_else(self):
+        self.open()
+        self.now = 1012.0
+        self.tell(self.frame, 1011)  # they arrive together, and one of them was put on the table before
+        self.tell(self.second, 1006)
+        self.assertEqual(self.heard(), [("knock", self.wall), ("knock", self.hall)])
+        # Another try, and nothing stays behind of the first.
+        self.now = 1030.0
+        self.tell(self.second, 1027)
+        self.tell(self.frame, 1027.4)
+        self.assertEqual(self.heard(), [("knock", self.hall), ("tap", self.hall, self.wall)])
+
+    def test_a_knock_told_twice_is_one(self):
+        self.open()
+        self.now = 1010.0
+        self.tell(self.frame, 1008, lost_answer=True)
+        self.tell(self.second, 1008, lost_answer=True)
+        self.assertEqual(self.heard(), [("knock", self.wall), ("tap", self.wall, self.hall)])
+
+    def test_of_three_the_two_that_are_nearest(self):
+        third = Frame(self.lan, "02:00:00:00:55:B0")
+        attic = self.add_frame(third, "Attic")
+        self.open()
+        self.now = 1010.0
+        self.tell(third, 1006.2)
+        self.tell(self.frame, 1008.0)
+        self.assertEqual(self.heard(), [("knock", attic), ("tap", attic, self.wall)])
+        self.now = 1020.0
+        self.tell(third, 1016.6)
+        self.tell(self.frame, 1018.7)
+        self.tell(self.second, 1018.5)
+        self.assertEqual(self.heard()[-1], ("tap", self.wall, self.hall))
+
+    def test_without_the_window_a_knock_does_nothing(self):
+        item = self.item("red")
+        self.assign([self.wall], type="item", item_id=item)
+        self.tell(self.frame, self.now - 1)
+        self.tell(self.second, self.now - 1)
+        self.assertNotIn("grouping", self.frame.answer)
+        self.assertEqual(self.device(self.wall)["current_item"]["id"], item)
+        self.assertEqual(self.client.get(f"/api/devices/{self.wall}/activity").json()[0]["kind"], "checkin")
+        self.open()  # and it does not count afterwards either
+        self.assertEqual(self.heard(), [])
+
+    def test_a_frame_only_listens_when_there_is_another_one(self):
+        self.assertIs(self.frame.answer["config"]["knock"], True)
+        self.assertTrue(self.device(self.wall)["feels_knocks"])
+        self.client.delete(f"/api/devices/{self.hall}?clear=false")
+        self.frame.wake()
+        self.assertIs(self.frame.answer["config"]["knock"], False)
+
+    def test_older_firmware_keeps_its_button(self):
+        self.frame.more = {}
+        self.frame.wake()
+        self.assertFalse(self.device(self.wall)["feels_knocks"])
+        self.open()
+        self.frame.tap("right")
+        self.frame.wake()
+        self.assertEqual(self.heard(), [("press", self.wall)])
+
+    def test_nonsense_is_no_knock(self):
+        self.open()
+        for ago, mg in (("x", 1), (-5, 1), (10**9, 1), ("", 1)):
+            self.frame.knock = (ago, mg)
+            self.frame.wake()
+        path = f"/api/v1/device/{self.frame.id}/status"
+        for ago in (True, "12", 1.5, None, -1):
+            self.lan.post(path, json={"knock_ms": ago, "knock_mg": []}, headers=self.frame.auth())
+        self.assertEqual(self.heard(), [])
+
+    def test_how_hard_it_was_is_kept_with_the_measurements(self):
+        self.frame.more = {"knock": True, "jolt_mg": 612}
+        with self.assertLogs(
+            "eink_studio.frame_server", "INFO"
+        ) as log:  # for whoever tries it with real frames
+            self.frame.wake()
+        self.assertIn("the strongest jolt was 612 mg", "".join(log.output))
+        self.frame.more = {"knock": True}
+        self.frame.wake()
+        kept = self.client.get(f"/api/devices/{self.wall}/battery").json()
+        self.assertEqual([row.get("jolt") for row in kept[-2:]], [612, None])
 
 
 if __name__ == "__main__":

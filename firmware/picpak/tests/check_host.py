@@ -281,6 +281,99 @@ def check_presses(host):
     print("a second press is told from a bouncing contact, also before the frame has started")
 
 
+def check_knocks(host):
+    """What the frame takes for a knock. These movements are made up; real ones have to confirm them."""
+    import json
+    import tempfile
+    from math import cos, exp, pi, sin
+
+    rate, g = 833, 1000 / 0.244
+
+    def seconds(length, force):
+        """Measurements of a force in g, on top of a frame that hangs upright, behind the sensor's own 400 Hz filter."""
+        finer, smooth, seen = 16, 0.0, []
+        for i in range(int(length * rate) * finer):
+            smooth += (force(i / rate / finer) - smooth) * (1 - exp(-2 * pi * 400 / rate / finer))
+            if i % finer == 0:
+                seen.append((smooth, 1 + 0.3 * smooth, 0.02 * sin(i)))
+        return seen
+
+    def bump(at, strength, lasts=0.004):
+        """It hits something and stops; what is loose in it rings on for a moment."""
+
+        def force(t):
+            if t < at:
+                return 0
+            ringing = 0.2 * strength * exp(-(t - at) / 0.02) * sin(2 * pi * 150 * (t - at))
+            return ringing + (strength * sin(pi * (t - at) / lasts) if t < at + lasts else 0)
+
+        return force
+
+    def together(*forces):
+        return lambda t: sum(force(t) for force in forces)
+
+    def picked_up(t):
+        return 0.8 * sin(2 * pi * 1.5 * t) * (1 - cos(2 * pi * t / 2)) / 2 + 0.05 * sin(2 * pi * 9 * t)
+
+    def feel(measured):
+        with tempfile.NamedTemporaryFile() as file:
+            rows = (max(-32768, min(32767, round(v * g))) for row in measured for v in row)
+            file.write(b"".join(v.to_bytes(2, "little", signed=True) for v in rows))
+            file.flush()
+            *knocks, moved, jolt = host.ask(f"feel {file.name}").split()
+        moved, looks = map(int, moved.split("/"))
+        return [tuple(map(int, knock.split(":"))) for knock in knocks], moved / looks, int(jolt)
+
+    for name, force, moves in (
+        ("lying still", lambda t: 0, False),
+        ("picked up and turned", picked_up, True),
+        ("held as still as a hand can", lambda t: 0.04 * sin(2 * pi * 9 * t), True),
+        ("shaken hard, five times a second", lambda t: 2.5 * sin(2 * pi * 5 * t), True),
+        ("shaken hard for a second", lambda t: 2.5 * sin(2 * pi * 5 * t) * (t < 1), None),
+        ("a door slams, and the wall trembles", lambda t: 0.3 * exp(-t / 0.15) * sin(2 * pi * 40 * t), None),
+        ("carried down the stairs", lambda t: 0.9 * max(0, sin(2 * pi * 2 * t)) ** 4, True),
+    ):
+        knocks, moved, jolt = feel(seconds(4, force))
+        assert not knocks and jolt < 750 * 0.8, (name, knocks, jolt)
+        assert moves is None or (moved > 0.2) == moves, (name, moved)
+    for name, force, at in (
+        ("two frames tapped gently", together(picked_up, bump(1.5, 2, 0.006)), 1.5),
+        ("two frames tapped", bump(1.5, 4), 1.5),
+        ("tapped twice", together(bump(1, 4), bump(1.35, 3)), 1.35),
+        ("put on a table, which is a knock too", bump(2, 5), 2),
+    ):
+        knocks, _, _ = feel(seconds(4, force))
+        assert len(knocks) == 1 and 0 <= knocks[0][0] - at * 1000 < 60 and knocks[0][1] >= 750, (name, knocks)
+    # One of the two was still starting at the first tap. Both tell of the last one, so at the same moment.
+    # And where in a look of 50 ms it came makes no difference.
+    taps = together(bump(0.6, 4), bump(1.0, 3))
+    early = feel(seconds(3, taps))[0]
+    for later in (0.8, 0.81, 0.82, 0.83, 0.84):
+        late = feel(seconds(3, lambda t, later=later: taps(t + later)))[0]
+        assert abs(early[0][0] - (late[0][0] + later * 1000)) < 5, (later, early, late)
+    rattles = together(*(bump(0.3 * n, 3) for n in range(1, 16)))
+    assert feel(seconds(7, rattles))[0] == [], "a bag that goes on and on"
+    assert feel(seconds(0.5, lambda t: 0))[2] < 100, "the sensor starting is no jolt"
+    turned = [(0, 1, 0)] * 833 + [(-9, -9, -9)] * 41 + [(0, -1, 0)] * 833  # the 21st look was lost
+    assert feel(turned)[::2] == ([], 0), "between two looks with one missing it can have turned slowly"
+
+    hour = 3600
+    for name, asks, answers in (
+        ("three in vain, then it stays quiet", "9v,60v,60v,60v,600v", "11100"),
+        ("one comes back after eight hours", f"9v,60v,60v,60v,{8 * hour}v,60v", "111010"),
+        ("counted from the first one", f"9v,{7 * hour}v,60v,60v,{hour}v", "11101"),
+        ("all of them after a day", f"9v,60v,60v,{24 * hour}v,60v,60v,60v", "1111110"),
+        ("a press, or someone who waits for it", "9v,60v,60v,60v,60a,60v,60v,60v,60v", "111011110"),
+    ):
+        assert host.ask(f"asks {asks}") == answers, (name, host.ask(f"asks {asks}"))
+    report = '{"battery_pct":61,"net":"a"}'
+    told = json.loads(host.ask(f"adds 461 12345 15990 {report}"))
+    assert told == {"battery_pct": 61, "net": "a", "knock_ms": 12345, "knock_mg": 15990}
+    assert host.ask(f"adds {len(report) + 40} 1 1 {report}") == report, "no room, so the report stays whole"
+    assert host.ask("motion") == "0", "measurements get lost or mixed up"
+    print("a knock is told from moving and from a slamming door, and asks the app three times in vain at most")
+
+
 def check_photos(path):
     """A photo as the app makes it, drawn by the frame's own code on a panel that checks what it gets."""
     import tempfile
@@ -525,6 +618,7 @@ def main():
     check_screens(host)
     check_photos(sys.argv[1])
     check_presses(host)
+    check_knocks(host)
     check_visits(host)
     check_lock(host)
     check_away(host)

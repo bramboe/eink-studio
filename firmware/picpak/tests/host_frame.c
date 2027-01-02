@@ -13,6 +13,7 @@
 #include "child_lock.h"
 #include "crash_core.h"
 #include "frame_name.h"
+#include "knock.h"
 #include "link_plan.h"
 #include "move_budget.h"
 #include "network_box.h"
@@ -26,6 +27,7 @@
 
 int try_vault(void);   // host_vault.c
 int try_images(void);  // host_image.c
+int try_motion(void);  // host_motion.c
 int try_photo(const char *path), try_photo_panel(const char *path);   // host_photo.c
 
 static void answer(const uint8_t *data, ssize_t len) {
@@ -89,6 +91,41 @@ int main(void) {
                 printf("%u ", move_pause_left(&budget, now));
             }
             printf("\n"); fflush(stdout);
+        } else if (!strncmp(line, "motion", 6)) {
+            printf("%d\n", try_motion()); fflush(stdout);
+        } else if (sscanf(line, "feel %1023s", c) == 1) {
+            // A file with measurements, read every 50 ms from the first one on. Answers every knock as MS:MG, then how
+            // many of the looks saw it move, and the strongest jolt. A look that begins with the lowest numbers was lost.
+            static int16_t measured[200000][3];
+            FILE *f = fopen(c, "rb");
+            int n = f ? (int)fread(measured, sizeof measured[0], 200000, f) : 0, looks = 0, moved = 0;
+            if (f) fclose(f);
+            knock_t knock = {0};
+            for (int at = 0; at < n; looks++) {
+                int now = (looks + 1) * 50 * KNOCK_HZ / 1000;
+                if (now > n) now = n;
+                const int16_t *m = measured[at];
+                bool lost = m[0] == INT16_MIN && m[1] == INT16_MIN && m[2] == INT16_MIN;
+                if (knock_feel(&knock, measured + at, lost ? -1 : now - at, (uint32_t)now * 1000 / KNOCK_HZ))
+                    printf("%u:%u ", knock.last_ms, knock.row_mg);
+                moved += knock.moved;
+                at = now;
+            }
+            printf("%d/%d %u\n", moved, looks, knock.jolt_mg); fflush(stdout);
+        } else if (sscanf(line, "asks %1023s", c) == 1) {   // SECONDS and a sign: does a knock reach the app?
+            knock_budget_t budget = {0};   // v: nobody waited for it; a: someone did, or a press
+            uint32_t now = 1000, later;
+            for (char *s = strtok(c, ","); s; s = strtok(NULL, ",")) {
+                if (sscanf(s, "%u%c", &later, &sign) != 2) return 12;
+                now += later;
+                bool may = sign == 'a' || knock_may_tell(&budget, now);
+                if (may) knock_told(&budget, now, sign == 'a');
+                putchar(may ? '1' : '0');
+            }
+            printf("\n"); fflush(stdout);
+        } else if (sscanf(line, "adds %u %u %u %1023s", &plan[0], &plan[1], &plan[2], c) == 4) {   // ROOM AGO_MS MG REPORT
+            knock_add(c, plan[0], (knocked_t){5000, (uint16_t)plan[2]}, 5000 + plan[1] * 1000LL);
+            printf("%s\n", c); fflush(stdout);
         } else if (sscanf(line, "charge %1023s", c) == 1) {   // MINUTES:MV and signs: m moved, c computer, r not rested
             charge_t charge = {0};
             uint32_t now = 1000;

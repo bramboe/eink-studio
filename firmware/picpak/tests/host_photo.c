@@ -13,6 +13,8 @@
 #include "photo16.h"
 #include "photo16_tables.h"
 
+esp_err_t sensor_transfer(spi_transaction_t *t);   // host_motion.c; it is on the same lines
+
 // ---------- the panel ----------
 typedef struct { uint8_t reg[256][8]; uint8_t set[256]; bool power, asleep, awake; } panel_t;
 static panel_t s_panel_now;
@@ -109,11 +111,12 @@ esp_err_t spi_bus_initialize(int host, const spi_bus_config_t *bus, int dma) {
     (void)host; (void)bus; (void)dma; return ESP_OK;
 }
 esp_err_t spi_bus_add_device(int host, const spi_device_interface_config_t *dev, spi_device_handle_t *out) {
-    (void)host; (void)dev; *out = (spi_device_handle_t)1; return ESP_OK;
+    (void)host; *out = (spi_device_handle_t)(dev->spics_io_num == PIN_MOTION_CS ? 2L : 1L); return ESP_OK;
 }
+esp_err_t spi_bus_remove_device(spi_device_handle_t device) { (void)device; return ESP_OK; }
 esp_err_t spi_bus_free(int host) { (void)host; return ESP_OK; }
 esp_err_t spi_device_polling_transmit(spi_device_handle_t device, spi_transaction_t *t) {
-    (void)device;
+    if (device == (spi_device_handle_t)2L) return sensor_transfer(t);
     if (s_fail_in >= 0 && s_fail_in-- == 0) return ESP_FAIL;
     if (t->length > 512 * 8) wrong(113);
     for (size_t i = 0; i < t->length / 8; i++) get(((const uint8_t *)t->tx_buffer)[i], s_pins[PIN_EPD_DC]);

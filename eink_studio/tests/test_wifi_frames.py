@@ -51,6 +51,7 @@ class Frame:
         self.http, self.mac = http, mac
         self.id, self.token, self.etag = "picpak-00339e", "", ""
         self.panel, self.paints, self.press, self.events, self.sleep = None, 0, None, 0, None
+        self.knock, self.more, self.answer = None, {}, {}  # (ms ago, mg); what newer firmware reports too
 
     def tap(self, button):
         self.events += 1
@@ -87,6 +88,8 @@ class Frame:
         headers, query = self.auth(), {}
         if self.press:
             query = {"button": self.press[0], "button_event_id": self.press[1]}
+        elif self.knock:
+            query = {"knock_ms": self.knock[0], "knock_mg": self.knock[1]}
         if self.etag and query.get("button") != "refresh":
             headers["If-None-Match"] = self.etag
         reply = self.http.get(f"/api/v1/device/{self.id}/frame", params=query, headers=headers)
@@ -108,13 +111,17 @@ class Frame:
             "rssi": -58,
             "fw_version": "0.9.17",
             "wake_reason": "timer",
+            **self.more,
         }
         if self.press and lost_answer:
             body |= {"button": self.press[0], "button_event_id": self.press[1]}
-        self.press = None
+        if self.knock and lost_answer:
+            body |= {"knock_ms": self.knock[0] + 300, "knock_mg": self.knock[1]}
+        self.press = self.knock = None
         status = self.http.post(f"/api/v1/device/{self.id}/status", json=body, headers=self.auth())
         assert status.status_code == 200, status.text
-        self.sleep = status.json()["next_poll_s"]
+        self.answer = status.json()
+        self.sleep = self.answer["next_poll_s"]
         return reply.status_code
 
 
