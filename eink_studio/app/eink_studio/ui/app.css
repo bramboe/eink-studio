@@ -688,13 +688,20 @@ figure.pc-side{margin:0;cursor:default}
 #rule-form .set-sub:first-of-type{margin-top:4px}
 .trigger-hint{margin:0}
 .rule-entities{align-content:start}
+.rule-starts,.rule-places{display:flex;flex-wrap:wrap;gap:8px}
+.rule-places{margin:-6px 0 -4px}
+.rule-starts .btn[aria-pressed=true]{color:var(--primary);box-shadow:inset 0 0 0 1px var(--primary)}
+.rule-message{display:grid;grid-template-columns:minmax(0,1fr) 240px;gap:14px;align-items:start}
+.rule-message[hidden]{display:none}
+.rule-words{display:grid;gap:14px}
+.rule-message img{width:100%;aspect-ratio:4/3;border-radius:6px;display:block;box-shadow:0 0 0 1px var(--line);background:var(--paper)}
 .re-rows{display:grid;gap:8px}
 .re-row{display:flex;gap:6px;align-items:center}
 .re-row .in{flex:1;min-width:0}
 .re-add{justify-self:start}
 #rule-form details .hint{margin:8px 0 0}
 #rule-trigger-type option[hidden]{display:none}
-@media(max-width:600px){.rule-steps{grid-template-columns:1fr}}
+@media(max-width:600px){.rule-steps,.rule-message{grid-template-columns:minmax(0,1fr)}}
 /* Add screen: a centred dialog like Home Assistant's add-device flow. */
 .flow-dialog{border:0;padding:0;border-radius:16px;background:var(--card);color:var(--fg);width:min(560px,calc(100vw - 24px));max-height:min(86vh,720px);box-shadow:var(--shadow)}
 .flow-dialog[open]{animation:pop .18s ease}

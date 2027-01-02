@@ -11,7 +11,9 @@ import { openScreenPage } from "./screen-page.js";
 const gestureLabels = {single: "Single press", double: "Double press", long: "Long press"};
 const actionLabels = {next_item: "Next item", previous_item: "Previous item", show_item: "Show a specific item",
   switch_playlist: "Switch to playlist", toggle_pause: "Pause or resume playlist", show_status: "Show status",
-  refresh_now: "Refresh the content now", send_to_ha: "Send to Home Assistant", run_script: "Run a script", none: "Do nothing", pair: "Chose this frame for a group",
+  refresh_now: "Refresh the content now", send_to_ha: "Send to Home Assistant", run_script: "Run a script", none: "Do nothing"};
+/* What a press did. You do not choose these: the app gives that press another meaning. */
+const pressLabels = {...actionLabels, pair: "Chose this frame for a group", dismiss: "Took a message away",
   ask_to_add: "Asked whether to add a new frame", add_frame: "Added the new frame", not_added: "Did not add the new frame"};
 /* What "Connect over" offers for this screen, and what to know about it. */
 function connectionChoices(d) {
@@ -60,7 +62,7 @@ function assignmentFor(value) {
 async function pressScreen(id, press, choice) {
   const event = await api(`devices/${enc(id)}/press`, json("POST", {press,try_action:choice}));
   await refresh("devices", "playlists");
-  const d = state.devices.find(x => x.id === id), done = `${gestureLabels[press]} · ${actionLabels[event.action]}`;
+  const d = state.devices.find(x => x.id === id), done = `${gestureLabels[press]} · ${pressLabels[event.action]}`;
   // Pressed here, not on the frame: that one is asleep and only finds out when it checks in.
   toast(!isWifi(d) || event.action === "none" ? done : `${done}. The frame follows at its next check-in.`);
 }
@@ -170,4 +172,4 @@ function openManage(device) {
   dialog.showModal();
 }
 
-export { blockOf, batteryImpact, impactOf, connectionChoices, actionPairs, actionLabels,gestureLabels,pressScreen,options, openManage, moveScreen, assignmentFor, contentChoices };
+export { blockOf, batteryImpact, impactOf, connectionChoices, actionPairs, actionLabels, pressLabels, gestureLabels,pressScreen,options, openManage, moveScreen, assignmentFor, contentChoices };

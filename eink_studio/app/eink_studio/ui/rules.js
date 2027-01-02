@@ -10,9 +10,25 @@ import { mayDrop } from "./unsaved.js";
 import { ALL, BIN_RULE, DAYS } from "./playlist-times.js";
 
 /* ---------- rules ---------- */
+/* What people use rules for most. Each fills in the form; all of it can be changed. */
+const STARTS = [
+  { label: "An appliance is done", hint: "For a washing machine, a dryer or a dishwasher on a plug that measures its power. Pick that power sensor, and a number a little above what it uses when it stands still.",
+    rule: { name: "Laundry done", trigger: { type: "state", entity_ids: [""], below: 5, for_minutes: 3 }, duration: "until_press" }, message: { title: "The laundry is done", text: "Press the button when you have seen this", colour: "red" } },
+  { label: "Left open too long", hint: "Pick the sensors of your windows and doors. The message names the ones that are open, for as long as they are.",
+    rule: { name: "Left open", trigger: { type: "state", entity_ids: [""], to_state: "on", for_minutes: 10 }, duration: "until_change" }, message: { title: "Still open: {name}", text: "", colour: "yellow" } },
+  { label: "A value is too high", hint: "For a freezer, the humidity in a bathroom or the CO₂ in a bedroom. Pick the sensor and the highest value that is still fine.",
+    rule: { name: "Too high", trigger: { type: "state", entity_ids: [""], above: "", for_minutes: 10 }, duration: "until_change" }, message: { title: "{name}: {value}", text: "Higher than it should be", colour: "red" } },
+  { label: "A chore at a fixed time", time: true, hint: "It stays on the screens until someone has done it and presses the button.",
+    rule: { name: "Bins", trigger: { type: "time", at: "19:00", days: [0] }, duration: "until_press" }, message: { title: "Put the bins out", text: "Press the button when it is done", colour: "black" } },
+];
+const isMessage = item => item?.template === "notification";
+const ownWords = () => !$("#rule-message").hidden;
 function populateRuleForm(rule = null) {
-  const select = $("#rule-item"); select.replaceChildren();
-  state.designs.forEach(item => { const o = document.createElement("option"); setField(o, item.id); o.textContent = item.name; select.append(o); });
+  const select = $("#rule-item"); select.replaceChildren(new Option("A message you write here", ""));
+  const library = document.createElement("optgroup"); library.label = "From your library";
+  state.designs.forEach(item => { const o = document.createElement("option"); setField(o, item.id); o.textContent = item.name; library.append(o); });
+  if (state.designs.length) select.append(library);
+  setField(select, rule ? rule.design_id || "" : state.designs.find(item => !isMessage(item))?.id || "");
   screenToggles($("#rule-targets"), rule ? rule.target_device_ids || [] : selectedOrder().length ? selectedOrder() : state.devices.slice(0, 1).map(d => d.id), "rule-target");
   renderTriggerFields();
 }
@@ -22,9 +38,19 @@ const ON_OFF = /^(binary_sensor|light|switch|input_boolean)\./, PERSON = /^perso
 const triggerEntities = t => t.entity_ids || [t.entity_id];
 const pickedEntities = () => $$("#rule-entities input").map(i => i.value.trim()).filter(Boolean);
 let addEntityRow = () => {};
+let findTriggered = () => [], syncTrigger = () => {};
+const WAITS = [0, 1, 3, 5, 10, 15, 30, 60, 120, 240], timeText = minutes => minutes % 60 ? plural(minutes, "minute", "minutes") : plural(minutes / 60, "hour", "hours");
+const waitOption = minutes => new Option(minutes ? `When it stays so for ${timeText(minutes)}` : "Right away", minutes);
+/* A rule that saves another time than the form offers, made by AI for example, keeps it. */
+function setWait(minutes) {
+  const select = $("#rule-for"); if (!select) return;
+  if (!WAITS.includes(minutes)) select.append(waitOption(minutes));
+  setField(select, String(minutes));
+}
 const STATE_WORDS = { on: "turns on (open, detected)", off: "turns off (closed, clear)", home: "is home", not_home: "is away" };
 function renderTriggerFields() {
   const trigger = $("#rule-trigger-type").value, fields = $("#rule-trigger-fields"); fields.replaceChildren();
+  findTriggered = () => []; syncTrigger = () => {};
   // One way of ending belongs to a time, the other to something in Home Assistant.
   for (const [ends, type] of [["until_change", "state"], ["until_time", "time"]]) {
     const option = $(`#rule-duration option[value="${ends}"]`); option.disabled = option.hidden = trigger !== type;
@@ -52,7 +78,8 @@ function renderTriggerFields() {
     Object.assign(to, number ? { type: "number", step: "any", placeholder: "25" } : { type: "text", placeholder: "on" });
     if (was !== to.type) setField(to, ""); sync();
   };
-  const which = document.createElement("label"); which.className = "fld form-span"; which.id = "rule-match-field";
+  const wait = document.createElement("label"); wait.className = "fld"; wait.innerHTML = '<span class="lbl">The rule goes off</span><select class="in" id="rule-for"></select>'; $("select", wait).append(...WAITS.map(waitOption)); fields.append(wait);
+  const which = document.createElement("label"); which.className = "fld"; which.id = "rule-match-field";
   which.innerHTML = '<span class="lbl">Goes off when</span><select class="in" id="rule-match"><option value="any">One of them does this</option><option value="all">All of them are like this</option></select>'; fields.append(which);
   const hint = document.createElement("p"); hint.className = "hint form-span trigger-hint"; fields.append(hint);
   const elist = document.createElement("datalist"); elist.id = "rule-entity-list";
@@ -68,7 +95,13 @@ function renderTriggerFields() {
     hint.textContent = odd ? `${odd.name} is now “${odd.state}”. That is not a number, so it cannot go above or below one.`
       : found.length === 1 ? `${found[0].name} is now “${found[0].state}”.${number ? " The rule goes off when it passes the number, not again while it stays there." : PERSON.test(found[0].entity_id) ? " A person uses home and not_home." : " Lights and binary sensors (doors, motion) use on and off."}`
       : found.length ? `Now: ${found.map(e => `${e.name} “${e.state}”`).join(", ")}.` : "Pick a light, a person or a sensor, then what should make the rule go off.";
+    // A rule that tells about something that happens does not start with how it is when you save it.
+    const duration = $("#rule-duration").value, news = duration === "until_press" || (duration !== "until_change" && $("#rule-for").value !== "0"), limit = Number(to.value);
+    const so = e => to.value !== "" && (!number ? e.state === to.value.trim() : e.state !== "" && ($("#rule-change").value === "above" ? Number(e.state) > limit : Number(e.state) < limit));
+    if (news && !odd && found.some(so)) hint.textContent += " That is so already, so the rule goes off the next time.";
   };
+  syncTrigger = sync; to.addEventListener("input", sync);
+  findTriggered = () => { const found = pickedEntities().map(id => list.find(x => x.entity_id === id) || { entity_id: id, name: id, state: "" }); return $("#rule-match").value === "all" ? found : found.slice(0, 1); };
   addEntityRow = (value = "") => {
     const row = document.createElement("div"); row.className = "re-row";
     row.innerHTML = `<input class="in" required autocomplete="off" placeholder="light.kitchen" list="rule-entity-list" aria-label="Entity"><button type="button" class="btn icon re-out" aria-label="Remove this entity">${icon("x")}</button>`;
@@ -79,7 +112,7 @@ function renderTriggerFields() {
   $(".re-add", box).onclick = () => addEntityRow().focus();
   addEntityRow();
   entityList().then(l => {
-    list = l; elist.innerHTML = list.slice(0, 600).map(e => `<option value="${esc(e.entity_id)}">${esc(e.name)}</option>`).join(""); sync();
+    list = l; elist.innerHTML = list.slice(0, 600).map(e => `<option value="${esc(e.entity_id)}">${esc(e.name)}</option>`).join(""); sync(); previewMessage();
   });
 }
 $("#rule-trigger-type").addEventListener("change", renderTriggerFields);
@@ -104,13 +137,56 @@ function binTimes() {
   renderDays(); renderUntil();
 }
 $("#rule-item").addEventListener("change", binTimes);
+/* ---------- the message of a rule ---------- */
+const readMessage = () => ({ title: $("#rule-title").value.trim(), text: $("#rule-text").value.trim(), colour: $("#rule-colour").value });
+function setMessage(message) { setField($("#rule-title"), message?.title || ""); setField($("#rule-text"), message?.text || ""); setField($("#rule-colour"), message?.colour || "red"); }
+/* Words of your own, for a new message and for one from the library. */
+function renderMessage() {
+  const item = designById($("#rule-item").value), box = $("#rule-message"), id = $("#rule-id").value;
+  box.hidden = !!item && !isMessage(item); $("#rule-title").required = !box.hidden;
+  $("#rule-places").hidden = $("#rule-trigger-type").value === "time";
+  const others = item ? [...state.rules.filter(r => r.design_id === item.id && r.id !== id), ...state.playlists.filter(p => p.design_ids?.includes(item.id))].map(x => `“${x.name}”`) : [];
+  const hint = $("#rule-message-hint"); hint.hidden = !others.length;
+  hint.textContent = others.length ? `${others.join(" and ")} ${others.length === 1 ? "shows" : "show"} this message too, so what you change here changes there.` : "";
+  previewMessage();
+}
+let previewing = 0, previewTimer;
+function previewMessage() {
+  clearTimeout(previewTimer); if (!ownWords()) return;
+  previewTimer = setTimeout(async () => {
+    const seq = ++previewing, message = readMessage(), item = designById($("#rule-item").value), about = findTriggered();
+    const words = { ...(isMessage(item) ? item.config : {}), title: message.title || $("#rule-title").placeholder, subtitle: message.text, header_colour: message.colour, about_at: localNow() };
+    words.about_name = about.map(e => e.name).join(", "); words.about_value = about.map(e => e.value ? `${e.value}${/^[°%]/.test(e.unit) ? "" : " "}${e.unit || ""}`.trim() : e.state).join(", ");
+    const body = new FormData(); body.append("values", JSON.stringify(words));
+    try {
+      const reply = await fetch("api/templates/notification/preview", { method: "POST", body }); if (!reply.ok || seq !== previewing) return;
+      const img = $("#rule-preview"), was = img.src; img.src = URL.createObjectURL(await reply.blob()); if (was.startsWith("blob:")) URL.revokeObjectURL(was);
+    } catch (_) { /* the form works without it */ }
+  }, 250);
+}
+const localNow = () => { const now = new Date(); return new Date(now - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
+$("#rule-item").addEventListener("change", () => {
+  const item = designById($("#rule-item").value);
+  if (isMessage(item)) setMessage(messageOf(item));
+  renderMessage();
+});
+const messageOf = item => ({ title: item.config?.title, text: item.config?.subtitle ?? item.config?.message, colour: item.config?.header_colour });
+$("#rule-message").addEventListener("input", previewMessage);
+/* {name} and {value} go where you were typing. */
+let typedIn = null;
+["#rule-title", "#rule-text"].forEach(id => $(id).addEventListener("focus", e => { typedIn = e.target; }));
+$$("#rule-places button").forEach(b => b.addEventListener("click", () => {
+  const field = typedIn || $("#rule-title"), at = field.selectionStart ?? field.value.length, end = field.selectionEnd ?? at;
+  field.setRangeText(b.dataset.place, at, end, "end"); field.focus(); field.dispatchEvent(new Event("input", { bubbles: true }));
+}));
 /* What the form says now, as the app saves it. */
 function readRule() {
   const type = $("#rule-trigger-type").value, id = $("#rule-id").value, existing = id ? state.rules.find(r => r.id === id) : null;
   const days = $$("#rule-days input:checked").map(i => Number(i.value)), change = $("#rule-change")?.value, value = $("#rule-to-state")?.value.trim();
   const waste = $("#rule-waste")?.value, ends = $("#rule-duration").value, until = ends === "until_time" ? { until: $("#rule-until").value } : {};
-  const trigger = type === "time" ? { type, at: $("#rule-at").value, ...until, ...(waste ? { waste } : { days }) } : { type, entity_ids: pickedEntities(), match: $("#rule-match").value, [change]: change === "to_state" ? value : value === "" ? null : Number(value) };
-  return { name: $("#rule-name").value.trim(), design_id: $("#rule-item").value, trigger, target_device_ids: $$("#rule-targets input:checked").map(i => i.value), ...(ends === "until_time" ? {} : { duration: ends === "until_change" ? ends : Number(ends) }), quiet_start: $("#rule-quiet-start").value || null, quiet_end: $("#rule-quiet-end").value || null, example: false, enabled: existing ? existing.enabled !== false : true };
+  const trigger = type === "time" ? { type, at: $("#rule-at").value, ...until, ...(waste ? { waste } : { days }) } : { type, entity_ids: pickedEntities(), match: $("#rule-match").value, for_minutes: Number($("#rule-for").value), [change]: change === "to_state" ? value : value === "" ? null : Number(value) };
+  const words = ownWords() ? { message: readMessage() } : {};
+  return { name: $("#rule-name").value.trim(), design_id: $("#rule-item").value || null, ...words, trigger, target_device_ids: $$("#rule-targets input:checked").map(i => i.value), ...(ends === "until_time" ? {} : { duration: Number(ends) || ends }), quiet_start: $("#rule-quiet-start").value || null, quiet_end: $("#rule-quiet-end").value || null, example: false, enabled: existing ? existing.enabled !== false : true };
 }
 /* What the app would refuse, said before you send it. */
 function missing(rule) {
@@ -124,41 +200,61 @@ let opened = "";
 const changed = () => !$("#rule-editor").hidden && JSON.stringify(readRule()) !== opened;
 function openRule(rule = null) {
   if (!mayDrop(changed())) return;
-  if (!state.designs.length) return toast("Add an item to your library first.");
+  renderStarts(rule); fillRule(rule);
+  $("#rule-editor-title").textContent = rule ? "Edit rule" : "New rule";
+  $("#rule-editor").hidden = false; $("#new-rule").hidden = true; $("#rule-editor").scrollIntoView({ block: "start", behavior: "smooth" }); $("#rule-name").focus();
+}
+function renderStarts(rule) {
+  const box = $("#rule-starts"), row = $(".rule-starts", box), hint = $("#rule-start-hint"); box.hidden = !!rule; hint.hidden = true;
+  row.replaceChildren(...STARTS.filter(start => start.time || haMode()).map(start => {
+    const b = document.createElement("button"); b.type = "button"; b.className = "btn outline"; b.textContent = start.label; b.setAttribute("aria-pressed", "false");
+    b.onclick = () => {
+      if (!mayDrop(changed())) return;
+      fillRule({ ...start.rule, target_device_ids: $$("#rule-targets input:checked").map(i => i.value) }, start.message);
+      $$("button", row).forEach(x => x.setAttribute("aria-pressed", String(x === b))); hint.textContent = start.hint; hint.hidden = false;
+    };
+    return b;
+  }));
+}
+/* Put a rule in the form: a saved one, a start with its message, or nothing yet. */
+function fillRule(rule = null, message = null) {
   const stateOpt = $("#rule-trigger-type").querySelector('option[value="state"]'); stateOpt.hidden = stateOpt.disabled = !haMode();
   setField($("#rule-id"), rule?.id || ""); setField($("#rule-name"), rule?.name || ""); setField($("#rule-trigger-type"), rule?.trigger?.type || (haMode() ? "state" : "time"));
   setField($("#rule-duration"), rule?.trigger?.until ? "until_time" : String(rule?.duration || 600)); setField($("#rule-until"), rule?.trigger?.until || ""); setField($("#rule-quiet-start"), rule?.quiet_start || ""); setField($("#rule-quiet-end"), rule?.quiet_end || "");
-  $("#rule-editor-title").textContent = rule ? "Edit rule" : "New rule"; populateRuleForm(rule);
+  populateRuleForm(rule);
   if (rule?.trigger?.type === "time") { setField($("#rule-at"), rule.trigger.at); $$("#rule-days input").forEach(i => { i.checked = (rule.trigger.days || ALL).includes(Number(i.value)); }); } else if (rule) {
     $("#rule-entities .re-rows").replaceChildren(); triggerEntities(rule.trigger).forEach(id => addEntityRow(id));
     setField($("#rule-match"), rule.trigger.match || "any"); const change = ["above", "below"].find(key => rule.trigger[key] != null) || "to_state";
-    setField($("#rule-change"), change); $("#rule-change").onchange(); setField($("#rule-to-state"), String(rule.trigger[change] ?? ""));
+    setField($("#rule-change"), change); $("#rule-change").onchange(); setField($("#rule-to-state"), String(rule.trigger[change] ?? "")); setWait(rule.trigger.for_minutes || 0);
   }
+  const item = designById(rule?.design_id); setMessage(message || (isMessage(item) ? messageOf(item) : null));
   $("#rule-form details").open = !!(rule?.quiet_start || rule?.quiet_end);
-  if (rule) { setField($("#rule-item"), rule.design_id); if ($("#rule-waste")) setField($("#rule-waste"), rule.trigger.waste || ""); }
+  if (rule && $("#rule-waste")) setField($("#rule-waste"), rule.trigger.waste || "");
   binTimes();
-  $("#rule-save-status").textContent = ""; renderRuleFrames(); $("#rule-editor").hidden = false; $("#new-rule").hidden = true; $("#rule-editor").scrollIntoView({ block: "start", behavior: "smooth" }); $("#rule-name").focus();
+  $("#rule-save-status").textContent = ""; renderMessage(); syncTrigger(); renderRuleFrames();
   opened = JSON.stringify(readRule());
 }
 /* A frame sleeps between its check-ins; say when it will show this. */
 function renderRuleFrames() {
   const note = $("#rule-frames"), chosen = $$("#rule-targets input:checked").map(i => i.value);
   const frames = state.devices.filter(d => chosen.includes(d.id) && isWifi(d)), most = Math.max(0, ...frames.map(d => d.settings?.checkin_minutes || 0));
+  const press = $("#rule-duration").value === "until_press", several = chosen.length > 1;
   const one = frames.length === 1, stays = Number($("#rule-duration").value) ? " Its time starts when it is on the frame." : "";
-  note.hidden = !most;
-  note.textContent = $("#rule-trigger-type").value === "time" ? `${one ? "The frame wakes" : "The frames wake"} up for this, a minute or two after the time you choose.${stays}`
-    : `${one ? "The frame shows" : "The frames show"} this at the next check-in, up to ${plural(most, "minute", "minutes")} later.${stays}`;
+  const leaves = press ? `A single press on ${several ? "one of these screens takes the message away on all of them" : "the button takes the message away"}, and does nothing else then. You can also take it away in the app.${several && most ? " A frame that sleeps follows at its next check-in." : ""}` : "";
+  note.hidden = !most && !press;
+  note.textContent = !most ? leaves : ($("#rule-trigger-type").value === "time" ? `${one ? "The frame wakes" : "The frames wake"} up for this, a minute or two after the time you choose.${stays}`
+    : `${one ? "The frame shows" : "The frames show"} this at the next check-in, up to ${plural(most, "minute", "minutes")} later.${stays}`) + (leaves && ` ${leaves}`);
 }
-$("#rule-form").addEventListener("change", renderRuleFrames);
+$("#rule-form").addEventListener("change", () => { renderRuleFrames(); syncTrigger(); $("#rule-places").hidden = $("#rule-trigger-type").value === "time"; previewMessage(); });
 const closeRule = () => { $("#rule-editor").hidden = true; $("#new-rule").hidden = $("#page-rules").hidden; };
 $("#new-rule").addEventListener("click", () => openRule()); $$(".close-rule").forEach(el => el.addEventListener("click", () => { if (mayDrop(changed())) closeRule(); }));
 $("#rule-form").addEventListener("submit", async e => {
   e.preventDefault(); const id = $("#rule-id").value, body = readRule(), wrong = missing(body), field = wrong && $(wrong[1]);
   if (wrong) { $("#rule-save-status").textContent = wrong[0]; if (field?.closest("details")) field.closest("details").open = true; field?.focus(); return; }
-  try { await api(`rules${id ? `/${id}` : ""}`, json(id ? "PUT" : "POST", body)); await refresh("rules"); closeRule(); toast("Rule saved."); }
+  try { await api(`rules${id ? `/${id}` : ""}`, json(id ? "PUT" : "POST", body)); await refresh("rules", "designs"); closeRule(); toast("Rule saved."); }
   catch (error) { $("#rule-save-status").textContent = error.message; }
 });
-const durationLabel = (d, until) => until ? `until ${until}` : d === "until_change" ? "until it changes back" : d >= 3600 ? "for " + plural(d / 3600, "hour", "hours") : d >= 60 ? "for " + plural(Math.round(d / 60), "minute", "minutes") : "for " + plural(d, "second", "seconds");
+const durationLabel = (d, until) => until ? `until ${until}` : d === "until_change" ? "until it changes back" : d === "until_press" ? "until someone presses the button" : d >= 3600 ? "for " + plural(d / 3600, "hour", "hours") : d >= 60 ? "for " + plural(Math.round(d / 60), "minute", "minutes") : "for " + plural(d, "second", "seconds");
 let names = {}, classes = {};
 const VERBS = {
   door: ["opens", "closes"], garage_door: ["opens", "closes"], window: ["opens", "closes"], opening: ["opens", "closes"],
@@ -166,6 +262,10 @@ const VERBS = {
 };
 const dayNames = days => !days ? "Every day" : String(days) === "0,1,2,3,4" ? "Weekdays" : String(days) === "5,6" ? "Weekends" : days.map(d => DAYS[d]).join(", ");
 function whenText(t) {
+  const all = t.match === "all" && triggerEntities(t).length > 1;
+  return happens(t) + (t.for_minutes ? `${all ? "" : " and stays so"} for <b>${timeText(t.for_minutes)}</b>` : "");
+}
+function happens(t) {
   if (t.waste) return `${WASTE[t.waste]}, at <b>${esc(t.at)}</b>`;
   if (t.type === "time") return `${dayNames(t.days)} at <b>${esc(t.at)}</b>`;
   const ids = triggerEntities(t), called = ids.map(id => names[id] || id);
@@ -175,7 +275,8 @@ function whenText(t) {
     const some = called.length > 4 ? [...called.slice(0, 3), `${called.length - 3} more`] : called, all = t.match === "all";
     const text = `<b>${esc(some.slice(0, -1).join(", "))}</b> ${all ? "and" : "or"} <b>${esc(some.at(-1))}</b>`;
     if (level) return all ? `${text} are all ${goes}` : `${text} goes ${goes}`;
-    return all ? `${text} are all ${onOff ? t.to_state : become}` : `${text} ${onOff ? `turns ${t.to_state}` : `becomes ${become}`}`;
+    const kinds = [...new Set(ids.map(id => classes[id]))], verb = kinds.length === 1 && VERBS[kinds[0]]?.[t.to_state === "on" ? 0 : 1];
+    return all ? `${text} are all ${onOff ? t.to_state : become}` : `${text} ${onOff ? verb || `turns ${t.to_state}` : `becomes ${become}`}`;
   }
   const verbs = VERBS[classes[ids[0]]] || ["turns on", "turns off"], word = { on: verbs[0], off: verbs[1] }[t.to_state];
   if (level) return `<b>${esc(called[0])}</b> goes ${goes}`;
@@ -183,10 +284,10 @@ function whenText(t) {
   return `<b>${esc(called[0])}</b> ${word ? esc(word) : `becomes ${become}`}`;
 }
 /* A simulated screen shows it at once; a frame sleeps until its next check-in. */
-function testedText(screens) {
+function testedText(screens, rule) {
   const frames = screens.filter(isFrame), now = screens.length - frames.length;
   const later = frames.length === 1 ? "The frame shows it at its next check-in. Tap its button to wake it now." : "The frames show it at their next check-in. Tap a button to wake one now.";
-  return !frames.length ? `Shown on ${plural(now, "screen", "screens")} for a moment.` : now ? `Shown on ${plural(now, "screen", "screens")}. ${later}` : later;
+  return !frames.length ? `Shown on ${plural(now, "screen", "screens")} ${rule.duration === "until_press" ? "until someone presses the button" : "for a moment"}.` : now ? `Shown on ${plural(now, "screen", "screens")}. ${later}` : later;
 }
 async function addExampleRule() {
   try { await api("rules/example", { method: "POST" }); await refresh("rules"); toast("Example rule added. It is off until you turn it on."); }
@@ -217,7 +318,7 @@ function renderRules() {
         </ol></div>
       <div class="r-foot"><button type="button" class="btn tint a-test">${icon("show")}Test now</button><span class="grow"></span><button type="button" class="btn text a-edit">Edit</button><button type="button" class="btn text warn a-del">Delete</button></div>`;
     c.querySelector(".sw").onchange = async e => { try { await api(`rules/${rule.id}`, json("PUT", { ...rule, enabled: e.target.checked })); await refresh("rules"); } catch (error) { toast(error.message); e.target.checked = !e.target.checked; } };
-    c.querySelector(".a-test").onclick = async () => { try { await api(`rules/${rule.id}/test`, { method: "POST" }); await refresh("devices"); toast(testedText(screens)); } catch (error) { toast(error.message); } };
+    c.querySelector(".a-test").onclick = async () => { try { await api(`rules/${rule.id}/test`, { method: "POST" }); await refresh("devices"); toast(testedText(screens, rule)); } catch (error) { toast(error.message); } };
     c.querySelector(".a-edit").onclick = () => openRule(rule);
     c.querySelector(".a-del").onclick = async () => { if (!confirm(`Delete rule “${rule.name}”?${on && screens.length ? ` It no longer takes over ${screens.length === 1 ? screens[0].name : `${screens.length} screens`}.` : ""}`)) return;
       try { await api(`rules/${rule.id}`, { method: "DELETE" }); await refresh("rules"); undoToast("Rule deleted.", async () => { await api(`rules/${rule.id}/undo-delete`, { method: "POST" }); await refresh("rules"); }); } catch (error) { toast(error.message); } };

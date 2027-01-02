@@ -391,6 +391,11 @@ def build_router(settings: Settings):
         if not isinstance(config, dict):
             raise HTTPException(422, "Item configuration must be an object")
         template_id = metadata.get("template")
+        if template_id == "notification":  # what a rule filled in, which the editor does not know of
+            filled = {
+                key: value for key, value in (metadata.get("config") or {}).items() if key[:6] == "about_"
+            }
+            config = {**filled, **config}
         raw_refresh = payload.get("source_refresh", metadata.get("source_refresh") or {"enabled": False})
         try:
             source_refresh = (

@@ -1,14 +1,13 @@
 from __future__ import annotations
 
+import shutil
 from datetime import datetime
 
 from fastapi import Body, HTTPException
 from fastapi.responses import Response
 
-from eink_studio import insights, item_bin
+from eink_studio import insights, item_bin, rule_messages
 from eink_studio.config import Settings
-from eink_studio.render import render_flat
-from eink_studio.render.templates import create_template
 from eink_studio.schedule import (
     list_playlists,
     list_rules,
@@ -21,8 +20,7 @@ from eink_studio.refresh import _render_item
 from eink_studio.storage import _read_json
 
 from fastapi import APIRouter
-from eink_studio.designs_store import _store_design
-from eink_studio.scheduler import _test_rule, _sync_playlist_devices
+from eink_studio.scheduler import _test_rule, _sync_playlist_devices, subjects_now
 from eink_studio.examples import _add_example_rule, _ensure_example_rule
 
 # The item that the action "Show notification" of Home Assistant writes on.
@@ -76,13 +74,41 @@ def build_router(settings: Settings):
 
     @router.post("/api/rules", status_code=201)
     async def create_rule(payload: dict = Body(...)) -> dict:
-        return save_rule(settings, payload)
+        return await save_with_message(payload)
 
     @router.put("/api/rules/{rule_id}")
     async def update_rule(rule_id: str, payload: dict = Body(...)) -> dict:
-        saved = save_rule(settings, payload, rule_id)
+        saved = await save_with_message(payload, rule_id)
         insights.edited(settings, "rules", rule_id)
         return saved
+
+    async def save_with_message(payload: dict, rule_id: str | None = None) -> dict:
+        """Save a rule. `message` holds words of its own: they go in the notification it shows, or in a new one."""
+        said = payload.pop("message", None)
+        words = rule_messages.words(said) if said is not None else {}
+        made = None
+        if words and not rule_messages.is_message(settings, payload.get("design_id")):
+            name = str(payload.get("name") or "").strip()[:80] or "Message"
+            made = rule_messages.make(settings, name, words)
+            payload = {**payload, "design_id": made["id"]}
+        try:
+            saved = save_rule(settings, payload, rule_id)
+        except HTTPException:
+            if made:
+                shutil.rmtree(settings.data_dir / "designs" / made["id"])
+            raise
+        if words:
+            rule_messages.write(settings, saved["design_id"], words, datetime.now().astimezone())
+        if rule_messages.has_places(settings, saved["design_id"]) and not on_a_screen(saved["design_id"]):
+            # Until it goes off it shows what it would say, in place of {name}.
+            now = datetime.now().astimezone()
+            subjects, entities = await subjects_now(settings, saved)
+            filled = rule_messages.about({id_: entities[id_] for id_ in subjects}, now)
+            rule_messages.write(settings, saved["design_id"], filled, now)
+        return saved
+
+    def on_a_screen(design_id: str) -> bool:
+        return any((d.get("current_item") or {}).get("id") == design_id for d in get_devices(settings))
 
     @router.delete("/api/rules/{rule_id}", status_code=204)
     async def remove_rule(rule_id: str) -> Response:
@@ -152,15 +178,6 @@ def build_router(settings: Settings):
                 values = {**(item.get("config") or {}), **values}
                 _render_item(settings, path.parent, item, values, datetime.now().astimezone(), None)
                 return item
-        picture = create_template("notification", values)
-        return _store_design(
-            settings,
-            MESSAGE_NAME,
-            render_flat(picture.tobytes()),
-            template_id="notification",
-            template_values=values,
-            source_image=picture,
-            design_type="notification",
-        )
+        return rule_messages.make(settings, MESSAGE_NAME, values)
 
     return router

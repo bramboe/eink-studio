@@ -2550,6 +2550,82 @@ def test_a_rule_can_watch_several_lights(page, app_url):
     assert not errors, errors
 
 
+def test_a_message_made_from_an_entity(page, app_url):
+    """From a starting point to a message on the screen, and away with a press."""
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    sensors = [
+        {
+            "entity_id": "sensor.washer",
+            "name": "Washing machine",
+            "state": "1.2",
+            "value": "1.2",
+            "unit": "W",
+        },
+        {"entity_id": "sensor.dryer", "name": "Dryer", "state": "0", "value": "0", "unit": "W"},
+    ]
+    page.route("**/api/info", lambda route: route.fulfill(json={**route.fetch().json(), "mode": "ha_app"}))
+    page.route("**/api/home-assistant/**", lambda route: route.fulfill(json=[]))
+    page.route("**/api/home-assistant/sensors", lambda route: route.fulfill(json=sensors))
+    previews = []
+    page.on(
+        "request", lambda r: previews.append(r.post_data or "") if "notification/preview" in r.url else None
+    )
+    page.set_viewport_size({"width": 375, "height": 812})
+    page.goto(app_url + "/#/rules")
+    page.locator("#new-rule").click()
+    title, entities = page.locator("#rule-title"), page.locator("#rule-entities input")
+    expect(title).to_be_hidden()  # an item from the library says it all
+    # A rule at a time has no entity to name.
+    page.get_by_role("button", name="A chore at a fixed time").click()
+    expect(title).to_have_value("Put the bins out")
+    expect(page.locator("#rule-places")).to_be_hidden()
+    page.get_by_role("button", name="An appliance is done").click()
+    expect(title).to_have_value("The laundry is done")
+    expect(page.locator("#rule-for")).to_have_value("3")
+    expect(page.locator("#rule-duration")).to_have_value("until_press")
+    entities.first.fill("sensor.washer")
+    expect(page.locator(".trigger-hint")).to_contain_text("goes off the next time")
+    title.fill("Done: ")
+    page.get_by_role("button", name="Insert the name").click()
+    expect(title).to_have_value("Done: {name}")
+    expect(page.locator("#rule-preview")).to_have_js_property("naturalWidth", 400)
+    page.wait_for_function("document.querySelector('#rule-preview').src.startsWith('blob:')")
+    for _ in range(50):
+        if previews and "Washing machine" in previews[-1]:
+            break
+        page.wait_for_timeout(50)
+    assert "Washing machine" in previews[-1]
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    page.get_by_role("button", name="Save rule").click()
+    card = page.locator("#rule-list .rule", has_text="Laundry done")
+    expect(card).to_contain_text("Washing machine goes below 5 and stays so for 3 minutes")
+    expect(card).to_contain_text("until someone presses the button")
+    # Found back in the form, and the words go in the same item.
+    card.get_by_role("button", name="Edit").click()
+    expect(title).to_have_value("Done: {name}")
+    expect(page.locator("#rule-starts")).to_be_hidden()
+    expect(page.locator("#rule-for")).to_have_value("3")
+    title.fill("The laundry is done")
+    page.locator("#rule-colour").select_option("yellow")
+    page.get_by_role("button", name="Save rule").click()
+    expect(page.locator("#rule-editor")).to_be_hidden()
+    items = [i for i in page.request.get(app_url + "/api/designs").json() if i["name"] == "Laundry done"]
+    assert [i["config"]["title"] for i in items] == ["The laundry is done"]
+    assert items[0]["config"]["header_colour"] == "yellow"
+    # On the screen it waits for someone.
+    card.get_by_role("button", name="Test now").click()
+    expect(page.locator("#toast")).to_contain_text("until someone presses the button")
+    shown = page.evaluate(
+        """async () => { const { api, json } = await import('/ui/api.js');
+          const on = async () => (await api('devices')).find(d => d.id === 'simulator').current_item?.name;
+          const before = await on(), press = await api('devices/simulator/press', json('POST', { press: 'single' }));
+          return [before, press.action, await on()]; }"""
+    )
+    assert shown[:2] == ["Laundry done", "dismiss"] and shown[2] != "Laundry done"
+    assert not errors, errors
+
+
 def test_a_bin_shows_only_when_it_goes_out(page, app_url):
     """After saving a waste item one choice makes the rule, and the rule form can change it."""
     errors = []

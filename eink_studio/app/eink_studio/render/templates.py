@@ -1382,13 +1382,14 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
         return canvas
 
     if template_id == "notification":
+        since = _moment(values.get("about_at"))
         draw.rectangle((0, 0, W, 72), fill=header)
         draw.ellipse((18, 18, 54, 54), fill=header_ink)
         _text(draw, (30, 21), "!", size=25, fill=header)
         _text(draw, (68, 23), word("Notification").upper(), size=22, fill=header_ink)
         _fit(
             draw,
-            word(values.get("title", "Notification")),
+            word(_about(values.get("title", "Notification"), values)),
             (18, 88, W - 18, H - 96),
             size=34,
             min_size=16,
@@ -1397,17 +1398,35 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
         )
         _fit(
             draw,
-            values.get("subtitle", values.get("message", "")),
+            _about(values.get("subtitle", values.get("message", "")), values),
             (18, H - 86, W - 18, H - 38),
             size=18,
             min_size=12,
             max_lines=2,
             fill=ink,
         )
-        _text(draw, (18, H - 30), datetime.now().strftime("%H:%M"), size=16, fill=ink)
+        # One that waits for someone can be from yesterday, so it says the day too.
+        said = f"{weekday(since.weekday())} {since:%H:%M}" if since else f"{datetime.now():%H:%M}"
+        _text(draw, (18, H - 30), said, size=16, fill=ink)
         return canvas
 
     raise ValueError(f"Template not implemented yet: {template_id}")
+
+
+def _about(text: Any, values: dict) -> str:
+    """The text of a message with {name} and {value} filled in: what the rule that shows it is about."""
+    text = str(text or "")
+    for key in ("name", "value"):
+        if values.get(f"about_{key}"):
+            text = text.replace(f"{{{key}}}", str(values[f"about_{key}"]))
+    return text
+
+
+def _moment(value: Any) -> datetime | None:
+    try:
+        return datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        return None
 
 
 # Home Assistant's weather states that do not read as words.

@@ -57,7 +57,7 @@ export function goneText(d) {
   return `${seen}. Move it closer to your Wi-Fi or charge it, and tap its button.`;
 }
 /* The way back from a rule or a temporary item, named after what comes back. */
-export const backLabel = d => { const a = base(d); return a?.playlist_id ? "Back to playlist" : a?.item_id ? "Back to item" : "Stop showing this"; };
+export const backLabel = d => { const a = base(d); return d.override?.until_press ? "Take the message away" : a?.playlist_id ? "Back to playlist" : a?.item_id ? "Back to item" : "Stop showing this"; };
 /* A message with one thing to do about it, for ten seconds. */
 export function actionToast(message, label, run) {
   const t = $("#toast"); toast(message); clearTimeout(t._t);
@@ -270,7 +270,7 @@ export function renderPanel() {
     else frame.append(el("span", "hint", "Nothing yet"));
     body.append(frame);
     const dl = el("dl", "sp-facts"); body.append(dl);
-    if (d.override) fact(dl, "Right now", (d.assignment?.rule_id === "manual" ? "Temporary item" : "Rule") + (d.override.waits_until ? ", as soon as the frame checks in" : d.override.expires_at ? " until " + dayTime(d.override.expires_at) : ""));
+    if (d.override) fact(dl, "Right now", (d.assignment?.rule_id === "manual" ? "Temporary item" : "Rule") + (d.override.waits_until ? ", as soon as the frame checks in" : d.override.expires_at ? " until " + dayTime(d.override.expires_at) : d.override.until_press ? ", until someone presses the button" : ""));
     fact(dl, "Showing", d.current_item?.name || "Nothing");
     if (pl) {
       splitFact(dl, d, designById(d.current_item?.id), "Photo");

@@ -75,7 +75,13 @@ from eink_studio import ha_client
 from eink_studio.refresh import redraw_worded_items, refresh_shown
 from eink_studio.render import words
 from eink_studio.storage import _read_json
-from eink_studio.scheduler import _detach_devices_from_playlists, _test_rule
+from eink_studio.scheduler import (
+    _detach_devices_from_playlists,
+    _test_rule,
+    dismiss,
+    message_on,
+    no_longer_waiting,
+)
 
 
 def build_router(
@@ -248,6 +254,8 @@ def build_router(
                     "target_device_ids": [device_id],
                 },
             )
+        elif action == "return" and (screen.get("override") or {}).get("until_press"):
+            dismiss(settings, screen["override"]["rule_id"])
         elif action == "return" and screen.get("override"):
             path = settings.data_dir / "rule-runtime.json"
             runtime = _read_json(path, {})
@@ -746,7 +754,7 @@ def build_router(
         path = settings.data_dir / "rule-runtime.json"
         runtime = _read_json(path, {})
         overrides = runtime.get("overrides", {})
-        if any(id_ in overrides for id_ in ids):
+        if no_longer_waiting(runtime, ids) or any(id_ in overrides for id_ in ids):
             for id_ in ids:
                 overrides.pop(id_, None)
             _write_schedule(path, runtime)
@@ -974,11 +982,17 @@ def build_router(
             activity.record(settings, device_id, "press", press=press, action="pair")
             at = datetime.now(timezone.utc).isoformat()
             return {"screen_id": device_id, "press": press, "action": "pair", "pressed_at": at}
+        # A message that waits for someone: this press says that it was seen, and does nothing else.
+        seen = message_on(settings, device) if press == "single" and "try_action" not in payload else None
+        action = "dismiss" if seen else action
         if "try_action" not in payload:
             activity.record(settings, device_id, "press", press=press, action=action)
             insights.pressed(settings, device_id, press, action)
         now = datetime.now(timezone.utc)
         event = {"screen_id": device_id, "press": press, "action": action, "pressed_at": now.isoformat()}
+        if seen:
+            event["rule_id"] = seen
+            dismiss(settings, seen)
         playlist_id = (device.get("assignment") or {}).get("playlist_id")
         along = go_along(device_id)
         if action == "switch_playlist":
@@ -1035,13 +1049,14 @@ def build_router(
         return event
 
     async def press_on_frame(device_id: str, press: str, panel: str | None, ask: bool) -> None:
-        """A press that a frame tells of itself: for a group that is being made, for a question on its panel, or else
-        for what its button is set to."""
+        """A press that a frame tells of itself: for a group that is being made, for a question or a message on its
+        panel, or else for what its button is set to."""
         if pairing.listening():
             questions.over(device_id, panel)
         else:
             device = get_device(settings, device_id)
-            ask = ask and not updates.starts_now(device)
+            # Someone who takes a message away should not get a question instead.
+            ask = ask and not updates.starts_now(device) and not message_on(settings, device)
             about = questions.pressed(device, press, panel, ask)
             if about:
                 action, mac = about

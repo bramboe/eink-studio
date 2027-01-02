@@ -31,7 +31,9 @@ class Clock(datetime):
         return cls.moment.astimezone(tz)
 
 
-class RuleTests(unittest.TestCase):
+class Rules:
+    """One screen with a playlist, a few items to show, and entities that get the state you give them."""
+
     def setUp(self):
         self.tempdir = tempfile.TemporaryDirectory()
         self.settings = Settings(
@@ -44,6 +46,7 @@ class RuleTests(unittest.TestCase):
         self.client = TestClient(create_app(self.settings))
         self.client.__enter__()
         self.states = dict.fromkeys(LAMPS, "off")
+        self.attributes = {}
         self.items = {
             name: self.client.post(
                 "/api/designs/template", data={"name": name, "template_id": "text", "values": "{}"}
@@ -74,6 +77,16 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(response.status_code, 201, response.text)
         return response.json()
 
+    def bins(self, events="every Tuesday GFT"):
+        """A waste item in the place of Photo, so the rules here can use it. 5 January 2026 is a Monday."""
+        values = json.dumps({"source": "manual", "events": events})
+        made = self.client.post(
+            "/api/designs/template", data={"name": "Bins", "template_id": "waste", "values": values}
+        )
+        self.assertEqual(made.status_code, 201, made.text)
+        self.items["Photo"] = made.json()["id"]
+        return made.json()["id"]
+
     def at(self, clock, **lamps):
         """One round of the scheduler at this time of day (or a full moment); returns what is on the screen."""
         self.states.update({f"light.{name}": state for name, state in lamps.items()})
@@ -81,16 +94,22 @@ class RuleTests(unittest.TestCase):
             clock = datetime.fromisoformat(f"2026-01-05T{clock}")
         Clock.moment = clock
 
-        async def state(_settings, entity):
-            return self.states.get(entity)
+        async def entity(_settings, id_):
+            return {
+                "entity_id": id_,
+                "state": self.states.get(id_),
+                "attributes": self.attributes.get(id_, {}),
+            }
 
         with (
             patch.object(scheduler, "datetime", Clock),
-            patch.object(scheduler.ha_client, "_ha_entity_state", state),
+            patch.object(scheduler.ha_client, "_ha_entity", entity),
         ):
             asyncio.run(scheduler._schedule_tick(self.settings))
         return self.client.get("/api/devices").json()[0]["current_item"]["name"]
 
+
+class RuleTests(Rules, unittest.TestCase):
     def test_first_light_shows_the_item_once_for_its_time(self):
         self.rule("Weather", "on", duration=1800, quiet_start="11:00", quiet_end="06:00")
         self.assertEqual(self.at("06:50"), "Menu")
@@ -234,16 +253,6 @@ class RuleTests(unittest.TestCase):
         self.assertTrue(sure)
         every = self.rule("Photo", "on", trigger={"type": "time", "at": "07:30", "days": list(range(7))})
         self.assertNotIn("days", every["trigger"])
-
-    def bins(self, events="every Tuesday GFT"):
-        """A waste item in the place of Photo, so the rules here can use it. 5 January 2026 is a Monday."""
-        values = json.dumps({"source": "manual", "events": events})
-        made = self.client.post(
-            "/api/designs/template", data={"name": "Bins", "template_id": "waste", "values": values}
-        )
-        self.assertEqual(made.status_code, 201, made.text)
-        self.items["Photo"] = made.json()["id"]
-        return made.json()["id"]
 
     EVENING = {"type": "time", "at": "17:00", "until": "09:00", "waste": "day_before"}
 
