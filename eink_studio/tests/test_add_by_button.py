@@ -13,6 +13,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "app"), str(Path(__fil
 
 from eink_studio import add_by_button, wifi_frames  # noqa: E402
 from eink_studio.devices import get_device, update_device  # noqa: E402
+from eink_studio.on_panel import etag_of  # noqa: E402
 from eink_studio.panels import PANELS, render_for  # noqa: E402
 from eink_studio.render import upside_down  # noqa: E402
 from eink_studio.render.add_frame import add_frame_image  # noqa: E402
@@ -131,6 +132,20 @@ class AddByButtonTests(Asked, unittest.TestCase):
         self.press()
         self.assertEqual(self.frame.panel, BLACK)
         self.assertEqual(self.presses(), ["ask_to_add", "next_item"])
+
+    def test_a_knock_is_no_answer(self):
+        """From firmware 0.1.18 a frame that is bumped tells that. Whoever reaches for its button may bump it."""
+        self.new.wake()
+        self.press()
+        self.clock.now += 20
+        self.frame.knock = (900, 1800)
+        self.assertEqual(self.frame.wake(), 304)
+        self.assertEqual((self.frame.panel, self.added()), (question(), None))
+        self.assertEqual(self.frame.sleep, add_by_button.STAYS_FOR)
+        self.press()
+        self.assertEqual(self.frame.panel, RED)
+        self.assertIsNotNone(self.added())
+        self.assertEqual(self.presses(), ["ask_to_add", "add_frame"])
 
     def test_another_gesture_is_a_no_and_nothing_else(self):
         for number, button in enumerate(("double", "refresh")):
@@ -315,7 +330,7 @@ class AddByButtonTests(Asked, unittest.TestCase):
         start = self.client.post("/api/groups/pairing", json={"after": None}).json()
         self.press()
         heard = self.client.post("/api/groups/pairing", json={"after": start["number"]}).json()
-        self.assertEqual(heard["device_ids"], [self.wall])
+        self.assertEqual(heard["heard"], [{"kind": "press", "device_ids": [self.wall]}])
         self.assertEqual((self.frame.panel, self.added()), (RED, None))
 
     def test_not_while_new_firmware_goes_to_the_frame(self):
@@ -385,6 +400,9 @@ class AddByButtonTests(Asked, unittest.TestCase):
 
         def press(number):
             radio.report |= {"button": "right", "button_event_id": number}
+            visit()
+
+        def visit():
             info = SimpleNamespace(address=MAC, device=object(), rssi=-70)
             with (
                 patch.object(carrier, "BleakClient", radio),
@@ -397,6 +415,10 @@ class AddByButtonTests(Asked, unittest.TestCase):
         self.assertEqual(radio.panel, question())
         self.assertEqual(radio.answer["next_poll_s"], add_by_button.STAYS_FOR)
         self.assertIsNone(self.added())
+        bumped = radio.report = {"etag": etag_of(question()), "knock_ms": 900, "knock_mg": 1800}
+        visit()
+        self.assertEqual(radio.panel, question(), "a knock is no answer")
+        del bumped["knock_ms"], bumped["knock_mg"]
         press(12)
         self.assertEqual(radio.panel, RED)
         self.assertIsNotNone(self.added())

@@ -14,6 +14,7 @@
 #include "crash.h"
 #include "defaults.h"
 #include "framebuf.h"
+#include "knock.h"
 #include "led.h"
 #include "link_plan.h"
 #include "lowbatt.h"
@@ -50,6 +51,7 @@ RTC_DATA_ATTR static uint8_t s_wifi_misses, s_bluetooth_misses;
 RTC_DATA_ATTR static uint32_t s_wakes;
 RTC_DATA_ATTR static bool s_computer_seen;   // its screen was shown, and the cable has not been out since
 RTC_DATA_ATTR static move_budget_t s_moving;
+RTC_DATA_ATTR static knock_budget_t s_knocks;
 RTC_DATA_ATTR static child_lock_t s_lock;
 RTC_DATA_ATTR static uint32_t s_visit_due_s;     // when the app expects the frame, on the clock that goes on in sleep
 RTC_DATA_ATTR static bool s_short_sleep;         // it only sleeps until something else than the visit
@@ -182,11 +184,16 @@ static void __attribute__((noreturn)) update_wake(void) {
 }
 
 #define LOOK_MS 50
+#define HEAR_MOST 128   // measurements in one go; there are about 42 in every look
 
-// Someone moved the frame: maybe to put in a cable. Watch for a computer as long as it moves, with the radio off.
-static btn_gesture_t look_for_computer(bool *computer) {
+// Someone moved the frame: maybe to put in a cable, or to tap it against another one. Watch for both as long as it
+// moves, with the radio off.
+static btn_gesture_t look_around(bool *computer, knocked_t *knocked) {
+    static int16_t measured[HEAR_MOST][3];
     int64_t started = esp_timer_get_time(), moved = started;
     int steady = 0, ticks = 0;
+    knock_t knock = {0};
+    bool listens = app_link_wants_knocks() && knock_may_tell(&s_knocks, power_clock_s()) && motion_listen();
     app_link_moved();
     *computer = false;
     for (;;) {
@@ -198,9 +205,18 @@ static btn_gesture_t look_for_computer(bool *computer) {
             return BTN_GESTURE_NONE;
         }
         int64_t now = esp_timer_get_time();
-        if (++ticks % 5 == 0 && motion_felt()) moved = now;
+        if (listens) {
+            uint32_t now_ms = (uint32_t)(now / 1000);
+            if (knock_feel(&knock, measured, motion_read(measured, HEAR_MOST), now_ms)) {
+                *knocked = (knocked_t){knock.last_ms * 1000LL, knock.row_mg};
+                led_ack();   // so whoever did it sees that it was felt
+                break;
+            }
+            if (knock.moved) moved = now;
+        } else if (++ticks % 5 == 0 && motion_felt()) moved = now;
         if (move_is_over((uint32_t)((now - started) / 1000), (uint32_t)((now - moved) / 1000))) break;
     }
+    app_link_jolt(knock.jolt_mg);
     s_computer_seen = false;
     return BTN_GESTURE_NONE;
 }
@@ -342,10 +358,10 @@ static bool take_mark_away(const char *etag) {
     return false;
 }
 
-// Woken by moving. Returns when a visit to the app has to follow.
-static btn_gesture_t after_moving(void) {
+// Woken by moving. Returns when a visit to the app has to follow, also to tell of a knock.
+static btn_gesture_t after_moving(knocked_t *knocked) {
     bool computer;
-    btn_gesture_t gesture = look_for_computer(&computer);
+    btn_gesture_t gesture = look_around(&computer, knocked);
     if (gesture != BTN_GESTURE_NONE) return gesture;
     if (computer) s_moving = (move_budget_t){0};
     else move_in_vain(&s_moving, power_clock_s(), (uint32_t)(esp_timer_get_time() / 1000));
@@ -358,7 +374,7 @@ static btn_gesture_t after_moving(void) {
         bool back = show_computer(etag, &gesture);
         obey_hold(gesture);
         if (!back) return BTN_GESTURE_NONE;
-    } else if (!follow_charge(charge)) return BTN_GESTURE_NONE;
+    } else if (!follow_charge(charge) || knocked->at_us) return BTN_GESTURE_NONE;
     sleep_on();
     return BTN_GESTURE_NONE;   // the visit was due anyway
 }
@@ -397,7 +413,8 @@ void app_main(void) {
     power_lock_button(child_lock_holds(&s_lock, power_clock_s(), false));
     btn_gesture_t gesture = power_boot_gesture(origin_present(), app_link_wants_double());
     if (gesture == BTN_GESTURE_NONE && between && follow_charge(measure_charge(false)) && take_turn()) sleep_on();
-    if (gesture == BTN_GESTURE_MOVED) gesture = after_moving();
+    press_t press = {0};
+    if (gesture == BTN_GESTURE_MOVED) gesture = after_moving(&press.knock);
     btn_gesture_t press_made = gesture;
     gesture = child_lock_lets(&s_lock, gesture, power_clock_s(), usb_serial_jtag_is_connected());
     // As if nobody pressed. A turn of the playlist is not left waiting, or pressing on and on would keep it away.
@@ -430,7 +447,6 @@ void app_main(void) {
     if (trial || just_set_up) crash_limit(AWAKE_LONG_S);
     if (s_update_next && gesture == BTN_GESTURE_NONE && !trial) update_wake();
 
-    press_t press = {0};
     if (gesture == BTN_GESTURE_SINGLE) press.name = "right";
     if (gesture == BTN_GESTURE_DOUBLE) press.name = "double";
     if (gesture == BTN_GESTURE_LONG) press.name = "refresh";
@@ -448,7 +464,9 @@ void app_main(void) {
     if (press.name && result == LINK_FAILED) led_missed();
     uint32_t sleep_s = sleep_after(result, asked_s);
     if (!usb_serial_jtag_is_connected()) s_computer_seen = false;
-    if (press.name) s_moving = (move_budget_t){0};
+    bool awaited = press.knock.at_us && result != LINK_FAILED && app_link_grouping();
+    if (press.knock.at_us || press.name) knock_told(&s_knocks, power_clock_s(), awaited || press.name);
+    if (press.name || awaited) s_moving = (move_budget_t){0};
 
     // Whoever put in a cable without the frame noticing can press the button.
     bool computer = press.name && !s_computer_seen && usb_serial_jtag_is_connected() && !app_link_update_offered();

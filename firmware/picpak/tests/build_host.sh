@@ -58,8 +58,9 @@ cat > "$out/stub/driver/gpio.h" <<'H'
 #pragma once
 #include <stdint.h>
 #include "esp_err.h"
-typedef struct { uint64_t pin_bit_mask; int mode; } gpio_config_t;
-enum { GPIO_MODE_INPUT, GPIO_MODE_OUTPUT };
+typedef int gpio_num_t;
+typedef struct { uint64_t pin_bit_mask; int mode, pull_down_en; } gpio_config_t;
+enum { GPIO_MODE_INPUT, GPIO_MODE_OUTPUT, GPIO_PULLDOWN_ENABLE };
 esp_err_t gpio_config(const gpio_config_t *config);
 esp_err_t gpio_set_level(int pin, uint32_t level);
 esp_err_t gpio_set_direction(int pin, int mode);
@@ -70,12 +71,13 @@ cat > "$out/stub/driver/spi_master.h" <<'H'
 #include <stddef.h>
 #include "esp_err.h"
 typedef void *spi_device_handle_t;
-typedef struct { size_t length; const void *tx_buffer; } spi_transaction_t;
+typedef struct { size_t length; const void *tx_buffer; void *rx_buffer; } spi_transaction_t;
 typedef struct { int mosi_io_num, miso_io_num, sclk_io_num, quadwp_io_num, quadhd_io_num, max_transfer_sz; } spi_bus_config_t;
 typedef struct { int clock_speed_hz, mode, spics_io_num, queue_size; } spi_device_interface_config_t;
-enum { SPI2_HOST, SPI_DMA_CH_AUTO };
+enum { SPI2_HOST, SPI_DMA_CH_AUTO, SPI_DMA_DISABLED };
 esp_err_t spi_bus_initialize(int host, const spi_bus_config_t *bus, int dma);
 esp_err_t spi_bus_add_device(int host, const spi_device_interface_config_t *dev, spi_device_handle_t *out);
+esp_err_t spi_bus_remove_device(spi_device_handle_t device);
 esp_err_t spi_bus_free(int host);
 esp_err_t spi_device_polling_transmit(spi_device_handle_t device, spi_transaction_t *t);
 H
@@ -92,7 +94,7 @@ printf '#pragma once\n#define RTC_DATA_ATTR\n' > "$out/stub/esp_attr.h"
 pc=$idf/protocomm
 inc=(-I"$out/stub" -I"$here/../main" -I"$pc/include/security" -I"$pc/include/crypto/srp6a" -I"$pc/include/common"
      -I"$pc/proto-c" -I"$pc/src/crypto/srp6a" -I"$idf/protobuf-c/protobuf-c" -I"$idf/mbedtls/mbedtls/include")
-sources=("$here/host_frame.c" "$here/../main/setup_code.c" "$here/../main/frame_name.c" "$here/../main/setup_guard.c" "$here/../main/vault.c" "$here/../main/ble_seal.c" "$here/../main/network_box.c" "$here/../main/update_check.c" "$here/host_vault.c" "$here/../main/image_store.c" "$here/host_image.c" "$here/../main/photo16.c" "$here/../main/epd_photo.c" "$here/../main/epd_driver.c" "$here/host_photo.c" "$here/../main/screen_compose.c"
+sources=("$here/host_frame.c" "$here/../main/setup_code.c" "$here/../main/frame_name.c" "$here/../main/setup_guard.c" "$here/../main/vault.c" "$here/../main/ble_seal.c" "$here/../main/network_box.c" "$here/../main/update_check.c" "$here/host_vault.c" "$here/../main/image_store.c" "$here/host_image.c" "$here/../main/photo16.c" "$here/../main/epd_photo.c" "$here/../main/epd_driver.c" "$here/host_photo.c" "$here/../main/motion.c" "$here/host_motion.c" "$here/../main/screen_compose.c"
          "$pc/src/security/security2.c" "$pc"/src/crypto/srp6a/*.c "$pc/proto-c/session.pb-c.c" "$pc/proto-c/sec0.pb-c.c"
          "$pc/proto-c/sec1.pb-c.c" "$pc/proto-c/sec2.pb-c.c" "$pc/proto-c/constants.pb-c.c"
          "$idf/protobuf-c/protobuf-c/protobuf-c/protobuf-c.c" "$idf"/mbedtls/mbedtls/library/*.c)

@@ -30,6 +30,7 @@
 #include "esp_http_client.h"
 #include "esp_log.h"
 #include "esp_mac.h"
+#include "esp_timer.h"
 #include "lwip/netdb.h"
 #include "mbedtls/platform_util.h"
 
@@ -39,13 +40,13 @@ static const char *TAG = "app";
 static char s_new_etag[CONFIG_ETAG_MAX];
 static update_offer_t s_offer;
 static bool s_offered;
-RTC_DATA_ATTR static uint16_t s_moves;   // since the app last heard
+RTC_DATA_ATTR static uint16_t s_moves, s_jolt_mg;   // since the app last heard
 RTC_DATA_ATTR static bool s_no_double;   // kept while the frame sleeps; after any other start it waits
-RTC_DATA_ATTR static bool s_lock;
+RTC_DATA_ATTR static bool s_lock, s_wants_knocks;
 RTC_DATA_ATTR static box_keys_t s_keys;  // for a new network, from when the app has one until it is here
 RTC_DATA_ATTR static bool s_keys_made;
 RTC_DATA_ATTR static uint32_t s_awake_ms;   // how long the last visit kept the frame awake
-static bool s_learned;
+static bool s_learned, s_grouping;
 
 typedef struct {
     uint8_t *data;
@@ -181,7 +182,7 @@ static bool refused(const char *server, int status) {
 }
 
 typedef struct {
-    bool heard, nobody, refused;   // the press was heard; no connection; it wants no part of us
+    bool heard, nobody, refused;   // the press or knock was heard; no connection; it wants no part of us
     char ahead[PLAN_NAME];         // the list of what comes next; empty: there is none
 } outcome_t;
 
@@ -194,6 +195,9 @@ static link_result_t get_image(const char *server, const char *id, const char *t
     if (press.name)
         snprintf(path + n, sizeof path - (size_t)n, "&button=%s&button_event_id=%lu", press.name,
                  (unsigned long)press.event);
+    else if (press.knock.at_us)
+        snprintf(path + n, sizeof path - (size_t)n, "&knock_ms=%lu&knock_mg=%u",
+                 (unsigned long)((esp_timer_get_time() - press.knock.at_us) / 1000), (unsigned)press.knock.mg);
     int status;
     cJSON *json = call_json(server, path, token, etag, NULL, &status, &headers);
     memcpy(s_new_etag, headers.etag, sizeof s_new_etag);
@@ -305,6 +309,7 @@ static char *make_report(press_t press, const char *problem, int rssi, bool brie
     // A computer talks to the frame every millisecond. A plain charger does not; charge.h finds it another way.
     if (!brief) cJSON_AddBoolToObject(body, "usb_host", usb_serial_jtag_is_connected());
     if (!brief) cJSON_AddNumberToObject(body, "moves", s_moves);
+    if (s_jolt_mg && !brief) cJSON_AddNumberToObject(body, "jolt_mg", s_jolt_mg);
     const spare_pin_t *spare = brief ? NULL : power_spare_pins();
     if (s_awake_ms && !brief) cJSON_AddNumberToObject(body, "awake_ms", s_awake_ms);
     cJSON *pins = spare ? cJSON_AddArrayToObject(body, "pins") : NULL;
@@ -320,6 +325,7 @@ static char *make_report(press_t press, const char *problem, int rssi, bool brie
     cJSON_AddBoolToObject(body, "photo16", epd_photo_known());   // and draws photos in 16 shades on this panel
     if (epd_photo_stopped()) cJSON_AddTrueToObject(body, "photo16_stopped");   // but that kept going wrong
     if (!brief) cJSON_AddTrueToObject(body, "child_lock");   // and can lock its button
+    if (!brief) cJSON_AddTrueToObject(body, "knock");   // and feels when it is tapped against another one
     if (problem) cJSON_AddStringToObject(body, "update_error", problem);
     if (ahead_told(ahead)[0]) cJSON_AddStringToObject(body, "ahead", ahead);
     add_network(body);
@@ -334,6 +340,7 @@ static char *make_report(press_t press, const char *problem, int rssi, bool brie
 }
 
 void app_link_moved(void) { if (s_moves < 999) s_moves++; }
+void app_link_jolt(uint16_t mg) { if (mg > s_jolt_mg) s_jolt_mg = mg; }
 void app_link_awake(uint32_t ms) { s_awake_ms = ms; }
 bool app_link_learned(void) { return s_learned; }
 
@@ -389,11 +396,13 @@ static void take_wishes(const cJSON *json, const char *problem, uint32_t *next_s
     if (cJSON_IsBool(twice)) s_no_double = cJSON_IsFalse(twice);
     // An app that does not name the lock cannot take it off either.
     if (config) s_lock = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(config, "child_lock"));
+    if (config) s_wants_knocks = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(config, "knock"));
+    s_grouping = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(json, "grouping"));
     if (cJSON_IsFalse(photos)) epd_photo_forgive();
     if (cJSON_IsNumber(next) && next->valueint > 0) *next_s = (uint32_t)next->valueint;
     if (cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(json, "ahead"))) ahead_forget();   // something else comes now
     if (json) {
-        s_moves = 0;
+        s_moves = s_jolt_mg = 0;
         crash_told();
         take_server(cJSON_GetObjectItemCaseSensitive(config, "server"));
         take_network(cJSON_GetObjectItemCaseSensitive(config, "network"));
@@ -407,6 +416,12 @@ static bool report(const char *server, const char *id, const char *token, press_
     snprintf(path, sizeof path, "/api/v1/device/%s/status", id);
     char *text = make_report(press, problem, wifi_rssi(), false);
     if (!text) return false;
+    if (press.knock.at_us) {
+        size_t room = strlen(text) + KNOCK_TEXT + 1;
+        char *more = realloc(text, room);
+        if (more && knock_add(more, room, press.knock, esp_timer_get_time())) ESP_LOGI(TAG, "with the knock");
+        if (more) text = more;
+    }
     int status;
     cJSON *json = call_json(server, path, token, NULL, text, &status, NULL);
     free(text);
@@ -433,8 +448,8 @@ static link_result_t visit_at(const char *server, press_t press, uint32_t *next_
     link_result_t result = get_image(server, id, token, press, how);
     if (how->refused || how->nobody) return LINK_FAILED;
     if (how->heard) ahead_passed(began);
-    if (how->heard) look_ahead(&(source_t){server, id, token}, how->ahead, press.name != NULL);
-    if (how->heard) press.name = NULL;   // otherwise the report carries it, under the same number
+    if (how->heard) look_ahead(&(source_t){server, id, token}, how->ahead, press.name || press.knock.at_us);
+    if (how->heard) press = (press_t){0};   // otherwise the report carries it, a press under the same number
     bool reported = report(server, id, token, press, NULL, next_s, how);
     return result == LINK_FAILED && reported ? LINK_SAME : result;
 }
@@ -467,7 +482,7 @@ link_result_t app_link_visit(press_t press, uint32_t *next_s) {
         char etag[CONFIG_ETAG_MAX];
         strlcpy(etag, s_new_etag, sizeof etag);
         uint32_t next = 0;
-        if (how.heard) press.name = NULL;
+        if (how.heard) press = (press_t){0};
         link_result_t instead = visit_at(other, press, &next, &there);
         ESP_LOGI(TAG, "at the other address: %d", (int)instead);
         if (instead != LINK_FAILED && !there.refused) {
@@ -493,7 +508,7 @@ link_result_t app_link_bluetooth(press_t press, const char *problem, uint32_t *n
     crash_doing(DOING_BLUETOOTH);
     uint32_t began = power_clock_s();
     char *text = make_report(press, problem, 0, false);
-    if (text && strlen(text) > BLE_REPORT_MAX) {
+    if (text && strlen(text) + (press.knock.at_us ? KNOCK_TEXT : 0) > BLE_REPORT_MAX) {
         free(text);
         text = make_report(press, problem, 0, true);
     }
@@ -502,7 +517,7 @@ link_result_t app_link_bluetooth(press_t press, const char *problem, uint32_t *n
     const uint8_t *image = NULL;
     const char *wishes;
     size_t len = 0, wishes_len = 0;
-    bool ok = ble_link_visit(token, text, &answer, &len);
+    bool ok = ble_link_visit(token, text, press.knock, &answer, &len);
     free(text);
     memset(token, 0, sizeof token);
     cJSON *json = ok && seal_split(answer, len, EPD_FB_BYTES, &wishes, &wishes_len, &image)
@@ -534,6 +549,8 @@ static int get_part(void *with, unsigned part, uint8_t *out, size_t cap) {
 
 bool app_link_wants_double(void) { return !s_no_double; }
 bool app_link_wants_lock(void) { return s_lock; }
+bool app_link_wants_knocks(void) { return s_wants_knocks; }
+bool app_link_grouping(void) { return s_grouping; }
 
 bool app_link_update_offered(void) { return s_offered; }
 

@@ -40,6 +40,12 @@ class Frame:
             self.etag = reply.headers["etag"]
         return reply.status == 200
 
+    def knock(self):
+        """It felt a tap just now, as from firmware 0.1.18, and tells that."""
+        body = {"knock_ms": 300, "knock_mg": 1800}
+        headers = {"Authorization": "Bearer " + self.token}
+        assert self.http.post(f"{self.door}/{self.id}/status", data=body, headers=headers).ok
+
 
 def opened(port):
     """The port for frames is a process of its own, which starts a little later than the app."""
@@ -126,6 +132,11 @@ def test_the_button_adds_a_frame_and_the_app_offers_to_group_the_two(house, widt
         expect(row).to_have_text(["1Sofa", "2picpak-red-41:0B"])
         window.get_by_role("button", name="Move picpak-red-41:0B to the left").click()
     else:
+        new.knock()  # bumped on the way to its button, so the question stays
+        page.wait_for_timeout(1500)
+        expect(say).to_have_text(question)
+        page.wall.knock()  # and now they are tapped against each other
+        expect(say).to_contain_text("were tapped together. Which one hangs on the left?")
         new.press()  # it answers in the window, and the other one comes to its right
     expect(row).to_have_text(["1picpak-red-41:0B", "2Sofa"])
     window.get_by_role("button", name="Save").click()
