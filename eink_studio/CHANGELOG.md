@@ -9,6 +9,7 @@
 
 ### Fixed
 - Line breaks in a *Text* item and in a notification disappeared, and the words around them stuck together.
+- Adding a library file right after another one could fail with "The upload was interrupted".
 
 ### Good to know
 - Nothing in this version has been on a real frame yet, also not firmware 0.1.18. Update one frame first. What counts as a tap comes from arithmetic and the sensor's data sheet, and may need to change. There is a [short test for two frames](https://github.com/bramboe/eink-studio/blob/main/docs/Tapping%20frames%20together.md#try-it-with-two-real-frames).
