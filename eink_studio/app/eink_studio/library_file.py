@@ -355,9 +355,11 @@ class Import:
 
         try:
             with pack:
-                self.now = {"state": "done", **bring_in(self._settings, pack, manifest, change, tell)}
+                end = {"state": "done", **bring_in(self._settings, pack, manifest, change, tell)}
         except Exception:  # noqa: BLE001
             _LOGGER.exception("The library file could not be added")
-            self.now = {"state": "failed"}
-        finally:
+            end = {"state": "failed"}
+        try:
             self._path.unlink(missing_ok=True)
+        finally:
+            self.now = end  # last: from here on a new upload may write to the same path

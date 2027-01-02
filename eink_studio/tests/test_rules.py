@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import sys
 import tempfile
 import unittest
@@ -75,6 +76,16 @@ class Rules:
         )
         self.assertEqual(response.status_code, 201, response.text)
         return response.json()
+
+    def bins(self, events="every Tuesday GFT"):
+        """A waste item in the place of Photo, so the rules here can use it. 5 January 2026 is a Monday."""
+        values = json.dumps({"source": "manual", "events": events})
+        made = self.client.post(
+            "/api/designs/template", data={"name": "Bins", "template_id": "waste", "values": values}
+        )
+        self.assertEqual(made.status_code, 201, made.text)
+        self.items["Photo"] = made.json()["id"]
+        return made.json()["id"]
 
     def at(self, clock, **lamps):
         """One round of the scheduler at this time of day (or a full moment); returns what is on the screen."""
@@ -243,6 +254,76 @@ class RuleTests(Rules, unittest.TestCase):
         every = self.rule("Photo", "on", trigger={"type": "time", "at": "07:30", "days": list(range(7))})
         self.assertNotIn("days", every["trigger"])
 
+    EVENING = {"type": "time", "at": "17:00", "until": "09:00", "waste": "day_before"}
+
+    def test_a_time_until_another_time(self):
+        hours = {"type": "time", "at": "17:00", "until": "09:00", "days": [0]}
+        saved = self.rule("Weather", "on", trigger=hours)
+        self.assertEqual((saved["trigger"], saved["duration"]), (hours, 16 * 3600))
+        self.assertEqual(self.at("16:59"), "Menu")
+        self.assertEqual(self.at("17:00"), "Weather")
+        ends = self.client.get("/api/devices").json()[0]["override"]["expires_at"]
+        self.assertEqual(datetime.fromisoformat(ends).replace(tzinfo=None), datetime(2026, 1, 6, 9, 0))
+        self.assertEqual(self.at(datetime(2026, 1, 6, 8, 59)), "Weather")
+        self.assertEqual(self.at(datetime(2026, 1, 6, 9, 0)), "Menu")
+        self.assertEqual(self.at(datetime(2026, 1, 6, 17, 0)), "Menu")  # a Tuesday
+        self.assertEqual(self.at(datetime(2026, 1, 12, 17, 0)), "Weather")
+
+    def test_between_its_times_it_starts_at_once_and_stops_when_switched_off(self):
+        self.at("19:00")
+        rule = self.rule("Weather", "on", trigger={"type": "time", "at": "17:00", "until": "22:00"})
+        self.assertEqual(self.at("19:01"), "Weather")
+        self.client.put(f"/api/rules/{rule['id']}", json={**rule, "enabled": False})
+        self.assertEqual(self.at("19:02"), "Menu")
+        self.client.put(f"/api/rules/{rule['id']}", json=rule)
+        self.assertEqual(self.at("19:03"), "Weather")
+        # Put back by hand, it stays away until the next day.
+        self.client.post(f"/api/devices/{self.screen}/playback", json={"action": "return"})
+        self.assertEqual(self.at("19:04"), "Menu")
+        self.assertEqual(self.at(datetime(2026, 1, 6, 17, 0)), "Weather")
+        self.client.delete(f"/api/rules/{rule['id']}")
+        self.assertEqual(self.at(datetime(2026, 1, 6, 17, 1)), "Menu")
+
+    def test_it_comes_back_after_another_rule(self):
+        self.rule("Weather", "on", trigger={"type": "time", "at": "17:00", "until": "22:00"})
+        self.rule("Photo", "on", duration=600)  # a lamp
+        self.assertEqual(self.at("18:00"), "Weather")
+        self.assertEqual(self.at("18:30", kitchen="on"), "Photo")
+        self.assertEqual(self.at("18:40"), "Weather")
+        self.assertEqual(self.at("22:00"), "Menu")
+
+    def test_a_bin_shows_only_when_it_goes_out(self):
+        self.bins("every 2 weeks from 6-1-2026 GFT")
+        saved = self.rule("Photo", "on", trigger=self.EVENING)
+        self.assertEqual(saved["trigger"], self.EVENING)
+        self.assertEqual(self.at("16:59"), "Menu")
+        self.assertEqual(self.at("17:00"), "Bins")
+        self.assertEqual(self.at(datetime(2026, 1, 6, 8, 59)), "Bins")
+        self.assertEqual(self.at(datetime(2026, 1, 6, 9, 0)), "Menu")
+        self.assertEqual(self.at(datetime(2026, 1, 12, 17, 0)), "Menu")  # the week without a collection
+        with patch.object(scheduler, "datetime", Clock):
+            moments, _ = scheduler._from_rules(self.settings, self.screen, Clock.moment.astimezone())
+        self.assertEqual([m.replace(tzinfo=None) for m in moments], [datetime(2026, 1, 19, 17, 0)])
+        self.assertEqual(self.at(datetime(2026, 1, 19, 17, 0)), "Bins")
+
+    def test_a_bin_on_the_day_itself_and_none_at_all(self):
+        self.bins("6-1-2026 GFT")
+        self.rule("Photo", "on", trigger={"type": "time", "at": "07:00", "until": "20:00", "waste": "day_of"})
+        self.assertEqual(self.at("07:00"), "Menu")
+        self.assertEqual(self.at(datetime(2026, 1, 6, 7, 0)), "Bins")
+        self.assertEqual(self.at(datetime(2026, 1, 6, 20, 0)), "Menu")
+        with patch.object(scheduler, "datetime", Clock):
+            moments, sure = scheduler._from_rules(self.settings, self.screen, Clock.moment.astimezone())
+        self.assertEqual((moments, sure), ([], True))
+
+    def test_trying_such_a_rule_is_a_short_look(self):
+        self.bins()
+        rule = self.rule("Photo", "on", trigger=self.EVENING)
+        now = datetime.now().astimezone()
+        self.assertEqual(self.client.post(f"/api/rules/{rule['id']}/test").status_code, 200)
+        ends = datetime.fromisoformat(self.client.get("/api/devices").json()[0]["override"]["expires_at"])
+        self.assertLess(ends - now, timedelta(minutes=11))
+
     def refused(self, words, path="rules", **changes):
         body = {
             "name": "R",
@@ -269,6 +350,10 @@ class RuleTests(Rules, unittest.TestCase):
         for wrong in (True, "25", [1]):
             self.refused("Enter a number", trigger={**door, "above": wrong})
         self.refused("Choose a duration", duration=3000)
+        self.refused("cannot be the same", trigger={"type": "time", "at": "07:30", "until": "07:30"})
+        self.refused("HH:MM", trigger={"type": "time", "at": "07:30", "until": "9"})
+        self.refused("knows when a bin goes out", trigger=self.EVENING)
+        self.refused("day before the collection", trigger={**self.EVENING, "waste": "sometimes"})
 
     def test_a_rule_without_screens_can_wait_switched_off(self):
         rule = self.rule("Photo", "on", target_device_ids=[], enabled=False)

@@ -5,7 +5,7 @@ import copy
 import logging
 import math
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from fastapi import HTTPException
 
@@ -42,6 +42,7 @@ from eink_studio import (
 )
 from eink_studio.albums import refresh_albums
 from eink_studio.refresh import DATED, _refresh_dynamic_designs
+from eink_studio.render.dates import collections
 from eink_studio.storage import _read_json
 
 _LOGGER = logging.getLogger(__name__)
@@ -149,15 +150,30 @@ def _days_of(rule: dict) -> list[int]:
     return rule["trigger"].get("days") or list(range(7))
 
 
-def _due_since(rule: dict, now: datetime) -> datetime | None:
+def _next_day(settings: Settings, rule: dict, day: date) -> date | None:
+    """The first day, from this one on, on which the time of a rule counts. None: no bin has to go out."""
+    wanted = rule["trigger"].get("waste")
+    if not wanted:
+        days = _days_of(rule)
+        return next(d for d in (day + timedelta(days=n) for n in range(7)) if d.weekday() in days)
+    item = _read_json(settings.data_dir / "designs" / rule["design_id"] / "design.json", None) or {}
+    dates = (item.get("config") or item.get("template_values") or {}).get("events")
+    ahead = timedelta(days=1 if wanted == "day_before" else 0)
+    found = collections(dates, day + ahead)
+    return found[0][0] - ahead if found else None
+
+
+def _due_since(settings: Settings, rule: dict, now: datetime) -> datetime | None:
     """When the time of this rule came, while it is not too late to run it. None: not now."""
     hour, minute = map(int, rule["trigger"]["at"].split(":"))
     due = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
     if due > now:
         due -= timedelta(days=1)
-    if due.weekday() not in _days_of(rule):
+    if _next_day(settings, rule, due.date()) != due.date():
         return None
     late = now - due
+    if rule["trigger"].get("until"):  # between two times: also when it was saved or switched on in between
+        return due if late < timedelta(seconds=rule["duration"]) else None
     if late < timedelta(minutes=1):
         return due
     duration = rule.get("duration", 600)
@@ -178,6 +194,8 @@ def _put_on_for_a_while(settings: Settings, runtime: dict, rule: dict, targets: 
     duration = rule.get("duration", 600)
     seconds = None if duration in ("until_change", "until_press") else int(duration)
     waits = duration == "until_press"
+    hours = rule.get("trigger") or {}
+    ends = _end_of(now, hours["at"], hours["until"]) if hours.get("until") else None
     overrides = runtime.setdefault("overrides", {})
     for device_id in targets:
         try:
@@ -206,7 +224,9 @@ def _put_on_for_a_while(settings: Settings, runtime: dict, rule: dict, targets: 
             "until_change": duration == "until_change",
             **({"until_press": True} if waits else {}),
         }
-        if seconds and wifi_frames.is_wifi_frame(device):
+        if ends:  # the clock says when it leaves, not when the frame got it
+            overrides[device_id].update(expires_at=ends.isoformat(), until_time=True)
+        elif seconds and wifi_frames.is_wifi_frame(device):
             # The frame is asleep. Its time starts when the frame shows it, if that is at its next visit.
             visit = timedelta(minutes=device["settings"]["checkin_minutes"]) * wifi_frames.STRETCH
             overrides[device_id].update(seconds=seconds, waits_until=(now + visit + _GRACE).isoformat())
@@ -289,8 +309,10 @@ def _from_rules(settings: Settings, device_id: str, now: datetime) -> tuple[list
         hour, minute = map(int, rule["trigger"]["at"].split(":"))
         at = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
         at += timedelta(days=at <= now)
-        while at.weekday() not in _days_of(rule):
-            at += timedelta(days=1)
+        day = _next_day(settings, rule, at.date())
+        if day is None:
+            continue
+        at += day - at.date()
         if not _in_quiet_window(at, rule.get("quiet_start"), rule.get("quiet_end")):
             moments.append(at)
     return moments, sure
@@ -557,6 +579,12 @@ def play(settings: Settings, now: datetime, entities: dict | None = None) -> Non
         if (kept.get("held"), kept.get("active")) != (holds, active):
             kept.update(held=holds, active=active)
             changed = True
+    # And the rules between two times that are in them now.
+    within = {
+        rule["id"]
+        for rule in rules
+        if rule.get("enabled") and rule["trigger"].get("until") and _due_since(settings, rule, now)
+    }
     freed = set()
     waiting_on = {rule["id"]: runtime["rules"][rule["id"]].get("waiting") or [] for rule in rules}
     for rule_id, kept in runtime.get("rules", {}).items():
@@ -580,6 +608,8 @@ def play(settings: Settings, now: datetime, entities: dict | None = None) -> Non
             expired = state.get("rule_id") != "manual" and not applies.get(state.get("rule_id"))
         elif state.get("until_press"):
             expired = device["id"] not in waiting_on.get(state.get("rule_id"), [])
+        elif state.get("until_time") and state.get("rule_id") not in within:
+            expired = True  # the rule was switched off or changed, or no bin has to go out after all
         if expired:
             freed.add(device["id"])
             prior = state.get("assignment")
@@ -673,13 +703,16 @@ def play(settings: Settings, now: datetime, entities: dict | None = None) -> Non
                 changed = True
 
     for rule in rules:
-        if not rule.get("enabled"):
-            continue
         trigger = rule["trigger"]
-        fire_key, kept = None, runtime["rules"][rule["id"]]
+        kept = runtime["rules"][rule["id"]]
+        if not rule.get("enabled"):
+            if trigger.get("until") and kept.pop("fired", None):
+                changed = True  # switched on again between its times, it shows again
+            continue
+        fire_key, back = None, False
         targets = rule.get("target_device_ids", ["simulator"])
         if trigger["type"] == "time":
-            due = _due_since(rule, now)
+            due = _due_since(settings, rule, now)
             fire_key = due and f"{due.date().isoformat()} {trigger['at']}"
             previous = kept.get("fired")
             should_fire = (
@@ -687,8 +720,10 @@ def play(settings: Settings, now: datetime, entities: dict | None = None) -> Non
                 and previous != fire_key
                 and not _in_quiet_window(now, rule.get("quiet_start"), rule.get("quiet_end"))
             )
+            back = not should_fire and previous == fire_key and rule["id"] in within
         else:
             should_fire = rule["id"] in begun
+            back = not should_fire and rule.get("duration") == "until_change" and applies[rule["id"]]
         overrides = runtime.get("overrides", {}).values()
         showing = bool(waiting_on[rule["id"]]) or any(o.get("rule_id") == rule["id"] for o in overrides)
         if should_fire:
@@ -699,8 +734,7 @@ def play(settings: Settings, now: datetime, entities: dict | None = None) -> Non
             _say(settings, rule, kept, subjects, entities, now)
         else:
             # Another rule was on this screen for a while; this one still applies, so it comes back.
-            lasts = rule.get("duration") == "until_change" and applies[rule["id"]]
-            targets = [id_ for id_ in targets if id_ in freed and (lasts or id_ in waiting_on[rule["id"]])]
+            targets = [id_ for id_ in targets if id_ in freed and (back or id_ in waiting_on[rule["id"]])]
             subjects = about.get(rule["id"])
             if showing and subjects and subjects != kept.get("about", subjects):
                 if rule_messages.has_places(settings, rule["design_id"]):  # another window is open now
@@ -751,7 +785,9 @@ async def _test_rule(settings: Settings, rule: dict) -> None:
     if saved:
         kept = _record(runtime, rule)
         _say(settings, rule, kept, subjects, entities, now)
-        if rule.get("duration") == "until_change" and not kept.get("active"):
+        if rule["trigger"].get("until"):
+            rule = {**rule, "trigger": None, "duration": 600}  # a look at it, not the whole evening
+        elif rule.get("duration") == "until_change" and not kept.get("active"):
             rule = {**rule, "duration": _TEST_FOR}  # it would be gone before a frame could show it
     if not _put_on_for_a_while(settings, runtime, rule, targets, now):
         raise HTTPException(404, "Rule item not found")

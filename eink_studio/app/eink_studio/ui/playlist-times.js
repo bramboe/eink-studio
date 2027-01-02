@@ -14,6 +14,8 @@ const WHEN = {
   weekend: { label: "Weekend", hint: "Sat and Sun", days: [5, 6] },
   custom: { label: "Own days and times" },
 };
+/* How a rule for a waste item starts: from the evening before until the bin is emptied. */
+const BIN_RULE = { type: "time", at: "17:00", until: "09:00", waste: "day_before" };
 const whenOf = key => { const w = WHEN[key]; return key === "always" ? null : { days: w.days || ALL, from: w.from || null, to: w.to || null }; };
 const same = (a, b) => (a.from || null) === (b.from || null) && (a.to || null) === (b.to || null) && String(a.days || ALL) === String(b.days || ALL);
 function presetOf(when) {
@@ -92,4 +94,4 @@ function starter(id, designs) {
     quiet_start: made.quiet?.[0] || null, quiet_end: made.quiet?.[1] || null, missing: made.parts.filter(p => !p[1].length).map(p => p[0]) };
 }
 
-export { DAYS, ALL, WHEN, whenOf, presetOf, whenLabel, inWindow, dayParts, clock, canBeEmpty, settingsLabel, STARTERS, starter };
+export { DAYS, ALL, BIN_RULE, WHEN, whenOf, presetOf, whenLabel, inWindow, dayParts, clock, canBeEmpty, settingsLabel, STARTERS, starter };

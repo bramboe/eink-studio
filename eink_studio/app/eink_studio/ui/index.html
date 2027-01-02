@@ -192,7 +192,8 @@
             <div id="rule-trigger-fields" class="form-span trigger-fields"></div>
             <h3 class="set-sub form-span">2 · Show</h3>
             <label class="fld"><span class="lbl">What</span><select class="in" id="rule-item"></select></label>
-            <label class="fld"><span class="lbl">Show it for</span><select class="in" id="rule-duration"><option value="60">1 minute</option><option value="120">2 minutes</option><option value="600" selected>10 minutes</option><option value="1800">30 minutes</option><option value="3600">1 hour</option><option value="7200">2 hours</option><option value="14400">4 hours</option><option value="until_change">Until it changes back</option><option value="until_press">Until someone presses the button</option></select></label>
+            <label class="fld"><span class="lbl">Show it for</span><select class="in" id="rule-duration"><option value="60">1 minute</option><option value="120">2 minutes</option><option value="600" selected>10 minutes</option><option value="1800">30 minutes</option><option value="3600">1 hour</option><option value="7200">2 hours</option><option value="14400">4 hours</option><option value="until_time">Until a time of day</option><option value="until_change">Until it changes back</option><option value="until_press">Until someone presses the button</option></select></label>
+            <label class="fld" id="rule-until-field" hidden><span class="lbl">Until</span><input class="in" id="rule-until" type="time"></label>
             <div id="rule-message" class="form-span rule-message" hidden>
               <div class="rule-words">
                 <label class="fld"><span class="lbl">Message</span><input class="in" id="rule-title" maxlength="80" autocomplete="off" placeholder="The laundry is done"></label>

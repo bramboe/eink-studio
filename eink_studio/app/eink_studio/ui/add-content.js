@@ -1,6 +1,7 @@
-import { $, $$, state, esc, enc, plural, icon, typeInfo, HOUSINGS, previewV, isFrame, overGroup } from "./state.js";
+import { $, $$, state, esc, enc, plural, icon, typeInfo, typeOf, HOUSINGS, previewV, isFrame, overGroup } from "./state.js";
 import { api, toast, json, playlistById } from "./api.js";
 import { clock } from "./times.js";
+import { BIN_RULE } from "./playlist-times.js";
 import { refresh, setPage } from "./navigation.js";
 import { openScreenDialog } from "./add-screen.js";
 import { openItemEditor } from "./editor.js";
@@ -9,7 +10,7 @@ import { openAlbum } from "./album.js";
 /* ---------- Where and when ----------
    After a new item is saved (or a photo is uploaded) this step asks the two questions that matter: when
    should it show, and on which screens. Four ways: from now on, for a while, in a playlist, or every day
-   at a time (a rule). The done state says per screen when it will actually change, with Undo. */
+   at a time (a rule). Waste collection has a fifth: only when a bin goes out. The done state says per screen when it will actually change, with Undo. */
 
 const MODES = [
   { id: "now", label: "From now on", hint: "Replaces what the screens show" },
@@ -17,6 +18,9 @@ const MODES = [
   { id: "playlist", label: "In a playlist", hint: "Takes turns with other items" },
   { id: "daily", label: "Every day at", hint: "A rule shows it at a set time" },
 ];
+/* A waste item knows when it is needed, so a rule can follow its own dates. */
+const BIN = { id: "bin", label: "When a bin goes out", hint: `From ${BIN_RULE.at} the day before until ${BIN_RULE.until}` };
+const modes = () => typeOf(place.item) === "waste" ? [BIN, ...MODES] : MODES;
 const place = { item: null, mode: "now", ids: new Set(), undo: null };
 const dlg = $("#place-dialog");
 
@@ -26,7 +30,7 @@ const names = list => list.length <= 2 ? list.map(d => d.name).join(" and ") : `
 export function openPlace(item) {
   if (!item) return;
   if (!state.devices.length) { toast("Added to your library. Add a screen to show it."); return; }
-  place.item = item; place.mode = "now"; place.undo = null;
+  place.item = item; place.mode = modes()[0].id; place.undo = null;
   const sel = state.devices.filter(d => state.sel.has(d.id));
   place.ids = new Set((sel.length ? sel : state.devices.slice(0, 1)).map(d => d.id));
   $("#place-item").textContent = item.name;
@@ -39,7 +43,7 @@ export function openPlace(item) {
 
 function renderModes() {
   const box = $("#place-modes"); box.replaceChildren();
-  MODES.forEach(m => {
+  modes().forEach(m => {
     const b = document.createElement("button"); b.type = "button"; b.className = "place-mode" + (m.id === place.mode ? " on" : "");
     b.setAttribute("role", "radio"); b.setAttribute("aria-checked", String(m.id === place.mode)); b.dataset.mode = m.id;
     b.innerHTML = `<b>${esc(m.label)}</b><small>${esc(m.hint)}</small>`;
@@ -79,6 +83,8 @@ function summary() {
   else if (place.mode === "playlist") {
     const pl = playlistById($("#place-playlist")?.value);
     text = `${item} joins ${pl ? pl.name : "a new playlist"}${list.length ? `, playing on ${who}` : ""}.`; label = "Add to playlist"; ok = true;
+  } else if (place.mode === "bin") {
+    text = `${who} ${list.length === 1 ? "shows" : "show"} ${item} only when a bin goes out, and then ${list.length === 1 ? "goes" : "go"} back.`; label = "Save rule";
   } else {
     const at = $("#place-at")?.value || "07:00", mins = Number($("#place-for")?.value || 1800) / 60;
     text = `Every day at ${at}, ${who} ${list.length === 1 ? "shows" : "show"} ${item} for ${mins} minutes.`; label = "Save rule";
@@ -114,6 +120,9 @@ $("#place-form").addEventListener("submit", async e => {
         if (created) await api(`playlists/${enc(pl.id)}`, { method: "DELETE" });
         else if (before && !before.design_ids.includes(item.id)) await api(`playlists/${enc(pl.id)}`, json("PUT", before));
       } };
+    } else if (place.mode === "bin") {
+      const rule = await post("rules", { name: `${item.name} when a bin goes out`.slice(0, 80), design_id: item.id, trigger: BIN_RULE, target_device_ids: ids, example: false, enabled: true });
+      done = { lead: `From ${BIN_RULE.at} the day before a collection until ${BIN_RULE.until}. The rule is on.`, rule: true, undo: () => api(`rules/${enc(rule.id)}`, { method: "DELETE" }) };
     } else {
       const at = $("#place-at").value || "07:00";
       const rule = await post("rules", { name: `${item.name} at ${at}`, design_id: item.id, trigger: { type: "time", at }, target_device_ids: ids, duration: Number($("#place-for").value), quiet_start: null, quiet_end: null, example: false, enabled: true });

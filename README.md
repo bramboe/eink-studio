@@ -49,7 +49,7 @@ Content is made from items. Every item is rendered into the panel's four colours
 | Weekly menu | Seven days of meals from a to-do list, a calendar, a note in Obsidian or your own text. |
 | Countdown | The nights or days until a date, such as a holiday. |
 | Birthdays | Who is next, and the age when the year is known. |
-| Waste collection | Which bin goes out, from a calendar, an ICS feed or dates you type. The day before it says *Put it out tonight*. |
+| Waste collection | Which bin goes out, from a calendar, an ICS feed or dates you type, such as *every Tuesday Organic*. The day before it says *Put it out tonight*. |
 | Electricity prices | The price through the day with the cheapest hours in a row, from a Home Assistant sensor of Nord Pool, ENTSO-e, EPEX Spot, Frank Energie or Zonneplan. |
 | Sensor | A live Home Assistant value with its name and area, red for alerts such as a leak. |
 | Room temperatures | How warm it is in every room, on one scale, from Home Assistant. Each room has its own comfort zone in yellow; too warm is red and too cold is black. |
@@ -73,6 +73,7 @@ Content is made from items. Every item is rendered into the panel's four colours
 - **When → Show → Then.** When something happens (a time on the days you choose, a Home Assistant entity changing state, or a number going above or below a limit), show an item on chosen screens for a while or until it changes back, then return to the playlist.
 - Each rule reads as a sentence, for example "Front door opens · shows *Front door open* until it closes · on Hallway".
 - A rule can watch several lights or sensors: one of them turns on, or all of them are off.
+- A rule at a time can last until another time, also past midnight. For waste collection it can follow the dates of the item, so the bin is only on the screen when it has to go out.
 - **Messages of your own.** Write what the screen should say, such as "The laundry is done". A rule can wait until something has been so for a while, and its message can stay until someone presses the button; then it leaves every screen. `{name}` and `{value}` fill in what it is about: "Still open: Kitchen window".
 - New rules can start from an appliance that is done, something left open too long, a value that is too high, or a chore at a fixed time.
 - Rules start with an example rule: in Home Assistant it uses your front door, otherwise a morning agenda. It stays off until you switch it on. *Test now* shows a rule right away.

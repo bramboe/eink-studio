@@ -19,7 +19,7 @@ from .config import Settings
 from .devices import CHECKIN_MINUTES
 from .gate import ask_app
 from .panels import PANELS
-from .schedule import DURATIONS
+from .schedule import DURATIONS, WASTE_DAYS
 from .render.templates import TEMPLATE_SPECS, WEATHER_DESIGNS
 
 _LOGGER = logging.getLogger(__name__)
@@ -521,7 +521,8 @@ async def describe_item_types(call: Call, args: dict) -> Answer:
                 "A screen is 400×300 in four inks: black, white, yellow and red. Large and few words read best.",
                 "agenda events are lines like '09:00  Coffee'; weekly_menu days are seven lines, Monday first.",
                 "countdown until is a date like 2026-07-18. birthdays people and waste events are lines with a "
-                "date, day first: 'Emma 12-03-2018' or '5-1 Paper'. Without a year it comes back every year.",
+                "date, day first: 'Emma 12-03-2018' or '5-1 Paper'. Without a year it comes back every year. Waste "
+                "can also be 'every Tuesday Organic' or 'every 2 weeks from 5-1-2027 Paper'.",
                 "combo puts two items on one screen; first and second are names or IDs of items.",
                 "rooms, with a source of kind rooms, proposes the rooms of the house when you leave its values "
                 "out. To choose: lines like 'sensor.attic|Attic|Top floor|14|24' (id, name, floor, comfortable "
@@ -914,6 +915,17 @@ _WAITS_FOR = ("to_state", "above", "below")
             "items": {"type": "integer"},
             "description": "Days for a rule at a time: 0 is Monday, 6 is Sunday. Leave out for every day",
         },
+        "until": {
+            "type": "string",
+            "description": "HH:MM, for a rule at a time: shows the item until this time, also past midnight, in "
+            "place of duration",
+        },
+        "waste": {
+            "type": "string",
+            "enum": [*WASTE_DAYS],
+            "description": "For a waste item, in place of days: only when a bin goes out. day_before with at 17:00 "
+            "and until 09:00 suits most homes",
+        },
         "entities": {
             "type": "array",
             "items": {"type": "string"},
@@ -954,6 +966,13 @@ async def save_rule(call: Call, args: dict) -> Answer:
         raise ToolError("A rule starts at a time or by entities, not both.")
     if args.get("at"):
         trigger = {"type": "time", "at": args["at"], "days": args.get("days")}
+        was = old["trigger"] if old else {}
+        for key, instead in (
+            ("until", "duration"),
+            ("waste", "days"),
+        ):  # what it had stays, or one replaces it
+            if key in args or (key in was and instead not in args):
+                trigger[key] = args.get(key, was.get(key))
     elif args.get("entities"):
         trigger = {"type": "state", "entity_ids": args["entities"], "match": args.get("match", "any")}
         trigger.update({key: args[key] for key in (*_WAITS_FOR, "for_minutes") if key in args})
@@ -963,8 +982,12 @@ async def save_rule(call: Call, args: dict) -> Answer:
             if any(key in args for key in _WAITS_FOR):  # one of them, in place of what it was
                 trigger = {key: value for key, value in trigger.items() if key not in _WAITS_FOR}
             trigger.update({key: args[key] for key in (*_WAITS_FOR, "match", "for_minutes") if key in args})
-        elif "days" in args:
-            trigger["days"] = args["days"]
+        else:
+            if "days" in args:
+                trigger.pop("waste", None)
+            if "duration" in args:
+                trigger.pop("until", None)
+            trigger.update({key: args[key] for key in ("days", "until", "waste") if key in args})
     else:
         raise ToolError("Say when: a time (at), or entities with to_state, above or below.")
     payload = {"name": args.get("name", (old or {}).get("name")), "trigger": trigger, "enabled": False}

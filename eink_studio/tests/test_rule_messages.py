@@ -223,6 +223,32 @@ class MessageTests(Rules, unittest.TestCase):
         self.press()
         self.assertEqual(self.round("10:41"), "Menu")
 
+    def test_a_message_until_a_time(self):
+        """Words of your own on a rule between two times: written once, and a press does not end it."""
+        evening = {"type": "time", "at": "17:00", "until": "21:00"}
+        rule = self.message("Dinner at six", "Dinner", evening, duration=600)
+        self.assertEqual((rule["trigger"], rule["duration"]), (evening, 4 * 3600))
+        self.message("Alarm", "Alarm", {"type": "time", "at": "18:00"}, duration=600)
+        self.assertEqual(self.round("17:00"), "Dinner")
+        self.assertEqual(self.round("18:00"), "Alarm")
+        self.assertEqual(self.round("18:10"), "Dinner")
+        self.assertEqual(self.said(rule)["about_at"], "2026-01-05T17:00")
+        self.assertNotEqual(self.press(), "dismiss")
+        self.assertEqual(self.round("21:00"), "Menu")
+
+    def test_a_bin_until_someone_presses(self):
+        """A waste item follows its own dates, and can wait for a press like a message."""
+        self.bins("every 2 weeks from 6-1-2026 GFT")
+        trigger = {"type": "time", "at": "17:00", "waste": "day_before"}
+        self.rule("Photo", "on", trigger=trigger, duration="until_press")
+        self.assertEqual(self.round("16:59"), "Menu")
+        self.assertEqual(self.round("17:00"), "Bins")
+        self.assertEqual(self.round(datetime(2026, 1, 6, 12, 0)), "Bins")
+        self.assertEqual(self.press(), "dismiss")
+        self.assertEqual(self.round(datetime(2026, 1, 6, 17, 0)), "Menu")
+        self.assertEqual(self.round(datetime(2026, 1, 12, 17, 0)), "Menu")  # the week without a collection
+        self.assertEqual(self.round(datetime(2026, 1, 19, 17, 0)), "Bins")
+
     def test_it_ends_when_the_rule_does(self):
         def wash(day):
             self.round(datetime(2026, 1, day, 9, 0), washer=1800)

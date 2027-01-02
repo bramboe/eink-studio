@@ -206,6 +206,8 @@ def delete_playlist(settings: Settings, playlist_id: str) -> None:
 DURATIONS = (60, 120, 600, 1800, 3600, 7200, 14400)
 # How long something can have to be so before a rule goes off: at most a day.
 LONGEST_WAIT = 24 * 60
+# A rule for a waste item can follow the dates in it, in place of days of the week.
+WASTE_DAYS = ("day_before", "day_of")
 
 
 def _level(value: Any) -> float | int:
@@ -219,9 +221,18 @@ def _trigger(raw: Any) -> dict:
     if not isinstance(raw, dict) or raw.get("type") not in {"time", "state"}:
         raise HTTPException(422, "Choose a time or Home Assistant state trigger")
     if raw["type"] == "time":
+        trigger = {"type": "time", "at": _valid_time(raw.get("at"), "Time")}
+        until = _valid_time(raw.get("until"), "Until", optional=True)
+        if until == trigger["at"]:
+            raise HTTPException(422, "The start and end time cannot be the same")
+        if until:
+            trigger["until"] = until
+        if raw.get("waste") is not None:
+            if raw["waste"] not in WASTE_DAYS:
+                raise HTTPException(422, "Choose the day before the collection, or the day itself")
+            return {**trigger, "waste": raw["waste"]}
         days = _days(raw.get("days"))
-        at = _valid_time(raw.get("at"), "Time")
-        return {"type": "time", "at": at, **({"days": days} if len(days) < 7 else {})}
+        return {**trigger, **({"days": days} if len(days) < 7 else {})}
     entities = raw.get("entity_ids") or [raw.get("entity_id")]
     if (
         not isinstance(entities, list)
@@ -251,6 +262,12 @@ def _trigger(raw: Any) -> dict:
     return {"type": "state", "entity_ids": entities, "match": match, **wanted}
 
 
+def _lasts(at: str, until: str) -> int:
+    """The seconds from one time of day to the next time it is `until`, on the clock on the wall."""
+    start, end = (int(clock[:2]) * 60 + int(clock[3:]) for clock in (at, until))
+    return (end - start) % (24 * 60) * 60
+
+
 def trigger_entities(trigger: dict) -> list[str]:
     """The Home Assistant entities a rule listens to; none for a time of day."""
     if trigger.get("type") != "state":
@@ -275,8 +292,14 @@ def save_rule(settings: Settings, payload: dict, rule_id: str | None = None) -> 
     existing = next((entry for entry in current if entry.get("id") == rule_id), None) if rule_id else None
     if rule_id and existing is None:
         raise HTTPException(404, "Rule not found")
+    if trigger.get("waste"):
+        item = _read(settings.data_dir / "designs" / design_id / "design.json", None) or {}
+        if item.get("template") != "waste":
+            raise HTTPException(422, "Only an item with waste collection knows when a bin goes out")
     duration = payload.get("duration", existing.get("duration", 600) if existing else 600)
-    if duration == "until_change":
+    if trigger.get("until"):
+        duration = _lasts(trigger["at"], trigger["until"])
+    elif duration == "until_change":
         if trigger["type"] != "state":
             raise HTTPException(
                 422, "Until the state changes is only available for a Home Assistant state trigger"
