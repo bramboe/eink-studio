@@ -27,7 +27,7 @@ from eink_studio.bluetooth_visits import HELLO, keys_for  # noqa: E402
 from eink_studio.devices import update_device  # noqa: E402
 from eink_studio.render.frame_screens import own_screen  # noqa: E402
 from test_on_panel import seen_from_the_front  # noqa: E402
-from test_wifi_frames import MAC, Paired  # noqa: E402
+from test_wifi_frames import MAC, Frame, Paired  # noqa: E402
 
 INTEGRATION = (
     Path(__file__).resolve().parents[1] / "app/eink_studio/integration/custom_components/eink_studio"
@@ -237,6 +237,20 @@ class VisitTests(Paired, unittest.TestCase):
         entries = self.client.get(f"/api/devices/{self.device_id}/activity").json()
         self.assertEqual(sum(e["kind"] == "press" for e in entries), 1)
 
+    def test_a_knock_over_bluetooth_meets_one_over_wifi(self):
+        other = Frame(self.lan, "02:00:00:00:44:AF")
+        other.wake()
+        body = {"kind": "wifi", "discovery_token": "wifi:" + other.mac, "name": "Hall"}
+        hall = self.client.post("/api/devices", json=body).json()["id"]
+        start = self.client.post("/api/groups/pairing", json={"after": None}).json()["number"]
+        other.knock = (1200, 2000)
+        other.wake()
+        self.radio.report |= {"knock_ms": 1900, "knock_mg": 1800}
+        self.assertTrue(self.wake())
+        self.assertIs(self.radio.answer["grouping"], True)
+        heard = self.client.post("/api/groups/pairing", json={"after": start}).json()["heard"]
+        self.assertEqual(heard[-1], {"kind": "tap", "device_ids": [hall, self.device_id]})
+
     def test_remembered_services_are_read_again(self):
         self.radio.stale = True
         self.assertTrue(self.wake())
@@ -342,6 +356,11 @@ class VisitTests(Paired, unittest.TestCase):
             "button_event_id": 2**32 - 1,
         }
         self.assertLessEqual(len(json.dumps(report, separators=(",", ":"))), 460)  # BLE_REPORT_MAX
+        # A knock takes the place of a press, and its two fields at most the room in knock.h.
+        knock = json.dumps({"knock_ms": 599_999, "knock_mg": 16_000}, separators=(",", ":"))
+        self.assertLessEqual(len(knock) - 1, 40)  # KNOCK_TEXT
+        del report["button"], report["button_event_id"]
+        self.assertLessEqual(len(json.dumps(report, separators=(",", ":"))) + 40, 460)
 
     def test_a_new_key_for_the_frame_ends_the_old_one(self):
         wifi_frames.allow_again(self.settings, self.device_id)

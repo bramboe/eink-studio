@@ -26,6 +26,10 @@ With the *child lock* on, from 0.1.16 (`main/child_lock.h`), holding does nothin
 
 Put a data cable in and the frame shows *Connected to a computer* within half a minute, with its battery, firmware and how to open the setup. The motion sensor wakes it; if it did not notice, press the button once. The own image returns when you unplug, press the button, or after five minutes, also without the app. A frame that is moved for a long time without a computer stops feeling for a while, to spare the battery; a press ends that. On a plain charger it shows *Charging* and then *Fully charged*, also without the app; the button brings the own image back.
 
+## Tapped against another frame
+
+From 0.1.18 a frame that is picked up also listens for a knock (`main/knock.h`), when there is another frame in the app. Tap two against each other while *Group screens* is open and the app [proposes them as a group](../../docs/Tapping%20frames%20together.md). The light flashes when a knock was felt. Any knock can cost a visit to the app, so after three in vain the frame stops telling for a while; a press ends that. **This has not been on a real frame yet.**
+
 ## What is on the panel
 
 At every visit the frame tells the app what is on its panel, from firmware 0.1.13: the image it has, or one of its own screens, such as *Charging*, with the value on it. The app keeps or draws that picture itself, so the frame sends no image and it costs next to nothing. *Save as PNG* on the page of the screen saves it. The report is about the moment of the visit: a new image is drawn after it and counts as sent until the next one. The setup code is never in the report, so it is missing from that picture.
@@ -52,7 +56,7 @@ The pulses are in `main/photo16_tables.h`, made by `tools/make_photo_tables.py`.
 pio run -e picpak
 ```
 
-`tools/make_screens.py` prepares the frame's own screens; the app has the code that draws them, in `render/frame_screens.py`. `tests/build_host.sh OUT` builds the encryption, the order of Wi-Fi and Bluetooth, a new network, restarts, the child lock, the mark on an old image, the images it keeps, the next turns of a playlist, photos in 16 shades and the screens for a computer, and `tests/check_host.py OUT/host_frame` runs the app's side against it.
+`tools/make_screens.py` prepares the frame's own screens; the app has the code that draws them, in `render/frame_screens.py`. `tests/build_host.sh OUT` builds the encryption, the order of Wi-Fi and Bluetooth, a new network, restarts, the child lock, the mark on an old image, the images it keeps, the next turns of a playlist, what counts as a knock, reading the motion sensor, photos in 16 shades and the screens for a computer, and `tests/check_host.py OUT/host_frame` runs the app's side against it.
 
 ## Origin and licence
 

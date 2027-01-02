@@ -4,6 +4,7 @@
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
+#include "knock.h"
 
 typedef enum {
     LINK_FAILED,     // no usable answer
@@ -12,7 +13,8 @@ typedef enum {
     LINK_NEW_IMAGE,  // there is a new image, see picture.h; call app_link_painted() once it is on the panel
 } link_result_t;
 
-typedef struct { const char *name; uint32_t event; } press_t;   // name NULL: no press
+// What someone did with the frame. name NULL: no press.
+typedef struct { const char *name; uint32_t event; knocked_t knock; } press_t;
 
 bool app_link_server_valid(const char *server);
 bool app_link_reachable(const char *server);     // is it E-Ink Studio that answers there?
@@ -23,6 +25,9 @@ bool app_link_wants_lock(void);     // the button is for children, see child_loc
 void app_link_charging(int from_pct);   // on a charger, and what the battery was before it; -1: not charging
 void app_link_screen_stays(bool stays);   // the frame's own screen is on the panel, and a new image will not replace it
 void app_link_moved(void);          // someone moved the frame; counted for the next report
+void app_link_jolt(uint16_t mg);    // the strongest that was felt while it moved; also for the next report
+bool app_link_wants_knocks(void);   // there is another frame to knock against
+bool app_link_grouping(void);       // at the last visit someone was making a group in the app
 void app_link_awake(uint32_t ms);   // how long this visit kept the frame awake; also for the next report
 bool app_link_learned(void);        // this visit brought another network or address, so Wi-Fi may work again
 // The same over Bluetooth, for a frame that has its key. `problem`: why the last update did not happen, or NULL.

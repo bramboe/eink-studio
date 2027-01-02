@@ -36,6 +36,8 @@ The report says what is on the panel: `etag` for an image from the app, or `scre
 
 From 0.1.15 it also says which network it uses and has in reserve, which [turns of the playlist](Playlists%20without%20Wi-Fi.md) it has (`ahead`), and whether it restarted by itself (`crash`). When all of that does not fit, it leaves out what can wait for a visit over Wi-Fi.
 
+From 0.1.18 it tells of a [knock](Tapping%20frames%20together.md), with `knock_ms` for how long ago it was. That is filled in after step 2, because being connected to can take seconds.
+
 Integers are big-endian. Only after step 5 does the app count the image as shown.
 
 ## Security

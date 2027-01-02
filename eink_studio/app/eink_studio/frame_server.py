@@ -25,6 +25,7 @@ from . import (
     child_lock,
     frame_network,
     frame_restarts,
+    groups,
     insights,
     low_battery,
     on_panel,
@@ -36,7 +37,15 @@ from . import (
 )
 from .bluetooth_visits import Visits
 from .config import Settings
-from .devices import checkin, count_delivery, get_device, get_device_state, image_path, update_device
+from .devices import (
+    checkin,
+    count_delivery,
+    get_device,
+    get_device_state,
+    image_path,
+    list_devices,
+    update_device,
+)
 from .frame_updates import Updates
 from .on_panel import etag_of
 from .render import FRAME_BYTES, render_flat
@@ -74,7 +83,12 @@ def _number(value, low: int, high: int) -> int | None:
 
 
 def create_frame_app(
-    settings: Settings, waiting: wifi_frames.Waiting, press, updates=None, questions=None
+    settings: Settings,
+    waiting: wifi_frames.Waiting,
+    press,
+    updates=None,
+    pairing: groups.Pairing | None = None,
+    questions: add_by_button.Questions | None = None,
 ) -> FastAPI:
     """`press(device_id, press, panel, ask)` does what a press on a frame is for. `panel` names the image that is on
     it, and `ask` says whether this visit can bring a question to it (see add_by_button.py)."""
@@ -83,6 +97,7 @@ def create_frame_app(
     )
     downloads: dict[str, dict] = {}
     updates = updates or Updates()
+    pairing = pairing or groups.Pairing()
     questions = questions or add_by_button.Questions(settings, waiting)
 
     def screen_for(request: Request, frame_id: str) -> dict:
@@ -109,6 +124,26 @@ def create_frame_app(
         except HTTPException as err:  # the frame still gets its image when the action fails
             _LOGGER.warning("Button action on %s failed: %s", device["name"], err.detail)
         return get_device(settings, device["id"])
+
+    def take_knock(device: dict, ago_ms, strength) -> None:
+        """This frame was tapped against something: another frame, if that tells the same. From firmware 0.1.18."""
+        ago_ms = _number(ago_ms, 0, 600_000)
+        if ago_ms is None or device.get("removing"):
+            return
+        awaited = pairing.knocked(device["id"], ago_ms / 1000)
+        # How hard, because the limits in the firmware come from a computer (firmware/picpak/main/knock.h).
+        _LOGGER.info(
+            "%s felt a knock %d ms ago, of %s mg%s",
+            device["name"],
+            ago_ms,
+            _number(strength, 0, 20_000),
+            "" if awaited else "; nobody is making a group",
+        )
+
+    def hears_knocks() -> bool:
+        """Only a frame that has another one to knock against needs to listen for it."""
+        ours = [d for d in list_devices(settings) if wifi_frames.is_wifi_frame(d) and not d.get("removing")]
+        return len(ours) > 1
 
     def caught_up(device: dict, held) -> dict:
         """Its group went on, and this frame shows that already, by itself: so a press on it is for the next one."""
@@ -215,12 +250,17 @@ def create_frame_app(
     async def frame(request: Request, frame_id: str) -> Response:
         device = screen_for(request, frame_id)
         query = request.query_params
-        event, held = query.get("button_event_id", ""), request.headers.get("if-none-match")
+        held = request.headers.get("if-none-match")
+
+        def number(name: str) -> int | None:
+            text = query.get(name, "")
+            return int(text) if text.isascii() and text.isdigit() else None
+
+        take_knock(device, number("knock_ms"), number("knock_mg"))  # first, because the rest can take a while
         device = caught_up(device, held)
-        device = await handle_press(
-            device, query.get("button"), int(event) if event.isascii() and event.isdigit() else None, held
-        )
-        if not query.get("button"):
+        device = await handle_press(device, query.get("button"), number("button_event_id"), held)
+        # A knock is no answer: whoever reaches for the button may bump the frame, and then the question has to stay.
+        if not query.get("button") and not query.get("knock_ms"):
             questions.over(device["id"], held)
         device = up_to_date(device)
         now = current_frame(device)
@@ -228,8 +268,9 @@ def create_frame_app(
             return Response(status_code=204)
         able = query.get("photo16") == "1"
         coming = None
-        if query.get("ahead") == "1":  # after a press someone waits for the panel
-            coming = await next_turns(device, able, 0.3 if query.get("button") else 2.5)
+        if query.get("ahead") == "1":  # after a press or a knock someone waits for the frame
+            hurry = query.get("button") or query.get("knock_ms")
+            coming = await next_turns(device, able, 0.3 if hurry else 2.5)
         more = {"X-Ahead": coming["name"]} if coming else {}
         data, shown = now
         if len(data) != FRAME_BYTES:
@@ -306,6 +347,7 @@ def create_frame_app(
     async def status(request: Request, frame_id: str) -> dict:
         device = screen_for(request, frame_id)
         payload = await _body(request)
+        take_knock(device, payload.get("knock_ms"), payload.get("knock_mg"))
         # This visit asked for its image before, so a question would come too late for it.
         device = await handle_press(
             device, payload.get("button"), payload.get("button_event_id"), payload.get("etag"), ask=False
@@ -326,6 +368,10 @@ def create_frame_app(
         seen["photo16"] = payload.get("photo16") is True
         seen["photo16_stopped"] = payload.get("photo16_stopped") is True and device["settings"]["photo16"]
         seen["child_lock"] = child_lock.reported(device, payload, over)
+        # It feels a tap against another frame; like the lock, a visit over Bluetooth can leave that out.
+        seen["feels_knocks"] = payload.get("knock") is True or (
+            over == "bluetooth" and device.get("feels_knocks") is True
+        )
         battery = _number(payload.get("battery_pct"), 0, 100)
         # Older firmware only knows the percentage.
         seen["battery_mv"] = _number(payload.get("battery_mv"), 1, 9999)
@@ -345,8 +391,11 @@ def create_frame_app(
                 and all(_number(p, -1, 5000) is not None for p in pins)
             ):
                 pins = None
+            jolt = _number(payload.get("jolt_mg"), 1, 20_000)
+            if jolt:  # also when it took none of them for a knock
+                _LOGGER.info("%s listened for a knock; the strongest jolt was %d mg", device["name"], jolt)
             battery_log.record(
-                settings, device["id"], battery, seen["battery_mv"], seen["usb_host"], moves, pins
+                settings, device["id"], battery, seen["battery_mv"], seen["usb_host"], moves, pins, jolt
             )
             insights.battery(settings, device["id"], battery, seen["charging"])
         seen["on_panel"] = on_panel.reported(device.get("on_panel"), payload)
@@ -401,6 +450,7 @@ def create_frame_app(
         return {
             **({"update": offer} if offer else {}),
             **({"ahead": False} if outdated else {}),  # it should forget what it has
+            **({"grouping": True} if pairing.listening() else {}),  # so a knock was not in vain
             "config": {
                 "sleep_interval_s": device["settings"]["checkin_minutes"] * 60,
                 "connection": device["settings"]["connection"],
@@ -408,6 +458,7 @@ def create_frame_app(
                 "double_press": device["settings"]["button"]["double"]["action"] != "none",
                 "photo16": device["settings"]["photo16"],
                 "child_lock": device["settings"]["child_lock"],
+                "knock": hears_knocks(),
                 **wishes,
             },
             "next_poll_s": seconds,
@@ -416,10 +467,11 @@ def create_frame_app(
 
     async def bluetooth_visit(device_id: str, report: dict) -> tuple[dict, bytes, dict]:
         """Everything a visit over Wi-Fi does in several requests, at once."""
+        take_knock(get_device(settings, device_id), report.get("knock_ms"), report.get("knock_mg"))
         panel = report.get("etag")
         device = caught_up(get_device(settings, device_id), panel)
         device = await handle_press(device, report.get("button"), report.get("button_event_id"), panel)
-        if not report.get("button"):
+        if not report.get("button") and report.get("knock_ms") is None:
             questions.over(device_id, panel)
         device = up_to_date(device)
         now, image, remember = current_frame(device), b"", {}

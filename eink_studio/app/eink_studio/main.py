@@ -117,7 +117,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     for module in (designs, albums, firmware, playlists_rules, ha, sources, library, insights, ai):
         app.include_router(module.build_router(settings))
     # Served on its own port, see __main__: the app itself must not be open to the network.
-    app.state.frame_app = create_frame_app(settings, waiting, screens.press_on_frame, updates, questions)
+    app.state.frame_app = create_frame_app(
+        settings, waiting, screens.press_on_frame, updates, pairing, questions
+    )
     app.include_router(bluetooth_visits.build_router(app.state.frame_app.state.visits))
 
     @app.get("/")
