@@ -580,9 +580,10 @@ def _put(draw: ImageDraw.ImageDraw, xy, text: str, font, fill) -> None:
     )
 
 
-def _safe(value: Any, limit: int = 1000) -> str:
-    text = str(value or "").replace("\t", " ")[:limit]
-    return "".join(char for char in text if char.isprintable())
+def _safe(value: Any, limit: int = 1000, *, lines: bool = False) -> str:
+    """Only what can be drawn. A line break is a space, or stays one with `lines`."""
+    rows = str(value or "").replace("\t", " ")[:limit].splitlines()
+    return ("\n" if lines else " ").join("".join(char for char in row if char.isprintable()) for row in rows)
 
 
 def _text(
@@ -669,10 +670,11 @@ def _fit(
     Order: one line from size down to single_min; then, if max_lines > 1, wrapped text from wrap_size
     down to min_size (so a second line also means smaller type); "…" only as a last resort.
     Without single_min/wrap_size it shrinks and wraps together (used for free text notes).
+    Wrapped text keeps its own line breaks; when those do not fit it runs on, so that no words are lost.
     Returns the y coordinate below the last line; measure=True only measures."""
     x0, y0, x1, y1 = box
     width, height = x1 - x0, y1 - y0
-    text = _safe(text)
+    text = _safe(text, lines=True)
     one_line = " ".join(text.split())
     size = _scaled(size)
     single_min = _scaled(single_min) if single_min is not None else None
@@ -705,6 +707,9 @@ def _fit(
         else [(c, max_lines > 1) for c in range(size, min_size - 1, -1)]
     )
     chosen = next((result for result in (attempt(c, w) for c, w in plan) if result), None)
+    if chosen is None and "\n" in text:
+        text = one_line
+        chosen = next((result for result in (attempt(c, w) for c, w in plan) if result), None)
     if chosen is None:
         font = _font(min_size, face)
         line_height = int(min_size * spacing)
@@ -1069,7 +1074,7 @@ def _create(template_id: str, values: dict[str, Any], source: Image.Image | None
         canvas = _new(bg)
         _fit(
             _draw(canvas),
-            _safe(values.get("text", ""), 400),
+            _safe(values.get("text", ""), 400, lines=True),
             (18, 18, W - 18, H - 18),
             size=size,
             min_size=14,

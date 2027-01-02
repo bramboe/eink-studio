@@ -23,6 +23,8 @@ MODE = "wifi"
 KINDS = {"picpak_studio", "picpak_client"}
 SEEN_FOR = 1800  # a frame that has not called for this long is no longer "nearby"
 MAX_SEEN = 20
+NEW_FOR = 900  # seconds that a frame counts as just set up, or just pressed
+SOON, SELDOM = 60, 900  # how often it calls while it is new, and after that
 SLEEP_MIN, SLEEP_MAX = 60, 7 * 86400
 _ID = re.compile(r"[a-z][a-z0-9_-]{1,31}")
 _FILE = "frame-keys.json"
@@ -54,15 +56,25 @@ class Waiting:
         row = self._seen.get(mac)
         if row is None:
             if len(self._seen) >= MAX_SEEN:
-                return 900
-            row = self._seen[mac] = {"first": now}
+                return SELDOM
+            row = self._seen[mac] = {"since": now}
+        elif row["told"] == SELDOM and now - row["last"] < SELDOM / 2:
+            row["since"] = now  # long before its time, so someone pressed its button
         row.update(last=now, id=frame_id, version=version, serial=serial)
         # Quick while someone is probably waiting for it, then sparing with the battery.
-        return 60 if now - row["first"] < 900 else 900
+        row["told"] = SOON if now - row["since"] < NEW_FOR else SELDOM
+        return row["told"]
 
     def get(self, mac: str) -> dict | None:
         self._forget_old()
         return self._seen.get(mac)
+
+    def new(self) -> list[tuple[str, float]]:
+        """Frames that were set up or pressed a short while ago, and when that was; the last one first."""
+        self._forget_old()
+        now = time.monotonic()
+        found = [(mac, row["since"]) for mac, row in self._seen.items() if now - row["since"] < NEW_FOR]
+        return sorted(found, key=lambda one: one[1], reverse=True)
 
     def rows(self) -> list[dict]:
         self._forget_old()
@@ -152,6 +164,11 @@ def device_for_key(settings: Settings, frame_id: str, key: str) -> str | None:
                 _write(path, keys)
             return device_id
     return None
+
+
+def is_linked(settings: Settings, mac: str) -> bool:
+    """A screen in the app has this frame."""
+    return any(row["mac"] == mac for row in _read(settings.data_dir / _FILE, {}).values())
 
 
 def secret_for(settings: Settings, mac: str) -> tuple[str, bytes] | None:
