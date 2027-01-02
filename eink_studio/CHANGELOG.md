@@ -24,6 +24,8 @@
 - Putting a frame down can look like a tap to it. By itself that changes nothing, but it can cost a visit to the app, three times at most before it stops for a while.
 - For 15 minutes after a new frame was set up, or after its button was pressed, each of your other frames asks once at its next press. Frames with a child lock never ask, nor do frames whose button does something in your home.
 - Text items that are there already get their line breaks back when you save them again.
+- A waste date that repeats every so many weeks needs the year, as in `every 2 weeks from 5-1-2027 Paper`. Without it, it does not repeat.
+- Waste items that are there already get the new look when a new day begins, or when you save them again.
 - The integration only has a new version number. Home Assistant asks for a restart, but everything keeps working until then.
 
 ## 0.1.75
