@@ -467,6 +467,18 @@ class ToolTests(AiCase):
         self.assertEqual(week["trigger"], {"type": "time", "at": "07:30", "days": [0, 1]})
         self.assertIn("must be of type number", self.call("save_rule", rule="Morning", above=True))
 
+    def test_a_rule_for_when_a_bin_goes_out(self):
+        self.call("save_item", type="waste", name="Bins", values={"events": "every Tuesday Organic"})
+        args = {"name": "Bins", "item": "Bins", "screens": ["Kitchen"], "waste": "day_before"}
+        made = self.call("save_rule", **args, at="17:00", until="09:00")
+        evening = {"type": "time", "at": "17:00", "until": "09:00", "waste": "day_before"}
+        self.assertEqual((made["trigger"], made["enabled"]), (evening, False))
+        later = self.call("save_rule", rule="Bins", at="18:00")
+        self.assertEqual(later["trigger"], {**evening, "at": "18:00"})
+        short = self.call("save_rule", rule="Bins", days=[0], duration="3600")
+        self.assertEqual(short["trigger"], {"type": "time", "at": "18:00", "days": [0]})
+        self.assertEqual(short["duration"], 3600)
+
     def test_screen_settings_leave_the_rest(self):
         before = self.screen(self.mine)["settings"]
         self.call("update_screen", screen="Kitchen", checkin_minutes=30, quiet_from="22:00", quiet_to="07:00")

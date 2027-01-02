@@ -4,7 +4,7 @@ import asyncio
 import logging
 import math
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from fastapi import HTTPException
 
@@ -39,6 +39,7 @@ from eink_studio import (
 )
 from eink_studio.albums import refresh_albums
 from eink_studio.refresh import DATED, _refresh_dynamic_designs
+from eink_studio.render.dates import collections
 from eink_studio.storage import _read_json
 
 _LOGGER = logging.getLogger(__name__)
@@ -94,15 +95,30 @@ def _days_of(rule: dict) -> list[int]:
     return rule["trigger"].get("days") or list(range(7))
 
 
-def _due_since(rule: dict, now: datetime) -> datetime | None:
+def _next_day(settings: Settings, rule: dict, day: date) -> date | None:
+    """The first day, from this one on, on which the time of a rule counts. None: no bin has to go out."""
+    wanted = rule["trigger"].get("waste")
+    if not wanted:
+        days = _days_of(rule)
+        return next(d for d in (day + timedelta(days=n) for n in range(7)) if d.weekday() in days)
+    item = _read_json(settings.data_dir / "designs" / rule["design_id"] / "design.json", None) or {}
+    dates = (item.get("config") or item.get("template_values") or {}).get("events")
+    ahead = timedelta(days=1 if wanted == "day_before" else 0)
+    found = collections(dates, day + ahead)
+    return found[0][0] - ahead if found else None
+
+
+def _due_since(settings: Settings, rule: dict, now: datetime) -> datetime | None:
     """When the time of this rule came, while it is not too late to run it. None: not now."""
     hour, minute = map(int, rule["trigger"]["at"].split(":"))
     due = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
     if due > now:
         due -= timedelta(days=1)
-    if due.weekday() not in _days_of(rule):
+    if _next_day(settings, rule, due.date()) != due.date():
         return None
     late = now - due
+    if rule["trigger"].get("until"):  # between two times: also when it was saved or switched on in between
+        return due if late < timedelta(seconds=rule["duration"]) else None
     if late < timedelta(minutes=1):
         return due
     if late >= max(_LATE, timedelta(seconds=int(rule.get("duration", 600)))):
@@ -120,6 +136,8 @@ def _put_on_for_a_while(settings: Settings, runtime: dict, rule: dict, targets: 
         return False
     duration = rule.get("duration", 600)
     seconds = None if duration == "until_change" else int(duration)
+    hours = rule.get("trigger") or {}
+    ends = _end_of(now, hours["at"], hours["until"]) if hours.get("until") else None
     overrides = runtime.setdefault("overrides", {})
     for device_id in targets:
         try:
@@ -139,7 +157,9 @@ def _put_on_for_a_while(settings: Settings, runtime: dict, rule: dict, targets: 
             "rule_id": rule["id"],
             "until_change": seconds is None,
         }
-        if seconds and wifi_frames.is_wifi_frame(device):
+        if ends:  # the clock says when it leaves, not when the frame got it
+            overrides[device_id].update(expires_at=ends.isoformat(), until_time=True)
+        elif seconds and wifi_frames.is_wifi_frame(device):
             # The frame is asleep. Its time starts when the frame shows it, if that is at its next visit.
             visit = timedelta(minutes=device["settings"]["checkin_minutes"]) * wifi_frames.STRETCH
             overrides[device_id].update(seconds=seconds, waits_until=(now + visit + _GRACE).isoformat())
@@ -190,8 +210,10 @@ def _from_rules(settings: Settings, device_id: str, now: datetime) -> tuple[list
         hour, minute = map(int, rule["trigger"]["at"].split(":"))
         at = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
         at += timedelta(days=at <= now)
-        while at.weekday() not in _days_of(rule):
-            at += timedelta(days=1)
+        day = _next_day(settings, rule, at.date())
+        if day is None:
+            continue
+        at += day - at.date()
         if not _in_quiet_window(at, rule.get("quiet_start"), rule.get("quiet_end")):
             moments.append(at)
     return moments, sure
@@ -440,6 +462,12 @@ def play(settings: Settings, now: datetime, states: dict | None = None) -> None:
         if (kept.get("held"), kept.get("active")) != (holds, active):
             kept.update(held=holds, active=active)
             changed = True
+    # And the rules between two times that are in them now.
+    within = {
+        rule["id"]
+        for rule in rules
+        if rule.get("enabled") and rule["trigger"].get("until") and _due_since(settings, rule, now)
+    }
     freed = set()
 
     # Expire temporary overrides and restore each screen's previous assignment.
@@ -457,6 +485,8 @@ def play(settings: Settings, now: datetime, states: dict | None = None) -> None:
         if expires is None and state.get("until_change"):
             # An item put on by hand stays until someone takes it off.
             expired = state.get("rule_id") != "manual" and not applies.get(state.get("rule_id"))
+        elif state.get("until_time") and state.get("rule_id") not in within:
+            expired = True  # the rule was switched off or changed, or no bin has to go out after all
         if expired:
             freed.add(device["id"])
             prior = state.get("assignment")
@@ -550,13 +580,15 @@ def play(settings: Settings, now: datetime, states: dict | None = None) -> None:
                 changed = True
 
     for rule in rules:
-        if not rule.get("enabled"):
-            continue
         trigger = rule["trigger"]
-        fire_key = None
+        if not rule.get("enabled"):
+            if trigger.get("until") and runtime.get("rules", {}).get(rule["id"], {}).pop("fired", None):
+                changed = True  # switched on again between its times, it shows again
+            continue
+        fire_key, back = None, False
         targets = rule.get("target_device_ids", ["simulator"])
         if trigger["type"] == "time":
-            due = _due_since(rule, now)
+            due = _due_since(settings, rule, now)
             fire_key = due and f"{due.date().isoformat()} {trigger['at']}"
             previous = runtime.get("rules", {}).get(rule["id"], {}).get("fired")
             should_fire = (
@@ -564,16 +596,19 @@ def play(settings: Settings, now: datetime, states: dict | None = None) -> None:
                 and previous != fire_key
                 and not _in_quiet_window(now, rule.get("quiet_start"), rule.get("quiet_end"))
             )
+            back = not should_fire and previous == fire_key and rule["id"] in within
         elif rule["id"] in begun:
             should_fire = True
         else:
+            should_fire = False
+            back = rule.get("duration") == "until_change" and applies[rule["id"]]
+        if back:
             # Another rule was on this screen for a while; this one still applies, so it comes back.
             targets = [device_id for device_id in targets if device_id in freed]
-            should_fire = rule.get("duration") == "until_change" and applies[rule["id"]]
-        if should_fire and targets:
+        if (should_fire or back) and targets:
             if _put_on_for_a_while(settings, runtime, rule, targets, now):
                 runtime.setdefault("rules", {}).setdefault(rule["id"], {})["fired"] = now.isoformat()
-            if fire_key or rule["id"] in begun:  # not when it comes back after another rule
+            if should_fire:  # not when it comes back after another rule
                 insights.rule_ran(settings, rule["id"])
             if fire_key:
                 runtime.setdefault("rules", {}).setdefault(rule["id"], {})["fired"] = fire_key
@@ -594,6 +629,8 @@ async def _test_rule(settings: Settings, rule: dict) -> None:
     targets = rule.get("target_device_ids", ["simulator"])
     for device_id in targets:
         get_device(settings, device_id)
+    if (rule.get("trigger") or {}).get("until"):
+        rule = {**rule, "trigger": None, "duration": 600}  # a look at it, not the whole evening
     if not _put_on_for_a_while(settings, runtime, rule, targets, datetime.now().astimezone()):
         raise HTTPException(404, "Rule item not found")
     _write_schedule(runtime_path, runtime)

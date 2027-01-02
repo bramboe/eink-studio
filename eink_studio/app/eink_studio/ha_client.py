@@ -13,7 +13,7 @@ from fastapi import HTTPException
 from . import rain, rooms, vault
 from .config import Settings
 from .prices import day_prices
-from .render.dates import waste_ink
+from .render.bins import waste_ink
 from .render.weather import worst
 from .ics import IcsError, fetch as fetch_ics, load_url as load_ics_url, parse_events as parse_ics_events
 

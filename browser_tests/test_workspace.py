@@ -2550,6 +2550,65 @@ def test_a_rule_can_watch_several_lights(page, app_url):
     assert not errors, errors
 
 
+def test_a_bin_shows_only_when_it_goes_out(page, app_url):
+    """After saving a waste item one choice makes the rule, and the rule form can change it."""
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.set_viewport_size({"width": 375, "height": 812})
+    page.goto(app_url)
+    expect(page.locator("#dash-screens .mini").first).to_be_visible()
+    page.evaluate("""async () => (await import('/ui/navigation.js')).setPage('add')""")
+    page.locator("#create-tiles [data-type=waste]").click()
+    editor = page.locator("#editor")
+    editor.locator("[name=events]").fill("every Tuesday Organic")
+    editor.locator("#item-name").fill("Organic bin")
+    editor.get_by_role("button", name="Save", exact=True).click()
+    place = page.locator("#place-dialog")
+    expect(place.locator("[data-mode=bin]")).to_have_attribute("aria-checked", "true")
+    expect(place.locator("#place-summary")).to_contain_text("only when a bin goes out")
+    place.get_by_role("button", name="Save rule").click()
+    expect(place.locator("#place-done")).to_contain_text("From 17:00 the day before a collection until 09:00")
+    place.get_by_role("button", name="Done").click()
+
+    page.goto(app_url + "/#/rules")
+    card = page.locator("#rule-list .rule", has_text="Organic bin when a bin goes out")
+    expect(card).to_contain_text("The day before a bin goes out, at 17:00")
+    expect(card).to_contain_text("until 09:00")
+    card.get_by_role("button", name="Edit").click()
+    expect(page.locator("#rule-waste")).to_have_value("day_before")
+    expect(page.locator("#rule-days-field")).to_be_hidden()
+    expect(page.locator("#rule-until")).to_have_value("09:00")
+    # Days of the week instead, and until the same time it begins: that cannot be.
+    page.locator("#rule-waste").select_option("")
+    for day in (0, 2, 3, 4, 5, 6):
+        page.locator(f"#rule-days label:has(input[value='{day}'])").click()
+    page.locator("#rule-until").fill("17:00")
+    page.get_by_role("button", name="Save rule").click()
+    expect(page.locator("#rule-save-status")).to_contain_text("another time for it to end")
+    page.locator("#rule-until").fill("21:00")
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    page.get_by_role("button", name="Save rule").click()
+    expect(card).to_contain_text("Tue at 17:00")
+    expect(card).to_contain_text("until 21:00")
+    card.get_by_role("button", name="Edit").click()
+    page.locator("#rule-duration").select_option("3600")
+    expect(page.locator("#rule-until-field")).to_be_hidden()
+    page.get_by_role("button", name="Save rule").click()
+    expect(card).to_contain_text("for 1 hour")
+
+    # A new rule for a waste item starts with the same times; another item has only days of the week.
+    page.locator("#new-rule").click()
+    page.locator("#rule-item").select_option(label="Organic bin")
+    expect(page.locator("#rule-waste")).to_have_value("day_before")
+    other = page.locator("#rule-item option").filter(has_not_text="Organic bin").first.get_attribute("value")
+    page.locator("#rule-item").select_option(other)
+    expect(page.locator("#rule-waste-field")).to_be_hidden()
+    expect(page.locator("#rule-days-field")).to_be_visible()
+    expect(page.locator("#rule-at")).to_have_value("17:00")
+    expect(page.locator("#rule-until")).to_have_value("09:00")
+    assert not errors, errors
+
+
 def test_obsidian_on_a_nas_or_with_an_account(page, app_url):
     errors, sent, connected = [], [], {}
     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -3067,7 +3126,7 @@ def test_items_about_days(page, app_url, tmp_path):
     page.goto(app_url)
     expect(page.locator("#dash-screens .mini").first).to_be_visible()
     new("waste")
-    expect(editor.locator("[name=events]")).to_have_value(re.compile("Paper"))
+    expect(editor.locator("[name=events]")).to_have_value(re.compile("^every [A-Z][a-z]+day Garden waste$"))
     expect(editor.locator("[name=source] option")).to_have_count(2)  # a feed, or typed
     assert save()["config"]["source"] == "manual"
     # Prices need Home Assistant.
