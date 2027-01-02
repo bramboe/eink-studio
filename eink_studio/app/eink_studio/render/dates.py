@@ -6,6 +6,7 @@ import re
 from datetime import date, datetime, time, timedelta, timezone
 
 from . import templates as t
+from .bins import WIDE, draw_bin
 from .words import day_month, decimal, weekday, word
 
 _MIDDLE = {"valign": "middle"}
@@ -158,75 +159,128 @@ def draw_birthdays(draw, values: dict, ink, paper, header, header_ink) -> None:
         _put(draw, when, (18, y + row // 2 + 2, W - 14, y + row - 4), 14, fill, **_MIDDLE)
 
 
-# What waste is called, in English, Dutch and German, and the ink its bin is drawn in.
-_WASTE = (
-    (t._YELLOW, "pmd plastic pbd recycl verpakking verpackung gelb packag"),
-    (t._WHITE, "papier paper karton cardboard oud-papier"),
-    (t._RED, "gft gf+e bio groen tuin organic garden food compost gemüse"),
-    (t._BLACK, "rest grijs residual refuse general rubbish garbage trash müll hausmüll"),
-    (t._WHITE, "glas glass textiel textile grof bulky kerstb christmas chemisch hazard afval waste"),
+# A day that comes back: "every Tuesday GFT", or "every 2 weeks from 5-1-2027 GFT".
+_WEEKDAYS = (
+    "monday mon maandag ma montag",
+    "tuesday tue dinsdag di dienstag",
+    "wednesday wed woensdag wo mittwoch",
 )
+_WEEKDAYS += ("thursday thu donderdag do donnerstag", "friday fri vrijdag vr freitag")
+_WEEKDAYS += ("saturday sat zaterdag za samstag", "sunday sun zondag zo sonntag")
+_EVERY = re.compile(
+    r"(?<!\w)(?:every|each|elke|iedere|jede[nr]?|alle)\s+"
+    r"(?:(?P<weeks>[1-9])\s+(?:weeks|weken|wochen)(?:\s+(?:from|since|vanaf|sinds|ab|seit))?|(?P<day>[^\W\d_]+))(?!\w)",
+    re.IGNORECASE,
+)
+_AHEAD = timedelta(days=35)  # as far as a calendar is read
 
 
-def waste_ink(name: str) -> tuple[int, int, int] | None:
-    """The ink for a bin with this waste. None: this does not look like waste."""
-    low = name.lower()
-    return next((ink for ink, words in _WASTE if any(part in low for part in words.split())), None)
+def read_repeat(line: str) -> tuple[str, date, int] | None:
+    """A line that comes back: what, a day on which it is, and after how many days again. Every so many weeks needs
+    a full date to count from: without a year nobody can tell which weeks."""
+    found = _EVERY.search(line)
+    if not found:
+        return None
+    rest = f"{line[: found.start()]} {line[found.end() :]}"
+    if found["weeks"]:
+        start = read_line(rest)
+        if not start or not start[1]:
+            return None
+        what, year, month, day = start
+        return what, date(year, month, day), 7 * int(found["weeks"])
+    name = found["day"].lower()
+    day = next((index for index, names in enumerate(_WEEKDAYS) if name in names.split()), None)
+    if day is None:
+        return None
+    return " ".join(rest.split()).strip(" ,;:–—|·-"), date(2024, 1, 1 + day), 7  # 1 January 2024 was a Monday
 
 
-def _bin(draw, x: float, y: float, s: float, fill, ink, paper) -> None:
-    """A wheelie bin, s high, in the ink of what goes in it."""
-    w, line = s * 0.62, max(2, int(s / 22))
-    body = [(x + s * 0.04, y + s * 0.24), (x + w - s * 0.04, y + s * 0.24)]
-    body += [(x + w - s * 0.1, y + s * 0.88), (x + s * 0.1, y + s * 0.88)]
-    draw.polygon(body, fill=fill)
-    for start, end in zip(body, body[1:] + body[:1]):
-        draw.line((*start, *end), fill=ink, width=line)
-    draw.rectangle((x, y + s * 0.13, x + w, y + s * 0.24), fill=fill, outline=ink, width=line)
-    draw.rectangle(
-        (x + w * 0.35, y + s * 0.05, x + w * 0.65, y + s * 0.13), fill=paper, outline=ink, width=line
-    )
-    wheel = s * 0.1
-    draw.ellipse(
-        (x + w - s * 0.28, y + s * 0.8, x + w - s * 0.28 + 2 * wheel, y + s),
-        fill=paper,
-        outline=ink,
-        width=line,
-    )
+def _repeated(start: date, every: int, today: date) -> list[date]:
+    first = start if start >= today else today + timedelta(days=(start - today).days % every)
+    days = [first]
+    while days[-1] + timedelta(days=every) <= today + _AHEAD:
+        days.append(days[-1] + timedelta(days=every))
+    return days
 
 
 def collections(text: str, today: date) -> list[tuple[date, list[str]]]:
-    """The days to come with what is collected, from lines with a date."""
+    """The days to come with what is collected, from lines with a date or a day that comes back."""
     days: dict[date, list[str]] = {}
     for line in str(text or "").splitlines():
-        found = read_line(line)
-        if not found:
+        if again := read_repeat(line):
+            name, start, every = again
+            moments = _repeated(start, every, today)
+        elif found := read_line(line):
+            name, year, month, day = found
+            moments = [date(year, month, day) if year else next_time(month, day, today)]
+        else:
             continue
-        name, year, month, day = found
-        moment = date(year, month, day) if year else next_time(month, day, today)
-        if moment >= today and name not in days.setdefault(moment, []):
-            days[moment].append(name)
-    return sorted(days.items())
+        for moment in moments:
+            if moment >= today and name not in days.setdefault(moment, []):
+                days[moment].append(name)
+    return sorted((day, names) for day, names in days.items() if names)
 
 
 def draw_waste(draw, values: dict, ink, paper, header, header_ink) -> None:
     W, H = t._dims()
     bar, today = t._bar(), date.today()
-    low, narrow = H < t._LOW, W < 280
     days = collections(values.get("events"), today)
-    evening = bool(days) and (days[0][0] - today).days == 1
+    left = (days[0][0] - today).days if days else None
     draw.rectangle((0, 0, W, bar), fill=header)
-    title = word("Put it out tonight") if evening else word(values.get("title") or "Waste")
-    t._header(draw, title, fill=header_ink)
+    urgent = {0: "Put it out today", 1: "Put it out tonight"}.get(left)
+    t._header(draw, word(urgent or values.get("title") or "Waste"), fill=header_ink)
     if not days:
         _put(draw, word("Nothing to put out"), (18, bar + 14, W - 18, bar + 44), 20, ink)
-        return
+    elif len({name for _, names in days for name in names}) == 1:
+        _one_bin(draw, days, today, ink, paper)
+    else:
+        _several_bins(draw, days, today, ink, paper)
+
+
+def _one_bin(draw, days, today: date, ink, paper) -> None:
+    """Only one kind of waste: one large bin, and no list that says the same every week."""
+    W, H = t._dims()
+    bar, low = t._bar(), H < t._LOW or W < 280
+    (day, (name, *_)), later = days[0], days[1:]
+    then = word("Then {}", _full(later[0][0])) if later and (later[0][0] - day).days > 7 else ""
+    lines = [(name, 40 if low else 60, 2), (_when(day, today), 24 if low else 30, 1)]
+    lines.append((_full(day), 17 if low else 20, 1))
+    if then and not low:
+        lines.append((then, 16, 1))
+    beside = W > H
+    gap = 8 if low else 18
+    if beside:
+        high = H - bar - 2 * gap
+        x, left, top, bottom = 18 if low else 26, 0, bar + gap, H - gap
+        left = x + high * WIDE + (16 if low else 28)
+    else:
+        high = (H - bar) * 0.5
+        x, left, top, bottom = (W - high * WIDE) / 2, 14, bar + gap + high + 8, H - 8
+    draw_bin(draw, x, bar + gap, high, name, ink, paper)
+    how = {} if beside else {"align": "center"}
+    # How high the lines are together, so they can stand in the middle.
+    room, heights = bottom - top, []
+    for text, size, most in lines:
+        end = _put(draw, text, (left, 0, W - 12, room), size, ink, 13, max_lines=most, measure=True)
+        heights.append(end + (4 if low else 8))
+    y = top + max(0, (room - sum(heights)) / 2)
+    for (text, size, most), height in zip(lines, heights):
+        if y + height > bottom + 10:
+            break
+        _put(draw, text, (left, y, W - 12, y + height), size, ink, 13, max_lines=most, **how)
+        y += height
+
+
+def _several_bins(draw, days, today: date, ink, paper) -> None:
+    W, H = t._dims()
+    bar, low, narrow = t._bar(), H < t._LOW, W < 280
     (day, names), later = days[0], days[1:]
     icon = 54 if low or narrow else 96
     top, shown = bar + 10, names[: 2 if low or narrow else 3]
+    step = icon * (WIDE + 0.1)
     for index, name in enumerate(shown):
-        _bin(draw, 18 + index * icon * 0.72, top, icon, waste_ink(name) or t._WHITE, ink, paper)
-    text_x = 18 + len(shown) * icon * 0.72 + 6
+        draw_bin(draw, 18 + index * step, top, icon, name, ink, paper)
+    text_x = 18 + len(shown) * step + 6
     if narrow:
         text_x, first = 18, (top + icon + 6, top + icon + 32, top + icon + 78)
     else:

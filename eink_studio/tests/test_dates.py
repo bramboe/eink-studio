@@ -22,7 +22,7 @@ from eink_studio.config import Settings  # noqa: E402
 from eink_studio.main import create_app  # noqa: E402
 from eink_studio.prices import day_prices  # noqa: E402
 from eink_studio.refresh import _refresh_dynamic_designs  # noqa: E402
-from eink_studio.render import dates, words  # noqa: E402
+from eink_studio.render import bins, dates, words  # noqa: E402
 from eink_studio.render.templates import create_template  # noqa: E402
 
 
@@ -70,6 +70,38 @@ class LineTests(unittest.TestCase):
         self.assertEqual(dates.next_time(2, 29, date(2028, 1, 1)), date(2028, 2, 29))
 
 
+class RepeatTests(unittest.TestCase):
+    TODAY = date(2027, 1, 1)  # a Friday
+
+    def days(self, text, today=TODAY):
+        return [(day.isoformat(), *names) for day, names in dates.collections(text, today)]
+
+    def test_a_day_of_the_week(self):
+        tuesdays = ["2027-01-05", "2027-01-12", "2027-01-19", "2027-01-26", "2027-02-02"]
+        for line in ("every Tuesday GFT", "GFT elke dinsdag", "Elke di: GFT", "jeden Dienstag GFT"):
+            self.assertEqual(self.days(line), [(day, "GFT") for day in tuesdays], line)
+        self.assertEqual(self.days("every Friday GFT")[0], ("2027-01-01", "GFT"))
+        for line in (
+            "every GFT",
+            "every day GFT",
+            "Tuesday GFT",
+            "every 2 weeks from 5-1 GFT",
+            "every 2 weeks GFT",
+        ):
+            self.assertEqual([day for day in self.days(line) if day[0] != "2027-01-05"], [], line)
+
+    def test_every_so_many_weeks_counts_from_a_date(self):
+        line = "elke 2 weken vanaf 5-1-2027 GFT"
+        self.assertEqual([day for day, _ in self.days(line)], ["2027-01-05", "2027-01-19", "2027-02-02"])
+        # It goes on in the same weeks, also a year later; and not before it begins.
+        self.assertEqual(self.days(line, date(2028, 1, 1))[0][0], "2028-01-04")
+        self.assertEqual(self.days("every 4 weeks from 2-3-2027 Glass"), [("2027-03-02", "Glass")])
+
+    def test_it_goes_together_with_single_dates(self):
+        text = "every Tuesday GFT\n5-1 Paper\nnot a date"
+        self.assertEqual(self.days(text)[:2], [("2027-01-05", "GFT", "Paper"), ("2027-01-12", "GFT")])
+
+
 class DrawnTests(unittest.TestCase):
     TODAY = date(2026, 12, 31)
 
@@ -114,14 +146,36 @@ class DrawnTests(unittest.TestCase):
         events = "2026-12-30 Glass\n2027-01-01 Paper\n1-1 PMD\n2027-01-05 GFT"
         texts = self.shown("waste", title="Waste", events=events)
         self.assertEqual(texts, ["Put it out tonight", "Tomorrow", "Paper, PMD", "Tue 5 Jan  GFT"])
-        self.assertEqual(self.shown("waste", events="2027-01-05 GFT")[:3], ["Waste", "In 5 days", "GFT"])
+        self.assertEqual(self.shown("waste", events="2027-01-05 GFT")[:3], ["Waste", "GFT", "In 5 days"])
         self.assertEqual(self.shown("waste", events=""), ["Waste", "Nothing to put out"])
+
+    def test_one_kind_of_waste_has_no_list(self):
+        weekly = self.shown("waste", events="elke vrijdag GFT")
+        self.assertEqual(weekly, ["Put it out tonight", "GFT", "Tomorrow", "Fri 1 Jan"])
+        texts = self.shown("waste", events="every 2 weeks from 3-12-2026 Paper")
+        self.assertEqual(texts, ["Put it out today", "Paper", "Today", "Thu 31 Dec", "Then Thu 14 Jan"])
+        # With another kind on another day there is a list again.
+        both = self.shown("waste", events="every Friday GFT\n5-1 Paper")
+        self.assertEqual(both[:4], ["Put it out tonight", "Tomorrow", "GFT", "Tue 5 Jan  Paper"])
+
+    def test_every_bin_fits_every_shape(self):
+        for name in ("GFT", "Oud papier en karton", "PMD", "Glas", "Textiel", "Restafval", "Grofvuil"):
+            for how in (
+                {},
+                {"portrait": True},
+                {"resolution": 2},
+                {"layout": (400, 150)},
+                {"layout": (200, 300)},
+            ):
+                picture = create_template("waste", {"events": f"every Tuesday {name}"}, **how)
+                inks = {colour for _, colour in picture.getcolors(1 << 20)}
+                self.assertLessEqual({(0, 0, 0), (255, 255, 255)}, inks, (name, how))
 
     def test_waste_is_told_from_other_events(self):
         for name in ("Papier", "PMD", "GFT", "Restafval", "Garden waste", "Gelber Sack Verpackung", "Glas"):
-            self.assertIsNotNone(dates.waste_ink(name), name)
+            self.assertIsNotNone(bins.waste_ink(name), name)
         for name in ("Dentist", "Zwemles", "Vergadering"):
-            self.assertIsNone(dates.waste_ink(name), name)
+            self.assertIsNone(bins.waste_ink(name), name)
 
     def test_prices_name_the_cheapest_hours_in_a_row(self):
         prices = " ".join("0.1" if 12 <= hour < 15 else "0.5" if hour == 18 else "0.3" for hour in range(24))
